@@ -71,29 +71,17 @@
 
         <!-- Empty state: one drop area + "试试示例" -->
         <section v-if="!scene.objects.length && !scene.images.length && scene.positions.length < 2" class="section empty-section">
-          <button
-            class="drop"
-            :class="{ over: dropHover }"
-            type="button"
-            :disabled="loadingMesh || !!s.job"
-            @click="position.spin ? addImage() : addModelFromPicker()"
-          >
-            <span class="drop-inner">
-              <UiIcon :path="position.spin ? mdiImagePlusOutline : mdiCubeOutline" :size="24" />
-              <span class="title">{{ t(position.spin ? 'holo.addImage' : 'holo.addModel') }}</span>
-              <span v-if="!position.spin" class="small muted">{{ t('holo.dropHint') }}</span>
-            </span>
-          </button>
-          <UiButton
-            v-if="!position.spin"
-            variant="soft"
-            :icon="mdiStarFourPointsOutline"
-            :disabled="loadingMesh || !!s.job"
-            @click="addSample"
-          >
-            {{ t('holo.trySample') }}
-          </UiButton>
-          <UiButton v-if="!position.spin" variant="ghost" :icon="mdiImagePlusOutline" :disabled="!!s.job" @click="addImage">{{ t('holo.orImage') }}</UiButton>
+          <!-- Split corner to corner: a model on the one side, a picture on the other. -->
+          <div class="drop" :class="{ over: dropHover, single: position.spin }">
+            <button v-if="!position.spin" type="button" class="half model" :disabled="loadingMesh || !!s.job" @click="addModelFromPicker">
+              <UiIcon :path="mdiCubeOutline" :size="24" />
+              <span class="title">{{ t('holo.addModel') }}</span>
+            </button>
+            <button type="button" class="half picture" :disabled="!!s.job" @click="addImage">
+              <UiIcon :path="mdiImagePlusOutline" :size="24" />
+              <span class="title">{{ t('holo.addImage') }}</span>
+            </button>
+          </div>
         </section>
 
         <UiAccordion v-model="openGroup">
@@ -1062,7 +1050,6 @@ import {
   mdiResize,
   mdiRestore,
   mdiRotateOrbit,
-  mdiStarFourPointsOutline,
   mdiTrashCanOutline,
   mdiUndo,
 } from '@mdi/js'
@@ -1085,7 +1072,6 @@ import UiSelect, { type UiSelectOption } from '../components/UiSelect.vue'
 import UiSlider from '../components/UiSlider.vue'
 import UiSwitch from '../components/UiSwitch.vue'
 import {
-  BUILTIN_SAMPLE_PATH,
   cylindricalToLampMm,
   DEFAULT_DATA_INNER_MM,
   DEFAULT_DATA_OUTER_MM,
@@ -1458,9 +1444,6 @@ async function addModelFromPicker() {
   await addModelPath(path)
 }
 
-async function addSample() {
-  await addModelPath(BUILTIN_SAMPLE_PATH, t('holo.sampleName'))
-}
 
 function selectObject(id: string | null) {
   chooseModel(id)
@@ -2886,10 +2869,16 @@ onBeforeUnmount(() => {
 .fields { width: auto; max-width: none; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
 .fields .section + .section { margin-top: var(--oc-space-sm); }
 .actions { flex: none; display: flex; gap: var(--oc-space-sm); }
-.drop { width: 100%; height: 148px; padding: 0; border: 1px dashed var(--oc-border-strong); border-radius: var(--oc-radius-control); background: var(--oc-bg-base); display: grid; place-items: center; }
-.drop:hover:not(:disabled), .drop.over { background-image: linear-gradient(var(--oc-bg-hover), var(--oc-bg-hover)); }
-.drop:disabled { opacity: var(--oc-opacity-disabled); }
-.drop-inner { display: flex; flex-direction: column; align-items: center; gap: var(--oc-space-2xs); }
+.drop { position: relative; width: 100%; height: 148px; border: 1px dashed var(--oc-border-strong); border-radius: var(--oc-radius-control); background: var(--oc-bg-base); overflow: hidden; }
+.drop.over { background-image: linear-gradient(var(--oc-bg-hover), var(--oc-bg-hover)); }
+/* The line from the top right corner to the bottom left one. */
+.drop:not(.single)::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to bottom right, transparent calc(50% - 0.5px), var(--oc-border-strong) 50%, transparent calc(50% + 0.5px)); }
+.half { position: absolute; inset: 0; display: flex; flex-direction: column; gap: var(--oc-space-2xs); padding: var(--oc-space-lg); border: 0; background: transparent; color: var(--oc-fg-default); }
+.half.model { align-items: flex-start; justify-content: flex-start; clip-path: polygon(0 0, 100% 0, 0 100%); }
+.half.picture { align-items: flex-end; justify-content: flex-end; clip-path: polygon(100% 0, 100% 100%, 0 100%); }
+.single .half.picture { align-items: center; justify-content: center; clip-path: none; }
+.half:hover:not(:disabled) { background: var(--oc-bg-hover); }
+.half:disabled { opacity: var(--oc-opacity-disabled); }
 .obj-list { display: flex; flex-direction: column; gap: 2px; }
 .design-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .design-name { display: flex; align-items: center; gap: var(--oc-space-sm); min-width: 0; }
