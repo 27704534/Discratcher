@@ -69,7 +69,7 @@
           <UiButton icon-only variant="ghost" :icon="mdiClose" :aria-label="t('common.cancel')" @click="loadError = ''" />
         </div>
 
-        <!-- Empty state: one drop area + "试试示例" -->
+        <!-- Empty state: one area to add a model or a picture. -->
         <section v-if="!scene.objects.length && !scene.images.length && scene.positions.length < 2" class="section empty-section">
           <!-- Split corner to corner: a model on the one side, a picture on the other. -->
           <div class="drop" :class="{ over: dropHover, single: position.spin }">
