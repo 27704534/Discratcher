@@ -207,7 +207,7 @@ pub const PERIODIC_MOTIFS: &[&[u8]] = &[
     &[0xC0, 0xCD, 0x6B], // 0.547 /um (7 ones/3B)
     &[0xB2, 0xFF],       // 0.586 /um (5 ones/2B)
     &[0xFF, 0x90, 0x73], // 0.625 /um (8 ones/3B)
-    &[0x6A],             // 0.703 /um (3 ones/B)
+    &[0xFD],             // 0.703 /um (3 ones/B, 6T-5T-5T)
     &[0x58, 0x69, 0xB9], // 0.781 /um (10 ones/3B)
     &[0x81, 0xFE],       // 0.820 /um (7 ones/2B)
     &[0x58, 0x64, 0x67], // 0.859 /um (11 ones/3B)

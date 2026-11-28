@@ -883,7 +883,7 @@ fn colour_quality_study() {
     println!("======================================================================");
     println!("| solver | exp | chroma | white_Y | mean_Y | rgb_Y | black_Y | contrast | dE_abs | dE_rel | dH_deg | chroma_rat | neut_C* |");
     println!("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
-    for &exp in &[0.3, 0.6, 0.9, 1.2, 1.6, 2.0] {
+    for &exp in &[0.3, 0.6, 0.9, 1.0, 1.2, 1.6, 2.0] {
         for &cw in &[0.0, 0.5, 1.0, 3.0, 9.0, 20.0] {
             let m = run_colorchecker_eval(
                 &pts_3h,
@@ -1111,7 +1111,9 @@ fn colour_quality_study() {
         );
         for &(lamp_lbl, poses, exp) in &[
             ("far[0,150,400]", &poses_3h_2eye, 0.6),
+            ("far[0,150,400]", &poses_3h_2eye, 1.0),
             ("far[0,150,400]", &poses_3h_2eye, 1.2),
+            ("far[0,200,400]", &poses_3h_opt, 1.0),
             ("far[0,200,400]", &poses_3h_opt, 1.2),
         ] {
             let m = run_colorchecker_eval(&pts_3h, poses, poses, &r_cb, &r_cb, exp, PICTURE_CHROMA, PLAIN_LEAK, SolverKind::TurntableChromaSplit);
@@ -1289,7 +1291,7 @@ fn colour_quality_study() {
     println!("\n### S0c: Physical Diffraction Efficiency Audit (Parseval / 1D vs 2D Grating)");
     // For a 0/1 square wave of duty 0.5, total AC variance is 0.25; +1 order carries 1/pi^2 = 0.10132 of incident power (for |Delta r|=1).
     // Check integral_0^F_MAX 2 * S(f) df for [0x83] (idx 12, 8T+8T) and Plain (idx 27).
-    for &(idx, lbl) in &[(12usize, "[0x83] 8T+8T (0.469/um)"), (16, "[0x6A] (comment 0.703/um)"), (20, "[0x6F] (0.938/um)"), (24, "[0xA7] (1.172/um)"), (27, "Plain data")] {
+    for &(idx, lbl) in &[(12usize, "[0x83] 8T+8T (0.469/um)"), (16, "[0xFD] 6T-5T-5T (0.703/um)"), (20, "[0x6F] (0.938/um)"), (24, "[0xA7] (1.172/um)"), (27, "Plain data")] {
         let sp = &base_specs[idx];
         let total_ac_2sided: f64 = sp.s.iter().map(|&v| v as f64).sum::<f64>() * sp.df * 2.0;
         let peak_f = sp.s.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).map(|(k, _)| k as f64 * sp.df).unwrap_or(0.0);

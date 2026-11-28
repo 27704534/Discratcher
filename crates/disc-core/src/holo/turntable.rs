@@ -39,6 +39,8 @@ pub const EYE_HALF_MM: f64 = 32.0;
 const COLOUR_VIEWS: usize = 5;
 /// Colour weight for colour pictures, holding greys neutral even past local white headroom.
 pub const PICTURE_CHROMA: f64 = 9.0;
+/// Default target brightness scale for colour pictures.
+pub const DEFAULT_PICTURE_EXPOSURE: f64 = 1.0;
 /// The lamp, in the viewer's frame: right, up, towards the viewer.
 pub const LAMP_MM: [f64; 3] = [150.0, 0.0, 400.0];
 /// Heads outside the window that are asked for evenness only, mm.
@@ -550,16 +552,16 @@ pub fn spin_angle(x: f64, y: f64, look: f64) -> f64 {
     x.atan2(-y) - look
 }
 
-/// Solve one disc cell's codebook weights for a colour picture across the viewing poses, its
-/// hues weighted `chroma` against its brightness.
-fn solve_colour_cell(x: f64, y: f64, rgb: [f32; 3], chroma: f64, poses: &[(V3, V3)], opts: &Options, resp: &Responses) -> Vec<f32> {
+/// Solve one disc cell's codebook weights for a colour picture across the viewing poses at target
+/// brightness `exposure`.
+fn solve_colour_cell(x: f64, y: f64, rgb: [f32; 3], exposure: f64, poses: &[(V3, V3)], resp: &Responses) -> Vec<f32> {
     let k = resp.options;
     let plain = k - 1;
     let luma = |p: [f32; 3]| 0.2126 * p[0] as f64 + 0.7152 * p[1] as f64 + 0.0722 * p[2] as f64;
     let target_lin = [srgb_to_linear(rgb[0]), srgb_to_linear(rgb[1]), srgb_to_linear(rgb[2])];
     let target_luma = 0.2126 * target_lin[0] + 0.7152 * target_lin[1] + 0.0722 * target_lin[2];
-    let t = target_luma * opts.exposure;
-    let colour = chroma.max(0.0).sqrt();
+    let t = target_luma * exposure;
+    let colour = PICTURE_CHROMA.sqrt();
 
     let (mut g, mut h) = (vec![0.0f64; k * k], vec![0.0f64; k]);
     let mut row = vec![0.0f64; k];
@@ -586,7 +588,7 @@ fn solve_colour_cell(x: f64, y: f64, rgb: [f32; 3], chroma: f64, poses: &[(V3, V
                 for j in 0..k {
                     row[j] = colour * (1.0 - PLAIN_LEAK) * (cols[j][ch] as f64 - luma(cols[j]));
                 }
-                let target_chroma = (target_lin[ch] - target_luma) * opts.exposure;
+                let target_chroma = (target_lin[ch] - target_luma) * exposure;
                 add(&row, colour * (target_chroma - PLAIN_LEAK * (cols[plain][ch] as f64 - plain_y)));
             }
         }
@@ -717,12 +719,12 @@ pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, pre
                     let pos = &positions[pic.at];
                     let fixed = colour_poses(&opts, lamp, pos.phi_deg.to_radians());
                     let look = pos.look_deg.unwrap_or(SPIN_LOOK_DEG).to_radians();
-                    let chroma = pic.chroma.unwrap_or(PICTURE_CHROMA);
+                    let exposure = pic.exposure.unwrap_or(DEFAULT_PICTURE_EXPOSURE).max(0.0);
                     let solved_cells: Vec<(usize, Vec<f32>)> = cells
                         .par_iter()
                         .map(|&(c, x, y, rgb)| {
                             let poses = if pos.spin { colour_poses(&opts, lamp, spin_angle(x, y, look)) } else { fixed.clone() };
-                            (c, solve_colour_cell(x, y, rgb, chroma, &poses, &opts, resp))
+                            (c, solve_colour_cell(x, y, rgb, exposure, &poses, resp))
                         })
                         .collect();
                     for (c, w) in solved_cells {
@@ -873,7 +875,7 @@ mod tests {
         let across = 2.0 * preset.outer_radius_mm;
         let model = star("0", 0.0, 41.0);
         let picture = SceneImage {
-            id: "pic".into(), name: "p".into(), width: 16, height: 16, position_id: "0".into(), colour: false, chroma: None,
+            id: "pic".into(), name: "p".into(), width: 16, height: 16, position_id: "0".into(), colour: false, exposure: None,
             layer: crate::artwork::Layer { path: path.to_string_lossy().into(), y: -41.0 / across, size: 30.0 / across, ..crate::artwork::Layer::plain() },
         };
         let shared = design::shared_codebook(0.1333);
@@ -900,7 +902,7 @@ mod tests {
             height: 4,
             position_id: at.into(),
             colour: false,
-            chroma: None,
+            exposure: None,
             layer: crate::artwork::Layer::plain(),
         };
         let sc = Scene {
@@ -949,7 +951,7 @@ mod tests {
             height: 16,
             position_id: "0".into(),
             colour: true,
-            chroma: None,
+            exposure: None,
             layer: crate::artwork::Layer { path: path.to_string_lossy().into(), x: 0.0, y: -41.0 / across, size: 28.0 / across, ..crate::artwork::Layer::plain() },
         };
         let spinning = Position { spin: true, ..pos("0", 0.0, 90.0) };
@@ -995,7 +997,7 @@ mod tests {
             height: 16,
             position_id: "0".into(),
             colour,
-            chroma: None,
+            exposure: None,
             layer: crate::artwork::Layer {
                 path: path.to_string_lossy().into(),
                 x: 41.0 / across,
@@ -1047,8 +1049,9 @@ mod tests {
             assert!(blue[2] > blue[0] && blue[2] > blue[1], "hx={hx}: blue half should be blue-dominant: {blue:?}");
         }
 
-        // (b) 4-quadrant RGBW picture at 3 o'clock under Top-right light: primaries stay dominant
-        // and white stays neutral across left (-32 mm), centre (0 mm), and right (+32 mm) poses.
+        // (b) 4-quadrant RGBW picture at 3 o'clock under Top-right light at lower exposure (0.6):
+        // at (34, -7) with hx = +32 mm, |g_t| = 0.247 lies below the periodic red cutoff (0.291),
+        // so exposure = 0.6 keeps red on SA[0] (0.420 /um) instead of pulling in [0x83] (0.469 /um).
         let rgbw_path = dir.join("rgbw.png");
         let rgbw = image::RgbImage::from_fn(16, 16, |x, y| match (x < 8, y < 8) {
             (true, true) => image::Rgb([255, 0, 0]),
@@ -1057,28 +1060,29 @@ mod tests {
             (false, false) => image::Rgb([240, 240, 240]),
         });
         rgbw.save(&rgbw_path).unwrap();
+        let make_rgbw = |exposure: Option<f64>| SceneImage {
+            id: "rgbw".into(),
+            name: "rgbw".into(),
+            width: 16,
+            height: 16,
+            position_id: "0".into(),
+            colour: true,
+            exposure,
+            layer: crate::artwork::Layer {
+                path: rgbw_path.to_string_lossy().into(),
+                x: 41.0 / across,
+                y: 0.0,
+                size: 28.0 / across,
+                ..crate::artwork::Layer::plain()
+            },
+        };
         let top_right = [150.0, 150.0, 400.0];
         let sc_rgbw = Scene {
             version: model3d::SCENE_VERSION,
             objects: vec![],
             lamp_mm: Some(top_right),
             positions: vec![pos("0", 0.0, 90.0)],
-            images: vec![SceneImage {
-                id: "rgbw".into(),
-                name: "rgbw".into(),
-                width: 16,
-                height: 16,
-                position_id: "0".into(),
-                colour: true,
-                chroma: None,
-                layer: crate::artwork::Layer {
-                    path: rgbw_path.to_string_lossy().into(),
-                    x: 41.0 / across,
-                    y: 0.0,
-                    size: 28.0 / across,
-                    ..crate::artwork::Layer::plain()
-                },
-            }],
+            images: vec![make_rgbw(Some(0.6))],
         };
         let sol_rgbw = solve(&sc_rgbw, &opts, cb, resp, &preset).unwrap();
         for &hx in &[-EYE_HALF_MM, 0.0, EYE_HALF_MM] {
@@ -1094,7 +1098,39 @@ mod tests {
             assert!(spread < 0.25, "hx={hx}: white quadrant not neutral (spread={spread:.3}): {w:?}");
         }
 
-        // (c) Mono picture: flat owner set, weights untouched (background everywhere).
+        // (c) 4-quadrant RGBW picture at 3 o'clock under Top light at default exposure (1.0), plus
+        // per-picture exposure brightness scaling (1.3 brighter than 0.5).
+        let solve_top_rgbw = |exposure: Option<f64>| {
+            let sc = Scene {
+                version: model3d::SCENE_VERSION,
+                objects: vec![],
+                lamp_mm: Some(top_lamp),
+                positions: vec![pos("0", 0.0, 90.0)],
+                images: vec![make_rgbw(exposure)],
+            };
+            solve(&sc, &opts, cb, resp, &preset).unwrap()
+        };
+        let sol_default = solve_top_rgbw(None);
+        let sol_dim = solve_top_rgbw(Some(0.5));
+        let sol_bright = solve_top_rgbw(Some(1.3));
+        for &hx in &[-EYE_HALF_MM, 0.0, EYE_HALF_MM] {
+            let r = eval_pt(&sol_default, top_lamp, hx, 34.0, -7.0);
+            let g = eval_pt(&sol_default, top_lamp, hx, 48.0, -7.0);
+            let b = eval_pt(&sol_default, top_lamp, hx, 34.0, 7.0);
+            let w = eval_pt(&sol_default, top_lamp, hx, 48.0, 7.0);
+            assert!(r[0] > r[1] && r[0] > r[2], "default exp hx={hx}: red not red-dominant: {r:?}");
+            assert!(g[1] > g[0] && g[1] > g[2], "default exp hx={hx}: green not green-dominant: {g:?}");
+            assert!(b[2] > b[0] && b[2] > b[1], "default exp hx={hx}: blue not blue-dominant: {b:?}");
+            let mean = (w[0] + w[1] + w[2]) / 3.0;
+            let spread = (w[0].max(w[1]).max(w[2]) - w[0].min(w[1]).min(w[2])) / mean.max(1e-9);
+            assert!(spread < 0.25, "default exp hx={hx}: white not neutral (spread={spread:.3}): {w:?}");
+        }
+        let luma3 = |c: [f64; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        let y_dim = luma3(eval_pt(&sol_dim, top_lamp, 0.0, 48.0, -7.0));
+        let y_bright = luma3(eval_pt(&sol_bright, top_lamp, 0.0, 48.0, -7.0));
+        assert!(y_bright > y_dim * 1.3, "exposure=1.3 ({y_bright:.3}) should be brighter than 0.5 ({y_dim:.3})");
+
+        // (d) Mono picture: flat owner set, weights untouched (background everywhere).
         let sc_mono = Scene {
             version: model3d::SCENE_VERSION,
             objects: vec![],

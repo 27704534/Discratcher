@@ -186,8 +186,8 @@ export interface HoloPosition {
  * A picture placed as on the carve page in its position's own frame: upright with the position at
  * the top (`disc_core::holo::model3d::SceneImage`).
  */
-/** `chroma`: for a colour picture, how hard its hues are matched; absent takes `DEFAULT_PICTURE_CHROMA`. */
-export type HoloImage = Layer & { positionId: string; colour: boolean; chroma?: number }
+/** `exposure`: for a colour picture, target brightness scale; absent takes `DEFAULT_PICTURE_EXPOSURE`. */
+export type HoloImage = Layer & { positionId: string; colour: boolean; exposure?: number }
 
 export interface HoloScene {
   version: typeof SCENE_VERSION
@@ -529,7 +529,7 @@ export function validateScene(raw: unknown): HoloScene {
         ...l,
         positionId: positionId as string,
         colour: !!rawImg.colour,
-        ...(typeof rawImg.chroma === 'number' && Number.isFinite(rawImg.chroma) ? { chroma: Math.min(20, Math.max(0, rawImg.chroma)) } : {}),
+        ...(typeof rawImg.exposure === 'number' && Number.isFinite(rawImg.exposure) ? { exposure: Math.min(1.5, Math.max(0.3, rawImg.exposure)) } : {}),
       })
     }
   }

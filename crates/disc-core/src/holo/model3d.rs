@@ -698,10 +698,10 @@ pub struct SceneImage {
     /// Solve as a colour diffraction picture instead of grey carving.
     #[serde(default)]
     pub colour: bool,
-    /// For a colour picture, how hard its hues are matched against its brightness; none takes
-    /// `turntable::PICTURE_CHROMA`.
+    /// For a colour picture, target brightness scale; none takes
+    /// `turntable::DEFAULT_PICTURE_EXPOSURE`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub chroma: Option<f64>,
+    pub exposure: Option<f64>,
     #[serde(flatten)]
     pub layer: crate::artwork::Layer,
 }

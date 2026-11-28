@@ -456,14 +456,14 @@
               />
               <UiSlider
                 v-if="selectedImage.colour"
-                :model-value="selectedImage.chroma ?? DEFAULT_PICTURE_CHROMA"
-                :label="t('holo.pictureChroma')"
-                :min="0"
-                :max="20"
-                :step="0.5"
-                :ends="[t('holo.pictureChromaLow'), t('holo.pictureChromaHigh')]"
+                :model-value="selectedImage.exposure ?? DEFAULT_PICTURE_EXPOSURE"
+                :label="t('holo.pictureExposure')"
+                :min="0.3"
+                :max="1.5"
+                :step="0.05"
+                :ends="[t('holo.pictureExposureLow'), t('holo.pictureExposureHigh')]"
                 @pointerdown="beginControlEdit"
-                @update:model-value="setSelectedImageChroma"
+                @update:model-value="setSelectedImageExposure"
               />
               <div v-if="!selectedImage.colour && pictures[selectedImage.path]?.suggestInvert && !selectedImage.invert" class="notice warn">
                 <UiIcon :path="mdiAlertOutline" />
@@ -1079,7 +1079,7 @@ import {
   DEFAULT_DATA_INNER_MM,
   DEFAULT_DATA_OUTER_MM,
   DEFAULT_DISTANCE_MM,
-  DEFAULT_PICTURE_CHROMA,
+  DEFAULT_PICTURE_EXPOSURE,
   SPIN_LOOK_DEG,
   LAMP_HELD_MM,
   LAMP_PRESETS,
@@ -1932,13 +1932,13 @@ function setSelectedImageColour(colour: boolean) {
   img.colour = colour
 }
 
-/** How hard the selected colour picture's hues are matched; the default is left unsaved. */
-function setSelectedImageChroma(v: number) {
+/** Target brightness scale for the selected colour picture; the default is left unsaved. */
+function setSelectedImageExposure(v: number) {
   const img = selectedImage.value
   if (!img) return
-  const next = Math.round(v * 2) / 2
-  if (next === DEFAULT_PICTURE_CHROMA) delete img.chroma
-  else img.chroma = next
+  const next = Math.round(v * 20) / 20
+  if (next === DEFAULT_PICTURE_EXPOSURE) delete img.exposure
+  else img.exposure = next
 }
 
 /** The position's neutral colour, or the default for its models: real parallax's when it has any. */
@@ -2744,11 +2744,16 @@ function burnDesign() {
   // Flat pictures show in any light; a disc of nothing else needs no viewing guide.
   const tone = carveTone()
 
+  const baseNote = visibleObjects.value.length
+    ? t('holo.burnNoteModels', { n: visibleObjects.value.length })
+    : t('holo.burnNoteImages', { n: scene.value.images.length })
+  const note = sceneSnapshot.images.some((img) => img.colour)
+    ? `${baseNote}\n${t('holo.burnNoteColour')}`
+    : baseNote
+
   p.openBurn({
     title: t('holo.burnTitle'),
-    note: visibleObjects.value.length
-      ? t('holo.burnNoteModels', { n: visibleObjects.value.length })
-      : t('holo.burnNoteImages', { n: scene.value.images.length }),
+    note,
     fileName: 'holo.iso',
     prepareLabel: t('holo.compose'),
     viewingGuide: guidePos ? lookOf(guidePos).mode : false,

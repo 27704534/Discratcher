@@ -230,7 +230,7 @@ function stepIcon(i: number) {
 
 <style scoped>
 .process { position: relative; flex: 1; min-width: 0; overflow: hidden; display: flex; align-items: center; padding-left: var(--oc-page-gutter); }
-.lede { color: var(--oc-fg-default); }
+.lede { color: var(--oc-fg-default); white-space: pre-line; }
 .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--oc-space-xs); color: var(--oc-fg-subtle); }
 .steps li { display: flex; align-items: center; gap: var(--oc-space-xs); }
 .steps .past { color: var(--oc-fg-muted); }
