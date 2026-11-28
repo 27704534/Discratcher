@@ -30,7 +30,6 @@
           <span class="small" :class="l.id === 'farRight' ? 'muted' : 'tag'">{{ t(l.fits) }}</span>
         </button>
       </div>
-      <p class="small muted">{{ t('wizard.lampHelp') }}</p>
     </template>
 
     <template v-else>
@@ -58,7 +57,6 @@
           <a role="button" tabindex="0" @click="lamp = 'far'" @keydown.enter="lamp = 'far'">{{ t('wizard.useTopLight') }}</a>
         </div>
       </div>
-      <p class="small muted">{{ t('wizard.lampLater') }}</p>
     </template>
 
     <template #actions>
