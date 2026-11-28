@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <strong>Fully automatic calibration with a single disc, no photos needed | Use and contribute community calibration data | An improved algorithm for more successful burns</strong>
+  <strong>A pseudo-hologram designer that burns 3D models and colour pictures into a DVD | Fully automatic calibration with a single disc, no photos needed | Use and contribute community calibration data</strong>
 </p>
 
 <p align="center">
@@ -32,16 +32,28 @@
 > [!NOTE]
 > Discratcher is at an early stage and **supports DVD and CD-R (CD-R patterns come out faint)**. Blu-ray is not supported yet. The combinations tested so far are under [Platform support](#platform-support), and [issues](https://github.com/POPCORNBOOM/Discratcher/issues) are welcome. For CDs the more mature choice is [DiscImageStudio](https://github.com/JiaFeiMiao-K-Cat/DiscImageStudio).
 
+## Pseudo-hologram designer
+
+Burn 3D models and pictures into the data side of a DVD. Set up a lamp, turn the disc, and the models stand out in depth while the pictures come up in colour.
+
+<p align="center">
+  <img src="docs/hologram.gif" alt="The designer's preview and the burned disc" width="80%">
+</p>
+
+- **New design wizard**: pick where the lamp goes, then a starting point. Side light suits models; light from above suits colour pictures.
+- **Models**: real parallax or a transform animation. One disc holds several viewing positions; turn it to see each.
+- **Pictures**: colour pictures are solved for the colour both eyes see; rainbow pictures carve only light and dark and let the disc supply the colour.
+- **All angles**: keep the lamp still, turn the disc any way, and the colours stay right.
+- **Ring wrapping**: long pictures spiral along the track. Even Along the River During the Qingming Festival fits.
+- **Crops**: sector, polygon, circle and picture mask, combined as you like.
+- **Optics you can see**: the disc shows the lamp's glare band and where the selected thing fits best.
+- **A design is a folder**: models and pictures live inside it, so copy the folder and keep working anywhere.
+
+DVD only for now.
+
 ## Features
 
 <table>
-  <tr>
-    <td width="40%" valign="top">
-      <h3>Pseudo-hologram engraving (experimental)</h3>
-      <p>Drop in 3D models, place them, and burn them to a DVD. Light the disc from the side with a phone flashlight and turn it: the models change with the angle and look three-dimensional. DVD only for now.</p>
-    </td>
-    <td width="60%"><img src="docs/hologram.gif" alt="The hologram page's preview and the burned disc" width="100%"></td>
-  </tr>
   <tr>
     <td width="40%" valign="top">
       <h3>Automatic calibration</h3>
@@ -72,6 +84,7 @@ The core logic does not depend on a window framework, and drive access is implem
 1. Find your disc: enter the code printed on its inner ring and download the calibration.
 2. Pick an image and press burn.
 3. If your disc is not listed, calibrate it once (this uses up a disc), then share the result.
+4. For a pseudo-hologram, open the Designer, start a new design, add models or pictures, turn it in the preview, then burn.
 
 ## Updates
 
