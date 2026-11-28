@@ -1,31 +1,34 @@
-// What a new design starts from.
+// What a new design starts from: a design like any other, kept as a scene file beside this one.
 import { mdiCircleOutline, mdiRotateRight, mdiViewGridOutline } from '@mdi/js'
-import { emptyScene, makePosition, makeSectorCrop, type HoloScene } from './scene'
+import empty from './templates/empty.json'
+import spin from './templates/spin.json'
+import twelve from './templates/twelve.json'
+import { validateScene, type HoloScene } from './scene'
 
 export interface DesignTemplate {
   id: string
-  /** i18n keys. */
+  /** i18n key. */
   name: string
   icon: string
+  /** A fresh copy of the scene, validated like one opened from a folder. */
   make: () => HoloScene
 }
 
-/** Twelve positions, one every 30°, each cropped to ±15° at its top: the twelve tile the disc. */
-function twelvePictures(): HoloScene {
-  const scene = emptyScene()
-  scene.positions = Array.from({ length: 12 }, (_, i) => makePosition(i * 30, [makeSectorCrop(15, 'up', 0)]))
-  return scene
-}
-
-/** One spinning position over the whole ring: a colour picture that stays right as the disc turns. */
-function spinPicture(): HoloScene {
-  const scene = emptyScene()
-  scene.positions = [{ ...makePosition(0, []), spin: true }]
-  return scene
-}
+const builtIn = (id: string, name: string, icon: string, file: unknown): DesignTemplate => ({
+  id,
+  name,
+  icon,
+  make: () => validateScene(structuredClone(file)),
+})
 
 export const DESIGN_TEMPLATES: readonly DesignTemplate[] = [
-  { id: 'empty', name: 'template.empty', icon: mdiCircleOutline, make: emptyScene },
-  { id: 'spin', name: 'template.spin', icon: mdiRotateRight, make: spinPicture },
-  { id: 'twelve', name: 'template.twelve', icon: mdiViewGridOutline, make: twelvePictures },
+  builtIn('empty', 'template.empty', mdiCircleOutline, empty),
+  builtIn('spin', 'template.spin', mdiRotateRight, spin),
+  builtIn('twelve', 'template.twelve', mdiViewGridOutline, twelve),
 ]
+
+/** A template the user saved from a design: its name is its folder's, its description the design's. */
+export interface UserTemplate {
+  name: string
+  description: string | null
+}

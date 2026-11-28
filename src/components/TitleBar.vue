@@ -75,17 +75,17 @@
 </template>
 
 <script setup lang="ts">
-import { mdiUpdate, mdiArrowLeft, mdiCheck, mdiClose, mdiContentSaveOutline, mdiImagePlusOutline, mdiTranslate, mdiCrosshairsGps, mdiEject, mdiExportVariant, mdiFire, mdiFolderOpenOutline, mdiGithub, mdiHomeOutline, mdiImageEditOutline, mdiMagnify, mdiMessageAlertOutline, mdiTrashCanOutline, mdiWindowMaximize, mdiWindowMinimize, mdiWindowRestore } from '@mdi/js'
+import { mdiArrowLeft, mdiClose, mdiContentSaveOutline, mdiEject, mdiExportVariant, mdiFire, mdiFolderOpenOutline, mdiGithub, mdiHomeOutline, mdiImageEditOutline, mdiImagePlusOutline, mdiMagnify, mdiMessageAlertOutline, mdiRulerSquareCompass, mdiTrashCanOutline, mdiWindowMaximize, mdiWindowMinimize, mdiWindowRestore } from '@mdi/js'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { call, isWindowMaximized, openInBrowser, windowControl } from '../api'
 import { labelOf, REPOSITORY_URL } from '../catalog'
-import { locale, locales, setLocale, t } from '../i18n'
+import { locale, t } from '../i18n'
 import { notices, notifyError, notifySuccess } from '../notices'
 import { useProcess } from '../stores/process'
 import { useComposition } from '../stores/composition'
 import { useStudio, type CarveCommands } from '../stores/studio'
 import { overallProgress, tasks } from '../tasks'
-import { appVersion, checkForUpdate, checking, installUpdate, notesOpen, releaseNotes, update } from '../updater'
+import { installUpdate, notesOpen, releaseNotes, update } from '../updater'
 import BrandMark from './BrandMark.vue'
 import UiButton from './UiButton.vue'
 import UiDialog from './UiDialog.vue'
@@ -201,7 +201,7 @@ const menus = computed<Menu[]>(() => [
     label: t('menu.disc'),
     actions: [
       { key: 'models', title: t('menu.models'), icon: mdiMagnify, run: () => (s.view = 'models') },
-      { key: 'calibrate', title: t('menu.calibrate'), icon: mdiCrosshairsGps, run: () => (s.view = 'calibrate') },
+      { key: 'calibrate', title: t('menu.calibrate'), icon: mdiRulerSquareCompass, run: () => (s.view = 'calibrate') },
       { key: 'd1', divider: true },
       { key: 'burn', title: t('menu.burn'), icon: mdiFire, disabled: !s.carveReady, run: () => s.carve?.burn() },
       { key: 'eject', title: t('menu.eject'), icon: mdiEject, disabled: !s.drive?.mediaPresent || !!s.job, run: eject },
@@ -213,15 +213,6 @@ const menus = computed<Menu[]>(() => [
     actions: [
       { key: 'repo', title: t('menu.repo'), icon: mdiGithub, run: () => void openInBrowser(`${REPOSITORY_URL}/issues?q=label%3Acalibration`) },
       { key: 'issue', title: t('menu.issue'), icon: mdiMessageAlertOutline, run: () => void openInBrowser(`${REPOSITORY_URL}/issues/new`) },
-      { key: 'update', title: t(checking.value ? 'update.checking' : 'update.check'), icon: mdiUpdate, disabled: checking.value, run: () => void checkForUpdate(true) },
-      { key: 'd1', divider: true },
-      {
-        key: 'language',
-        title: t('menu.language'),
-        icon: mdiTranslate,
-        children: locales.map((l) => ({ key: l.code, title: l.name, icon: l.code === locale.value ? mdiCheck : undefined, run: () => setLocale(l.code) })),
-      },
-      ...(appVersion.value ? [{ key: 'version', title: t('update.version', { version: appVersion.value }), disabled: true }] : []),
     ],
   },
 ])

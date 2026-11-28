@@ -161,7 +161,8 @@ function poseFor(aspect: number): Pose {
     case 'carve':
       return carvePose(hero)
     case 'holo':
-      // The editor draws its own disc: this one rolls out of the window.
+    case 'settings':
+      // The editor draws its own disc and settings is a plain page: this one rolls out of the window.
       return { ...hero, x: aspect + 1.6, lean: 0 }
     case 'process':
       return { ...hero, spin: process.status === 'running' ? BURN_SPIN : IDLE_SPIN }

@@ -51,6 +51,27 @@
           <span class="name">{{ t(tpl.name) }}</span>
         </button>
       </div>
+      <template v-if="mine.length">
+        <div class="small muted">{{ t('wizard.myTemplates') }}</div>
+        <div class="cards two" role="radiogroup" :aria-label="t('wizard.myTemplates')">
+          <div v-for="u in mine" :key="u.name" class="wrap">
+            <button
+              type="button"
+              role="radio"
+              class="card left"
+              :aria-checked="template === userKey(u.name)"
+              :class="{ on: template === userKey(u.name) }"
+              @click="template = userKey(u.name)"
+              @dblclick="create"
+            >
+              <UiIcon :path="mdiShapeOutline" :size="24" />
+              <span class="name ellipsis" :data-tooltip="u.name" data-tooltip-overflow>{{ u.name }}</span>
+              <span v-if="u.description" class="small muted desc">{{ u.description }}</span>
+            </button>
+            <UiButton class="remove" icon-only variant="ghost" :icon="mdiTrashCanOutline" :aria-label="t('wizard.deleteTemplate', { name: u.name })" @click="removing = u.name" />
+          </div>
+        </div>
+      </template>
       <div v-if="template === 'spin' && lamp === 'held'" class="notice warn">
         <UiIcon :path="mdiAlertOutline" />
         <div class="grow">
@@ -59,6 +80,14 @@
         </div>
       </div>
     </template>
+
+    <UiDialog v-if="removing" :title="t('wizard.deleteTemplateTitle')" @close="removing = ''">
+      <p>{{ t('wizard.deleteTemplateBody', { name: removing }) }}</p>
+      <template #actions>
+        <UiButton variant="ghost" @click="removing = ''">{{ t('common.cancel') }}</UiButton>
+        <UiButton variant="danger" @click="removeTemplate">{{ t('common.delete') }}</UiButton>
+      </template>
+    </UiDialog>
 
     <template #actions>
       <UiButton v-if="step === 1" variant="ghost" @click="$emit('close')">{{ t('common.cancel') }}</UiButton>
@@ -70,17 +99,19 @@
 </template>
 
 <script setup lang="ts">
-import { mdiAlertOutline, mdiChevronRight, mdiCube, mdiImage, mdiLightbulbOn } from '@mdi/js'
+import { mdiAlertOutline, mdiChevronRight, mdiCube, mdiImage, mdiLightbulbOn, mdiShapeOutline, mdiTrashCanOutline } from '@mdi/js'
 import { onMounted, ref } from 'vue'
 import { LAMP_PRESETS, lampMmToCylindrical, type LampPresetId } from '../holo/constants'
 import { lampPictures } from '../holo/lampPictures'
-import { DESIGN_TEMPLATES, type DesignTemplate } from '../holo/templates'
+import { call } from '../api'
+import { DESIGN_TEMPLATES, type DesignTemplate, type UserTemplate } from '../holo/templates'
 import { t } from '../i18n'
+import { notifyError } from '../notices'
 import UiButton from './UiButton.vue'
 import UiDialog from './UiDialog.vue'
 import UiIcon from './UiIcon.vue'
 
-const emit = defineEmits<{ close: []; create: [lamp: LampPresetId, template: DesignTemplate] }>()
+const emit = defineEmits<{ close: []; create: [lamp: LampPresetId, template: DesignTemplate]; createMine: [name: string] }>()
 
 /**
  * Side light suits models, light from above suits colour pictures; the corner light some of each
@@ -103,10 +134,34 @@ const LAMPS = ([
 
 const step = ref<1 | 2>(1)
 const lamp = ref<LampPresetId>('held')
-const template = ref(DESIGN_TEMPLATES[0].id)
+const template = ref<string>(DESIGN_TEMPLATES[0].id)
 const pictures = ref<Partial<Record<LampPresetId, string>>>({})
+/** The templates the user saved; picked by `userKey`, so no name can be mistaken for a built-in id. */
+const mine = ref<UserTemplate[]>([])
+const removing = ref('')
+const userKey = (name: string) => `user:${name}`
+
+async function loadMine() {
+  try {
+    mine.value = await call<UserTemplate[]>('design_templates')
+  } catch {
+    mine.value = []
+  }
+}
+async function removeTemplate() {
+  const name = removing.value
+  removing.value = ''
+  try {
+    await call('design_template_delete', { name })
+    if (template.value === userKey(name)) template.value = DESIGN_TEMPLATES[0].id
+  } catch (e) {
+    notifyError(String(e))
+  }
+  await loadMine()
+}
 
 onMounted(() => {
+  void loadMine()
   try {
     pictures.value = lampPictures(Object.fromEntries(LAMPS.map((l) => [l.id, { at: LAMP_PRESETS[l.id], suit: l.suit }])), Math.round(112 * 2 * (window.devicePixelRatio || 1)))
   } catch {
@@ -135,6 +190,9 @@ function next() {
   step.value = 2
 }
 function create() {
+  const own = mine.value.find((u) => userKey(u.name) === template.value)
+  // A template the user saved keeps its own lamp: the one chosen first is for built-in ones.
+  if (own) return emit('createMine', own.name)
   const tpl = DESIGN_TEMPLATES.find((x) => x.id === template.value) ?? DESIGN_TEMPLATES[0]
   emit('create', lamp.value, tpl)
 }
@@ -148,6 +206,12 @@ function create() {
 .cards.two { grid-template-columns: repeat(3, 1fr); }
 .card { display: flex; flex-direction: column; align-items: center; gap: var(--oc-space-2xs); padding: var(--oc-space-sm); border: 1px solid var(--oc-border-muted); border-radius: var(--oc-radius-control); background: var(--oc-bg-base); color: var(--oc-fg-default); text-align: center; }
 .card.left { align-items: flex-start; text-align: left; padding: var(--oc-space-md); }
+.wrap { position: relative; display: flex; }
+.wrap .card { flex: 1; min-width: 0; }
+.wrap .remove { position: absolute; top: var(--oc-space-2xs); right: var(--oc-space-2xs); opacity: 0; }
+.wrap:hover .remove, .wrap:focus-within .remove { opacity: 1; }
+.name.ellipsis { max-width: 100%; }
+.desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .card:hover { border-color: var(--oc-border-strong); }
 .card.on { border-color: var(--oc-accent); background: var(--oc-bg-accent-subtle); }
 .name { font-weight: 600; }

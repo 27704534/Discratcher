@@ -45,6 +45,10 @@
           </div>
           <p v-else class="small muted">{{ t('holo.noRecent') }}</p>
         </section>
+        <p class="small muted cd-hint">
+          {{ t('holo.cdHint') }}
+          <a class="cd-link" role="button" tabindex="0" @click="s.view = 'carve'" @keydown.enter.prevent="s.view = 'carve'" @keydown.space.prevent="s.view = 'carve'">{{ t('holo.cdLink') }}</a>
+        </p>
       </div>
     </div>
     <aside v-show="!home" class="side">
@@ -52,8 +56,20 @@
         <div class="design-title">
           <h1>{{ t('holo.title') }}</h1>
           <div class="design-name small muted">
-            <span class="ellipsis" :data-tooltip="designDir ?? undefined">{{ designName }}</span>
-            <span v-if="dirty" class="unsaved">{{ t('carve.unsaved') }}</span>
+            <input v-if="editing === 'name'" ref="editInput" v-model="draft" class="text-input edit-input" :aria-label="t('holo.renameDesign')" autocomplete="off" @keydown.enter.prevent="commitEdit" @keydown.escape.prevent="cancelEdit" @blur="blurEdit" />
+            <template v-else>
+              <span class="ellipsis" :data-tooltip="designDir ?? undefined">{{ designName }}</span>
+              <span v-if="dirty" class="unsaved">{{ t('carve.unsaved') }}</span>
+              <UiButton icon-only variant="ghost" :icon="mdiPencilOutline" :aria-label="t('holo.renameDesign')" @click="startEdit('name')" />
+            </template>
+          </div>
+          <div v-if="editing === 'name' && editError" class="small field-error">{{ editError }}</div>
+          <div class="design-name small muted">
+            <input v-if="editing === 'description'" ref="editInput" v-model="draft" class="text-input edit-input" maxlength="200" :aria-label="t('holo.editDescription')" :placeholder="t('holo.addDescription')" autocomplete="off" @keydown.enter.prevent="commitEdit" @keydown.escape.prevent="cancelEdit" @blur="blurEdit" />
+            <template v-else>
+              <span class="ellipsis" :class="{ placeholder: !scene.description }" :data-tooltip="scene.description" data-tooltip-overflow>{{ scene.description || t('holo.addDescription') }}</span>
+              <UiButton icon-only variant="ghost" :icon="mdiPencilOutline" :aria-label="t('holo.editDescription')" @click="startEdit('description')" />
+            </template>
           </div>
         </div>
 
@@ -719,11 +735,6 @@
             />
             <UiSwitch :model-value="!!scene.oneEye" @update:model-value="setOneEye">{{ t('holo.oneEye') }}</UiSwitch>
           </UiSection>
-
-          <!-- How dark carved pictures may burn: one setting with the carve page. -->
-          <UiSection name="safety" :icon="mdiShieldCheckOutline" :title="t('holo.carveSafety')">
-            <CarveSafety />
-          </UiSection>
         </template>
 
         </UiAccordion>
@@ -745,6 +756,11 @@
           {{ t('holo.burn') }}
         </UiButton>
       </div>
+
+      <p class="small muted cd-hint">
+        {{ t('holo.cdHint') }}
+        <a class="cd-link" role="button" tabindex="0" @click="s.view = 'carve'" @keydown.enter.prevent="s.view = 'carve'" @keydown.space.prevent="s.view = 'carve'">{{ t('holo.cdLink') }}</a>
+      </p>
     </aside>
 
     <!-- Centre stage: Edit | Preview -->
@@ -756,6 +772,7 @@
           <UiButton icon-only variant="ghost" :icon="mdiCloseBoxOutline" :aria-label="t('holo.closeDesign')" :data-tooltip="t('holo.closeDesign')" @click="guardUnsaved(closeDesign)" />
           <UiButton icon-only variant="ghost" :icon="mdiFolderOpenOutline" :aria-label="t('holo.openDesign')" :data-tooltip="`${t('holo.openDesign')} (${modKey}O)`" @click="guardUnsaved(openDesign)" />
           <UiButton icon-only variant="ghost" :icon="mdiContentSaveOutline" :aria-label="t('holo.saveDesign')" :data-tooltip="`${t('holo.saveDesign')} (${modKey}S)`" @click="saveDesign()" />
+          <UiButton icon-only variant="ghost" :icon="mdiShapePlusOutline" :aria-label="t('holo.saveAsTemplate')" :data-tooltip="t('holo.saveAsTemplate')" @click="saveAsTemplate()" />
         </div>
 
         <Transition name="bar" mode="out-in">
@@ -960,7 +977,14 @@
       </div>
       </Transition>
     </div>
-    <NewDesignDialog v-if="wizardOpen" @close="wizardOpen = false" @create="newDesign" />
+    <NewDesignDialog v-if="wizardOpen" @close="wizardOpen = false" @create="newDesign" @create-mine="newFromTemplate" />
+    <UiDialog v-if="templateOverwrite" :title="t('holo.templateOverwriteTitle')" @close="templateOverwrite = ''">
+      <p>{{ t('holo.templateOverwriteBody', { name: templateOverwrite }) }}</p>
+      <template #actions>
+        <UiButton variant="ghost" @click="templateOverwrite = ''">{{ t('common.cancel') }}</UiButton>
+        <UiButton variant="danger" @click="saveAsTemplate(true)">{{ t('holo.overwrite') }}</UiButton>
+      </template>
+    </UiDialog>
     <UiDialog v-if="pendingDiscard" :title="t('holo.discardTitle')" @close="pendingDiscard = null">
       <p>{{ t('holo.discardBody') }}</p>
       <template #actions>
@@ -1047,19 +1071,20 @@ import {
   mdiMouseLeftClickOutline,
   mdiMouseRightClickOutline,
   mdiMouseScrollWheel,
+  mdiPencilOutline,
   mdiPentagonOutline,
   mdiPlus,
-  mdiShieldCheckOutline,
   mdiRedo,
   mdiResize,
   mdiRestore,
   mdiRotateOrbit,
+  mdiShapePlusOutline,
   mdiTrashCanOutline,
   mdiUndo,
 } from '@mdi/js'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowReactive, shallowRef, watch } from 'vue'
 import { call, on, defaultDesignLocation, pickDesign, pickFolder, pickImage, pickModel, revealPath, type RecentDesign } from '../api'
-import type { DesignTemplate } from '../holo/templates'
+import type { DesignTemplate, UserTemplate } from '../holo/templates'
 import type { ZoneKind } from '../holo/usability'
 import HoloPreview from '../components/HoloPreview.vue'
 import HoloViewport3D, { type GizmoMode } from '../components/HoloViewport3D.vue'
@@ -1068,7 +1093,6 @@ import UiButton from '../components/UiButton.vue'
 import UiIcon from '../components/UiIcon.vue'
 import UiAccordion from '../components/UiAccordion.vue'
 import UiSection from '../components/UiSection.vue'
-import CarveSafety from '../components/CarveSafety.vue'
 import LayerLook from '../components/LayerLook.vue'
 import LayerPlace from '../components/LayerPlace.vue'
 import UiSegmented from '../components/UiSegmented.vue'
@@ -2287,10 +2311,14 @@ watch(() => scene.value, (sc) => {
 const designDir = ref<string | null>(null)
 /** The scene as last saved, opened or started, to tell unsaved changes. */
 const savedScene = ref('')
-const markSaved = () => (savedScene.value = JSON.stringify(scene.value))
+/** The scene as text in one key order, so an undo that rebuilds it in another still matches. */
+const sceneText = (sc: HoloScene) => JSON.stringify(cloneScene(sc))
+const markSaved = () => (savedScene.value = sceneText(scene.value))
 /** Changed since last saved, opened or started from a template. */
-const dirty = computed(() => JSON.stringify(scene.value) !== savedScene.value)
-const designName = computed(() => (designDir.value ? fileName(designDir.value) : t('holo.untitled')))
+const dirty = computed(() => sceneText(scene.value) !== savedScene.value)
+/** The name given to a design not yet saved: the save dialog starts from it. */
+const draftName = ref('')
+const designName = computed(() => (designDir.value ? fileName(designDir.value) : draftName.value || t('holo.untitled')))
 
 // ---- The start list: new from a template, open a folder, or one opened or saved before ----
 /** The list shows instead of the editor: on first coming to the designer, and once a design is closed. */
@@ -2313,6 +2341,8 @@ function closeDesign() {
   selectedImageId.value = null
   selectedCropId.value = null
   designDir.value = null
+  draftName.value = ''
+  editing.value = null
   missingFiles.value = []
   undoStack.value = []
   redoStack.value = []
@@ -2391,11 +2421,135 @@ void on('app://confirm-quit', () => {
   pendingDiscard.value = quitApp
 }).then((u) => (unlistenQuit = u))
 
-const DESIGN_LOCATION_KEY = 'discratcher.holo.designLocation'
 const INVALID_DESIGN_NAME_RE = /[\/\\:*?"<>|]/
 const MAX_DESIGN_NAME_LEN = 100
 
 type DesignFolderState = 'missing' | 'empty' | 'design' | 'other'
+
+// ---- The design's name and description, edited in place ----
+const editing = ref<'name' | 'description' | null>(null)
+const draft = ref('')
+const editError = ref('')
+const editInput = ref<HTMLInputElement | null>(null)
+
+function startEdit(field: 'name' | 'description') {
+  editing.value = field
+  draft.value = field === 'name' ? designName.value : (scene.value.description ?? '')
+  editError.value = ''
+  void nextTick(() => {
+    editInput.value?.focus()
+    editInput.value?.select()
+  })
+}
+function cancelEdit() {
+  editing.value = null
+  editError.value = ''
+}
+/** Enter: a name that cannot be used stays open with the reason; anything else is kept. */
+async function commitEdit() {
+  const field = editing.value
+  if (!field) return
+  const text = draft.value.trim()
+  if (field === 'name') {
+    const error = designNameError(text)
+    if (error) {
+      editError.value = error
+      return
+    }
+  }
+  cancelEdit()
+  if (field === 'name') await renameDesign(text)
+  else setDescription(text)
+}
+/** Leaving the field keeps what is good and drops what is not, saying why. */
+function blurEdit() {
+  if (editing.value === 'name') {
+    const error = designNameError(draft.value.trim())
+    if (error) {
+      cancelEdit()
+      notifyError(error)
+      return
+    }
+  }
+  void commitEdit()
+}
+
+function setDescription(text: string) {
+  if (text === (scene.value.description ?? '')) return
+  pushHistory()
+  if (text) scene.value.description = text
+  else delete scene.value.description
+}
+
+/** Moves every path inside the folder `from` to the folder `to`, wherever the design keeps one. */
+function rebaseDesign(from: string, to: string) {
+  const rebase = (p: string) => (p === from || p.startsWith(`${from}/`) || p.startsWith(`${from}\\`) ? to + p.slice(from.length) : p)
+  const apply = (sc: HoloScene) => {
+    for (const o of sc.objects) o.path = rebase(o.path)
+    for (const i of sc.images) i.path = rebase(i.path)
+    for (const q of sc.positions) for (const c of q.crops) if (c.kind === 'mask') c.path = rebase(c.path)
+  }
+  apply(scene.value)
+  undoStack.value.forEach(apply)
+  redoStack.value.forEach(apply)
+  // What was loaded for the old paths is the same for the new.
+  for (const [k, v] of [...meshCache]) if (rebase(k) !== k) meshCache.set(rebase(k), v)
+  for (const k of Object.keys(pictures.value)) if (rebase(k) !== k) pictures.value[rebase(k)] = pictures.value[k]
+  // The saved copy moves too, so a rename alone is not a change.
+  if (savedScene.value) {
+    const saved = JSON.parse(savedScene.value) as HoloScene
+    apply(saved)
+    savedScene.value = JSON.stringify(saved)
+  }
+}
+
+/** Before it is saved a name is only remembered; after, it is the folder's. */
+async function renameDesign(name: string) {
+  const old = designDir.value
+  if (!old) {
+    draftName.value = name === t('holo.untitled') ? '' : name
+    return
+  }
+  if (name === fileName(old)) return
+  try {
+    const next = await call<string>('design_rename', { dir: old, name })
+    rebaseDesign(old, next)
+    designDir.value = next
+    void loadRecents()
+    notifySuccess(t('holo.renamed', { name: fileName(next) }))
+  } catch (e) {
+    notifyError(String(e))
+  }
+}
+
+// ---- Templates: a design saved to the app's own folder, to start new ones from ----
+const templateOverwrite = ref('')
+/** Saves the design as a template named after it, asking first before replacing one. */
+async function saveAsTemplate(overwrite = false) {
+  const name = designName.value.trim()
+  templateOverwrite.value = ''
+  const error = designNameError(name)
+  if (error) {
+    notifyError(error)
+    return
+  }
+  try {
+    if (!overwrite) {
+      const mine = await call<UserTemplate[]>('design_templates')
+      if (mine.some((u) => u.name.toLowerCase() === name.toLowerCase())) {
+        templateOverwrite.value = name
+        return
+      }
+    }
+    // A template keeps its own lamp.
+    const sc = cloneScene(scene.value)
+    sc.lampMm = [...opts.lampMm] as Vec3
+    await call('design_template_save', { name, scene: sc })
+    notifySuccess(t('holo.templateSaved', { name }))
+  } catch (e) {
+    notifyError(String(e))
+  }
+}
 
 const saveDesignDialog = ref(false)
 const saveDesignAsNew = ref(false)
@@ -2407,22 +2561,6 @@ const saveNameInput = ref<HTMLInputElement | null>(null)
 const pendingOverwrite = ref<{ dir: string; name: string; location: string } | null>(null)
 let openingSaveDialog = false
 
-function loadDesignLocation(): string {
-  try {
-    return localStorage.getItem(DESIGN_LOCATION_KEY) ?? ''
-  } catch {
-    return ''
-  }
-}
-
-function rememberDesignLocation(location: string) {
-  try {
-    localStorage.setItem(DESIGN_LOCATION_KEY, location)
-  } catch {
-    // Storage unavailable; next save falls back to Documents.
-  }
-}
-
 function joinFolderPath(parent: string, name: string): string {
   const p = parent.trim()
   if (!p) return name
@@ -2432,14 +2570,15 @@ function joinFolderPath(parent: string, name: string): string {
 }
 
 const saveDesignTrimmedName = computed(() => saveDesignName.value.trim())
-const saveDesignNameError = computed(() => {
-  const name = saveDesignTrimmedName.value
+/** Why `name` (trimmed) cannot name a design folder, or ''. */
+function designNameError(name: string) {
   if (!name) return t('holo.nameEmpty')
   if (name === '.' || name === '..') return t('holo.nameReserved')
   if (INVALID_DESIGN_NAME_RE.test(name)) return t('holo.nameInvalidChars')
   if (name.length > MAX_DESIGN_NAME_LEN) return t('holo.nameTooLong')
   return ''
-})
+}
+const saveDesignNameError = computed(() => designNameError(saveDesignTrimmedName.value))
 const saveDesignTargetPath = computed(() =>
   saveDesignLocation.value.trim() && saveDesignTrimmedName.value
     ? joinFolderPath(saveDesignLocation.value, saveDesignTrimmedName.value)
@@ -2465,9 +2604,9 @@ async function openSaveDesignDialog(asNew: boolean) {
   openingSaveDialog = true
   try {
     saveDesignAsNew.value = asNew
-    saveDesignName.value = asNew && designDir.value ? fileName(designDir.value) : t('holo.untitled')
+    saveDesignName.value = designName.value
     saveDesignError.value = ''
-    saveDesignLocation.value = loadDesignLocation() || (await defaultDesignLocation())
+    saveDesignLocation.value = s.designLocation || (await defaultDesignLocation())
     saveDesignDialog.value = true
     void nextTick(() => {
       saveNameInput.value?.focus()
@@ -2500,7 +2639,7 @@ async function commitSaveDesign(dir: string, rememberLocation?: string): Promise
     }
     await ensureMeshesLoaded(scene.value.objects)
     designDir.value = dir
-    if (rememberLocation) rememberDesignLocation(rememberLocation)
+    if (rememberLocation) s.designLocation = rememberLocation
     markSaved()
     notifySuccess(t('holo.saved', { name: fileName(dir) }))
     const next = afterSave
@@ -2596,10 +2735,23 @@ function newDesign(lamp: LampPresetId, tpl: DesignTemplate) {
   selectedImageId.value = null
   selectedCropId.value = null
   designDir.value = null
+  draftName.value = ''
   missingFiles.value = []
   undoStack.value = []
   redoStack.value = []
   markSaved()
+}
+
+/** A new, unsaved design from a template the user saved; its files stay in the template's folder until saved. */
+async function newFromTemplate(name: string) {
+  wizardOpen.value = false
+  try {
+    const opened = await call<{ scene: unknown }>('design_template_open', { name })
+    await applyLoadedScene(validateScene(opened.scene), null)
+    enterDesign()
+  } catch (e) {
+    notifyError(String(e))
+  }
 }
 
 async function applyLoadedScene(loaded: HoloScene, dir: string | null) {
@@ -2633,6 +2785,7 @@ async function applyLoadedScene(loaded: HoloScene, dir: string | null) {
     images,
     ...(loaded.lampMm ? { lampMm: loaded.lampMm } : {}),
     ...(loaded.oneEye ? { oneEye: true } : {}),
+    ...(loaded.description ? { description: loaded.description } : {}),
   }
   positionId.value = positions[0].id
   lookTurn.value = positions[0].phiDeg
@@ -2640,6 +2793,8 @@ async function applyLoadedScene(loaded: HoloScene, dir: string | null) {
   selectedImageId.value = null
   selectedCropId.value = null
   designDir.value = dir
+  draftName.value = ''
+  editing.value = null
   undoStack.value = []
   redoStack.value = []
   markSaved()
@@ -2892,6 +3047,9 @@ onBeforeUnmount(() => {
 .fields { width: auto; max-width: none; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
 .fields .section + .section { margin-top: var(--oc-space-sm); }
 .actions { flex: none; display: flex; gap: var(--oc-space-sm); }
+.cd-hint { flex: none; line-height: 1.5; }
+.cd-link { color: var(--oc-fg-accent); cursor: pointer; text-decoration: none; }
+.cd-link:hover { text-decoration: underline; }
 .drop { position: relative; width: 100%; height: 148px; border: 1px dashed var(--oc-border-strong); border-radius: var(--oc-radius-control); background: var(--oc-bg-base); overflow: hidden; }
 .drop.over { background-image: linear-gradient(var(--oc-bg-hover), var(--oc-bg-hover)); }
 .slash { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
@@ -2906,6 +3064,8 @@ onBeforeUnmount(() => {
 .design-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .design-name { display: flex; align-items: center; gap: var(--oc-space-sm); min-width: 0; }
 .design-name .unsaved { flex: none; color: var(--oc-fg-warning); }
+.design-name .placeholder { color: var(--oc-fg-subtle); }
+.design-name .edit-input { flex: 1; height: var(--oc-size-md); }
 .start { flex: 1; min-width: 0; }
 .start .group { display: flex; flex-direction: column; gap: var(--oc-space-xs); }
 .start .list { display: flex; flex-direction: column; gap: 2px; }

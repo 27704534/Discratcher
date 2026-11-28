@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "positions": [
+    {
+      "id": "p1",
+      "name": "",
+      "phiDeg": 0,
+      "crops": [],
+      "order": [],
+      "spin": true
+    }
+  ],
+  "objects": [],
+  "images": []
+}

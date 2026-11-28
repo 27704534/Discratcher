@@ -7,7 +7,36 @@ import { notifyError } from '../notices'
 import { useComposition } from './composition'
 import type { DiscGeometryPreset, OpticalDriveInfo, PresetLook } from '../types'
 
-export type View = 'home' | 'models' | 'calibrate' | 'carve' | 'holo' | 'process'
+export type View = 'home' | 'models' | 'calibrate' | 'carve' | 'holo' | 'settings' | 'process'
+
+const BURN_SAFETY_KEY = 'discratcher.burnSafety'
+const DESIGN_LOCATION_KEY = 'discratcher.holo.designLocation'
+
+function loadBurnSafety() {
+  const defaults = { servoSafeDither: true, maxDarkDutyCycle: 0.65 }
+  try {
+    const raw = localStorage.getItem(BURN_SAFETY_KEY)
+    if (!raw) return defaults
+    const parsed = JSON.parse(raw) as Partial<typeof defaults>
+    const duty = typeof parsed.maxDarkDutyCycle === 'number' && Number.isFinite(parsed.maxDarkDutyCycle)
+      ? Math.min(0.85, Math.max(0.5, Math.round(parsed.maxDarkDutyCycle * 100) / 100))
+      : defaults.maxDarkDutyCycle
+    return {
+      servoSafeDither: typeof parsed.servoSafeDither === 'boolean' ? parsed.servoSafeDither : defaults.servoSafeDither,
+      maxDarkDutyCycle: duty,
+    }
+  } catch {
+    return defaults
+  }
+}
+
+function loadDesignLocation(): string {
+  try {
+    return localStorage.getItem(DESIGN_LOCATION_KEY) ?? ''
+  } catch {
+    return ''
+  }
+}
 
 /** What the menu bar can ask of the carve page. */
 export interface CarveCommands {
@@ -50,9 +79,28 @@ export const useStudio = defineStore('studio', () => {
   const preset = computed(() => presets.value.find((p) => p.id === presetId.value) ?? presets.value[0] ?? null)
 
   /** The burn settings; the pictures live in the composition store. */
-  const config = ref({
-    servoSafeDither: true,
-    maxDarkDutyCycle: 0.65,
+  const config = ref(loadBurnSafety())
+  watch(
+    config,
+    (v) => {
+      try {
+        localStorage.setItem(BURN_SAFETY_KEY, JSON.stringify(v))
+      } catch {
+        // Storage unavailable; changes still hold for this session.
+      }
+    },
+    { deep: true },
+  )
+
+  /** Default parent folder for saving designs. */
+  const designLocation = ref(loadDesignLocation())
+  watch(designLocation, (v) => {
+    try {
+      if (v) localStorage.setItem(DESIGN_LOCATION_KEY, v)
+      else localStorage.removeItem(DESIGN_LOCATION_KEY)
+    } catch {
+      // Storage unavailable; next save falls back to Documents.
+    }
   })
 
   // A disc whose MID names exactly one configuration needs no choosing.
@@ -172,5 +220,5 @@ export const useStudio = defineStore('studio', () => {
     }
   }
 
-  return { view, drives, driveStuck, driveBusy, presets, driveKey, presetId, drive, preset, config, error, job, carve, carveReady, canBack, origin, back, pendingCode, discPreview, discZoom, discPan, discRendered, codeFocus, keyOf, refreshDrives, refreshPresets, run }
+  return { view, drives, driveStuck, driveBusy, presets, driveKey, presetId, drive, preset, config, designLocation, error, job, carve, carveReady, canBack, origin, back, pendingCode, discPreview, discZoom, discPan, discRendered, codeFocus, keyOf, refreshDrives, refreshPresets, run }
 })

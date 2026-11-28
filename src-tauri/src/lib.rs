@@ -614,6 +614,54 @@ async fn design_open(app: AppHandle, path: String) -> Result<OpenedDesign, Strin
     .await
 }
 
+/// Rename a design's folder within its parent, refusing if the new name is taken. Returns the
+/// new path, and the recent list follows the design there.
+#[tauri::command]
+async fn design_rename(app: AppHandle, dir: String, name: String) -> Result<String, String> {
+    let recents = recents_path(&app)?;
+    blocking(move || {
+        let old = Path::new(&dir);
+        // The list holds canonical paths.
+        let key = old.canonicalize().unwrap_or_else(|_| old.to_path_buf()).to_string_lossy().into_owned();
+        let new = disc_core::holo::project::rename_design(old, &name)?;
+        let _ = disc_core::holo::project::relocate_recent(&recents, &key, &new);
+        Ok(new.to_string_lossy().into_owned())
+    })
+    .await
+}
+
+fn templates_root(app: &AppHandle) -> Result<PathBuf, String> {
+    data_file(app, "templates")
+}
+
+/// The templates the user saved, by name.
+#[tauri::command]
+async fn design_templates(app: AppHandle) -> Result<Vec<disc_core::holo::project::TemplateInfo>, String> {
+    let root = templates_root(&app)?;
+    blocking(move || Ok(disc_core::holo::project::list_templates(&root))).await
+}
+
+/// Save a design, files and all, as a template named `name`, replacing one of that name.
+#[tauri::command]
+async fn design_template_save(app: AppHandle, name: String, scene: disc_core::holo::model3d::Scene) -> Result<(), String> {
+    let root = templates_root(&app)?;
+    blocking(move || disc_core::holo::project::save_template(&root, &name, &scene)).await
+}
+
+/// Delete a template and its files.
+#[tauri::command]
+async fn design_template_delete(app: AppHandle, name: String) -> Result<(), String> {
+    let root = templates_root(&app)?;
+    blocking(move || disc_core::holo::project::delete_template(&root, &name)).await
+}
+
+/// A template's scene, as a design with no folder of its own yet: its files stay in the template's.
+#[tauri::command]
+async fn design_template_open(app: AppHandle, name: String) -> Result<OpenedDesign, String> {
+    let root = templates_root(&app)?;
+    blocking(move || Ok(OpenedDesign { scene: disc_core::holo::project::open_template(&root, &name)?, dir: None })).await
+}
+
 #[tauri::command]
 async fn burn_iso_to_drive(
     app: AppHandle,
@@ -707,6 +755,11 @@ pub fn run() {
             design_recents,
             design_forget_recent,
             design_relocate_recent,
+            design_rename,
+            design_templates,
+            design_template_save,
+            design_template_delete,
+            design_template_open,
             set_unsaved,
             quit_app,
             cache_iso_path,

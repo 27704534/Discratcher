@@ -1,6 +1,6 @@
 <template>
   <div class="sl" :class="{ trades: ends && !disabled, off: disabled }">
-    <div class="head">
+    <div v-if="!hideLabel" class="head">
       <span>{{ label }}</span>
       <span v-if="!ends || format" class="mono muted">{{ format ? format(modelValue) : modelValue }}</span>
     </div>
@@ -24,7 +24,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 
-const props = defineProps<{ label: string; modelValue: number; min: number; max: number; step?: number; disabled?: boolean; format?: (v: number) => string; ends?: [string, string] }>()
+const props = defineProps<{ label: string; modelValue: number; min: number; max: number; step?: number; disabled?: boolean; hideLabel?: boolean; format?: (v: number) => string; ends?: [string, string] }>()
 defineEmits<{ 'update:modelValue': [number] }>()
 
 /** Half the thumb's width, px (the thumb's centre runs from this to the width less this). */

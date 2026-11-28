@@ -11,6 +11,7 @@ const STARTUP_DELAY_MS = 5000
 const DOWNLOAD_SECONDS = 60
 const INSTALL_SECONDS = 10
 
+export const canCheckUpdate = isTauri()
 export const appVersion = ref('')
 export const checking = ref(false)
 /** A newer release, once one has been found. */

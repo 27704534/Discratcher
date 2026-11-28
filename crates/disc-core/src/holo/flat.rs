@@ -357,7 +357,7 @@ mod tests {
         let path = picture(&d);
         let carve = Composition::load(&[Layer { path: path.clone(), size: 0.8, ..Layer::plain() }], None).unwrap();
         for phi_deg in [0.0f64, 90.0, 215.0] {
-            let scene = Scene { version: SCENE_VERSION, objects: vec![], positions: vec![flat_pos("f", phi_deg, 30.0)], lamp_mm: None, one_eye: false, images: vec![image(&path, "f")] };
+            let scene = Scene { version: SCENE_VERSION, objects: vec![], positions: vec![flat_pos("f", phi_deg, 30.0)], lamp_mm: None, one_eye: false, description: None, images: vec![image(&path, "f")] };
             let s = solve(&scene);
             assert!(s.overlapping.is_empty());
             let f = Flat::load(s.flat.clone(), &scene, None).unwrap();
@@ -379,7 +379,7 @@ mod tests {
             assert!(checked > 10, "phi {phi_deg}: {checked}");
         }
         // At 0° the top bar lies toward 12 o'clock, as the carve page shows it.
-        let scene = Scene { version: SCENE_VERSION, objects: vec![], positions: vec![flat_pos("f", 0.0, 30.0)], lamp_mm: None, one_eye: false, images: vec![image(&path, "f")] };
+        let scene = Scene { version: SCENE_VERSION, objects: vec![], positions: vec![flat_pos("f", 0.0, 30.0)], lamp_mm: None, one_eye: false, description: None, images: vec![image(&path, "f")] };
         let f = Flat::load(solve(&scene).flat, &scene, None).unwrap();
         assert_eq!(f.sample(0.0, -0.38), Some(0.0));
         std::fs::remove_dir_all(&d).unwrap();
@@ -390,7 +390,7 @@ mod tests {
         let d = dir("bare");
         let path = picture(&d);
         let small = SceneImage { layer: Layer { path: path.clone(), y: -0.3, size: 0.2, ..Layer::plain() }, ..image(&path, "f") };
-        let scene = Scene { version: SCENE_VERSION, objects: vec![], positions: vec![flat_pos("f", 0.0, 90.0)], lamp_mm: None, one_eye: false, images: vec![small] };
+        let scene = Scene { version: SCENE_VERSION, objects: vec![], positions: vec![flat_pos("f", 0.0, 90.0)], lamp_mm: None, one_eye: false, description: None, images: vec![small] };
         let s = solve(&scene);
         let f = Flat::load(s.flat.clone(), &scene, None).unwrap();
         assert!(f.sample(0.0, -0.3).is_some(), "under the picture");
@@ -413,7 +413,7 @@ mod tests {
             tilt_deg: 0.0,
         };
         let real = flat_pos("r", 0.0, 30.0);
-        let scene = |phi: f64| Scene { version: SCENE_VERSION, objects: vec![star.clone()], positions: vec![real.clone(), flat_pos("f", phi, 30.0)], lamp_mm: None, one_eye: false, images: vec![image(&path, "f")] };
+        let scene = |phi: f64| Scene { version: SCENE_VERSION, objects: vec![star.clone()], positions: vec![real.clone(), flat_pos("f", phi, 30.0)], lamp_mm: None, one_eye: false, description: None, images: vec![image(&path, "f")] };
         let mut both = solve(&scene(0.0)).overlapping;
         both.sort();
         assert_eq!(both, ["f", "r"]);
@@ -425,7 +425,7 @@ mod tests {
     fn a_disc_of_only_pictures_burns_them_as_dark_and_light_bytes() {
         let d = dir("burn");
         let path = picture(&d);
-        let scene = Scene { version: SCENE_VERSION, objects: vec![], positions: vec![flat_pos("f", 0.0, 90.0)], lamp_mm: None, one_eye: false, images: vec![image(&path, "f")] };
+        let scene = Scene { version: SCENE_VERSION, objects: vec![], positions: vec![flat_pos("f", 0.0, 90.0)], lamp_mm: None, one_eye: false, description: None, images: vec![image(&path, "f")] };
         let total = 16 * 400;
         let preset = crate::preset::DiscGeometryPreset { total_sectors: total, ..reference_preset() };
         let shared = shared_codebook(0.1333);

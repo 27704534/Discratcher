@@ -197,6 +197,8 @@ export interface HoloScene {
   images: HoloImage[]
   lampMm?: Vec3
   oneEye?: boolean
+  /** A line about the design, saved with it; absent when empty. */
+  description?: string
 }
 
 /**
@@ -257,6 +259,7 @@ export function cloneScene(scene: HoloScene): HoloScene {
     version: SCENE_VERSION,
     ...(scene.lampMm ? { lampMm: [...scene.lampMm] as Vec3 } : {}),
     ...(scene.oneEye ? { oneEye: true } : {}),
+    ...(scene.description ? { description: scene.description } : {}),
     positions: scene.positions.map((p) => ({ ...p, crops: p.crops.map((c) => cloneCrop(c)), order: [...p.order] })),
     objects: scene.objects.map((o) => ({
       ...o,
@@ -541,5 +544,6 @@ export function validateScene(raw: unknown): HoloScene {
     ...scene,
     ...(Array.isArray(rec.lampMm) ? { lampMm: asVec3(rec.lampMm, LAMP_HELD_MM) } : {}),
     ...(rec.oneEye === true ? { oneEye: true } : {}),
+    ...(typeof rec.description === 'string' && rec.description.trim() ? { description: rec.description.trim() } : {}),
   }
 }

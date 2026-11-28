@@ -42,7 +42,7 @@
           </div>
         </div>
 
-        <UiAdvanced>
+        <UiAdvanced v-if="isCdPreset || sel">
           <section v-if="isCdPreset" class="section">
             <div class="title row">
               <span class="grow">{{ t('carve.twist') }}</span>
@@ -56,8 +56,6 @@
             <LayerPlace :layer="sel" @reset="resetLayer" />
             <LayerLook :layer="sel" />
           </template>
-
-          <CarveSafety />
         </UiAdvanced>
       </div>
 
@@ -94,10 +92,9 @@
 </template>
 
 <script setup lang="ts">
-import { mdiAlertOctagonOutline, mdiAlertOutline, mdiArrowDown, mdiArrowUp, mdiClose, mdiContentCopy, mdiFire, mdiImagePlusOutline, mdiPlus } from '@mdi/js'
+import { mdiAlertOutline, mdiArrowDown, mdiArrowUp, mdiClose, mdiContentCopy, mdiFire, mdiImagePlusOutline, mdiPlus } from '@mdi/js'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, toRef, watch } from 'vue'
 import { call, pickComposition, pickCompositionSave, pickImage, pickSavePath } from '../api'
-import CarveSafety from '../components/CarveSafety.vue'
 import LayerLook from '../components/LayerLook.vue'
 import LayerPlace from '../components/LayerPlace.vue'
 import UiAdvanced from '../components/UiAdvanced.vue'
@@ -105,7 +102,6 @@ import UiButton from '../components/UiButton.vue'
 import UiDialog from '../components/UiDialog.vue'
 import UiIcon from '../components/UiIcon.vue'
 import UiSlider from '../components/UiSlider.vue'
-import UiSwitch from '../components/UiSwitch.vue'
 import { CARVE_FIT } from '../discLook'
 import { COMPOSE_SECONDS, isCd } from '../etaModel'
 import { t } from '../i18n'

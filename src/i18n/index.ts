@@ -1,7 +1,7 @@
 import { ref } from 'vue'
 
 // One JSON file per language in ./locales. Adding a language is adding a file: it shows up
-// in the Help > Language menu by itself. "_name" is how the language names itself.
+// in Settings by itself. "_name" is how the language names itself.
 const files = import.meta.glob<Record<string, string>>('./locales/*.json', { eager: true, import: 'default' })
 
 const dictionaries: Record<string, Record<string, string>> = {}

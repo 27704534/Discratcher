@@ -1,13 +1,13 @@
 <template>
   <label class="sw">
-    <span class="text"><slot /></span>
-    <input type="checkbox" role="switch" :checked="modelValue" :disabled="disabled" @change="$emit('update:modelValue', ($event.target as HTMLInputElement).checked)" />
+    <span v-if="$slots.default" class="text"><slot /></span>
+    <input type="checkbox" role="switch" :aria-label="ariaLabel" :checked="modelValue" :disabled="disabled" @change="$emit('update:modelValue', ($event.target as HTMLInputElement).checked)" />
     <i />
   </label>
 </template>
 
 <script setup lang="ts">
-defineProps<{ modelValue: boolean; disabled?: boolean }>()
+defineProps<{ modelValue: boolean; disabled?: boolean; ariaLabel?: string }>()
 defineEmits<{ 'update:modelValue': [boolean] }>()
 </script>
 

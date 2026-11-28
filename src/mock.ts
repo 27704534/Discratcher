@@ -56,6 +56,8 @@ const log: { id: string }[] = []
 let stop = false
 const compositions = new Map<string, unknown>()
 const holoScenes = new Map<string, string>()
+/** The user's saved templates, by name: each a design's scene as JSON. */
+const templates = new Map<string, string>()
 let lastSavedDesignDir = '/Users/demo/Documents/My design'
 // One that was moved away, to try relocating.
 let recentDesigns: { dir: string; openedMs: number }[] = [{ dir: '/Users/demo/Old/Moved design', openedMs: Date.now() - 86400000 }]
@@ -227,6 +229,33 @@ export async function call(cmd: string, a: Record<string, any>): Promise<unknown
       lastSavedDesignDir = dir
       rememberRecent(dir)
       return a.scene
+    }
+    case 'design_rename': {
+      const dir = normalizeDir(String(a.dir ?? ''))
+      const name = String(a.name ?? '').trim()
+      if (!name) throw '名称不能为空'
+      if (!holoScenes.has(dir)) throw '这个文件夹不是设计'
+      const next = `${dir.slice(0, dir.lastIndexOf('/'))}/${name}`
+      if (next === dir) return dir
+      if (holoScenes.has(next)) throw '同名文件夹已存在'
+      holoScenes.set(next, holoScenes.get(dir)!)
+      holoScenes.delete(dir)
+      for (const r of recentDesigns) if (r.dir === dir) r.dir = next
+      if (lastSavedDesignDir === dir) lastSavedDesignDir = next
+      return next
+    }
+    case 'design_templates':
+      return [...templates].map(([name, json]) => ({ name, description: JSON.parse(json).description ?? null })).sort((x, y) => x.name.toLowerCase().localeCompare(y.name.toLowerCase()))
+    case 'design_template_save':
+      templates.set(String(a.name), JSON.stringify(a.scene))
+      return null
+    case 'design_template_delete':
+      if (!templates.delete(String(a.name))) throw '找不到这个模板'
+      return null
+    case 'design_template_open': {
+      const raw = templates.get(String(a.name))
+      if (!raw) throw '找不到这个模板'
+      return { scene: JSON.parse(raw), dir: null }
     }
     case 'design_open': {
       const rawPath = String(a.path ?? '')

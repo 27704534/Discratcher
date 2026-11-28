@@ -1,0 +1,261 @@
+<template>
+  <section class="settings page" :aria-label="t('settings.title')">
+    <div class="settings-content">
+      <h1>{{ t('settings.title') }}</h1>
+
+      <div class="cards">
+        <section class="card">
+          <header class="card-header">
+            <UiIcon :path="mdiCogOutline" :size="16" class="card-icon" />
+            <span>{{ t('settings.general') }}</span>
+          </header>
+          <div class="card-body">
+            <div class="setting-row">
+              <div class="setting-label">{{ t('settings.language') }}</div>
+              <div class="setting-control">
+                <UiSelect
+                  class="control-wide"
+                  :model-value="locale"
+                  :label="t('settings.language')"
+                  :options="localeOptions"
+                  @update:model-value="setLocale"
+                />
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-label">
+                <span>{{ t('settings.designLocation') }}</span>
+                <span v-if="shownLocation" class="small muted ellipsis selectable" :data-tooltip="shownLocation" data-tooltip-overflow>{{ shownLocation }}</span>
+              </div>
+              <div class="setting-control">
+                <UiButton variant="soft" :icon="mdiFolderOutline" @click="chooseDesignLocation">{{ t('holo.chooseLocation') }}</UiButton>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <header class="card-header">
+            <UiIcon :path="mdiShieldCheckOutline" :size="16" class="card-icon" />
+            <span>{{ t('settings.burnSafety') }}</span>
+          </header>
+          <div class="card-body">
+            <div class="setting-row">
+              <div class="setting-label">{{ t('carve.servoSafe') }}</div>
+              <div class="setting-control">
+                <UiSwitch v-model="c.servoSafeDither" :aria-label="t('carve.servoSafe')" />
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-label">{{ t('carve.maxDuty') }}</div>
+              <div class="setting-control">
+                <span class="mono muted" :class="{ disabled: !c.servoSafeDither }">{{ Math.round(c.maxDarkDutyCycle * 100) }}%</span>
+                <UiSlider
+                  v-model="c.maxDarkDutyCycle"
+                  class="control-wide"
+                  hide-label
+                  :label="t('carve.maxDuty')"
+                  :min="0.5"
+                  :max="0.85"
+                  :step="0.01"
+                  :disabled="!c.servoSafeDither"
+                  :ends="[t('carve.maxDutyLow'), t('carve.maxDutyHigh')]"
+                />
+              </div>
+            </div>
+
+            <div v-if="c.servoSafeDither && c.maxDarkDutyCycle > MAX_SECTOR_DARK" class="notice danger">
+              <UiIcon :path="mdiAlertOctagonOutline" />
+              <div>{{ t('carve.dutyWarn') }}</div>
+            </div>
+            <div v-if="!c.servoSafeDither" class="notice danger">
+              <UiIcon :path="mdiAlertOctagonOutline" />
+              <div>{{ t('carve.servoWarn') }}</div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <header class="card-header">
+            <UiIcon :path="mdiUpdate" :size="16" class="card-icon" />
+            <span>{{ t('settings.updates') }}</span>
+          </header>
+          <div class="card-body">
+            <div class="setting-row">
+              <div class="setting-label">{{ t('settings.version') }}</div>
+              <div class="setting-control">
+                <span class="mono muted selectable">{{ appVersion || '—' }}</span>
+                <UiButton
+                  v-if="update"
+                  variant="soft"
+                  :disabled="p.status === 'running'"
+                  @click="notesOpen = true"
+                >
+                  {{ t('update.available', { version: update.version }) }}
+                </UiButton>
+                <UiButton
+                  v-else
+                  variant="soft"
+                  :icon="mdiUpdate"
+                  :disabled="checking || !canCheckUpdate"
+                  @click="checkForUpdate(true)"
+                >
+                  {{ t(checking ? 'update.checking' : 'update.check') }}
+                </UiButton>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </section>
+</template>
+
+<script setup lang="ts">
+import { mdiAlertOctagonOutline, mdiCogOutline, mdiFolderOutline, mdiShieldCheckOutline, mdiUpdate } from '@mdi/js'
+import { computed, onMounted, ref } from 'vue'
+import { defaultDesignLocation, pickFolder } from '../api'
+import UiButton from '../components/UiButton.vue'
+import UiIcon from '../components/UiIcon.vue'
+import UiSelect from '../components/UiSelect.vue'
+import UiSlider from '../components/UiSlider.vue'
+import UiSwitch from '../components/UiSwitch.vue'
+import { locale, locales, setLocale, t } from '../i18n'
+import { useProcess } from '../stores/process'
+import { useStudio } from '../stores/studio'
+import { appVersion, canCheckUpdate, checkForUpdate, checking, notesOpen, update } from '../updater'
+
+/** The servo safety line the build measures against; going past it is allowed but warned. */
+const MAX_SECTOR_DARK = 0.7
+
+const s = useStudio()
+const p = useProcess()
+const c = s.config
+
+const localeOptions = computed(() => locales.map((l) => ({ value: l.code, label: l.name })))
+
+const fallbackLocation = ref('')
+const shownLocation = computed(() => s.designLocation || fallbackLocation.value)
+
+async function chooseDesignLocation() {
+  const picked = await pickFolder(shownLocation.value || undefined)
+  if (picked) s.designLocation = picked
+}
+
+onMounted(async () => {
+  fallbackLocation.value = await defaultDesignLocation()
+})
+</script>
+
+<style scoped>
+.settings {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  display: block;
+  background: var(--oc-bg-base);
+}
+
+.settings-content {
+  width: 100%;
+  max-width: 720px;
+  margin-inline: auto;
+  padding: 48px var(--oc-space-lg) 64px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--oc-space-lg);
+}
+
+.settings-content h1 {
+  font-family: 'SF Pro Display', var(--oc-font-sans);
+  font-size: 34px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--oc-fg-strong);
+}
+
+.cards {
+  display: grid;
+  gap: var(--oc-space-lg);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.card-header {
+  display: flex;
+  align-items: center;
+  gap: var(--oc-space-xs);
+  min-height: var(--oc-size-md);
+  padding: 0 var(--oc-space-sm) var(--oc-space-2xs);
+  border-bottom: 1px solid var(--oc-border-muted);
+  color: var(--oc-fg-default);
+  font-size: var(--oc-text-base);
+  font-weight: 500;
+}
+
+.card-icon {
+  flex: none;
+  color: var(--oc-fg-muted);
+}
+
+.card-body {
+  display: grid;
+  gap: var(--oc-space-2xs);
+  padding: var(--oc-space-sm);
+}
+
+.setting-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(220px, 1fr);
+  align-items: center;
+  gap: var(--oc-space-lg);
+  min-height: 44px;
+}
+
+.setting-label {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  color: var(--oc-fg-default);
+}
+
+.setting-control {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--oc-space-sm);
+  min-width: 0;
+}
+
+.control-wide {
+  width: 100%;
+  max-width: 240px;
+}
+
+.disabled {
+  opacity: var(--oc-opacity-disabled);
+}
+
+@media (max-width: 680px) {
+  .settings-content {
+    padding: var(--oc-space-lg) var(--oc-space-md);
+  }
+
+  .setting-row {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+    gap: var(--oc-space-xs);
+  }
+
+  .setting-control {
+    justify-content: flex-start;
+  }
+}
+</style>

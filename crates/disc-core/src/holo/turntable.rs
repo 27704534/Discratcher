@@ -845,7 +845,7 @@ mod tests {
 
     fn scene(phis: &[f64], objects: Vec<SceneObject>) -> Scene {
         let positions = phis.iter().enumerate().map(|(i, &phi_deg)| pos(&i.to_string(), phi_deg, 30.0)).collect();
-        Scene { version: model3d::SCENE_VERSION, objects, lamp_mm: None, one_eye: false, positions, images: vec![] }
+        Scene { version: model3d::SCENE_VERSION, objects, lamp_mm: None, one_eye: false, description: None, positions, images: vec![] }
     }
 
     #[test]
@@ -913,7 +913,7 @@ mod tests {
             version: model3d::SCENE_VERSION,
             objects: vec![],
             lamp_mm: None,
-            one_eye: false,
+            one_eye: false, description: None,
             positions: vec![pos("a", 0.0, 30.0)],
             images: vec![picture("kept", "a"), picture("orphan", "gone")],
         };
@@ -960,7 +960,7 @@ mod tests {
             layer: crate::artwork::Layer { path: path.to_string_lossy().into(), x: 0.0, y: -41.0 / across, size: 28.0 / across, ..crate::artwork::Layer::plain() },
         };
         let spinning = Position { spin: true, ..pos("0", 0.0, 90.0) };
-        let sc = Scene { version: model3d::SCENE_VERSION, objects: vec![], lamp_mm: Some(top_lamp), one_eye: false, positions: vec![spinning], images: vec![picture] };
+        let sc = Scene { version: model3d::SCENE_VERSION, objects: vec![], lamp_mm: Some(top_lamp), one_eye: false, description: None, positions: vec![spinning], images: vec![picture] };
         let sol = solve(&sc, &opts, cb, resp, &preset).unwrap();
         let seen = |x: f64, y: f64, hx: f64, angle: f64| -> [f64; 3] {
             let (eye, lamp) = eye_and_lamp(&opts, top_lamp, hx, angle);
@@ -1042,7 +1042,7 @@ mod tests {
             version: model3d::SCENE_VERSION,
             objects: vec![],
             lamp_mm: Some(top_lamp),
-            one_eye: false,
+            one_eye: false, description: None,
             positions: vec![pos("0", 0.0, 90.0)],
             images: vec![make_pic(true)],
         };
@@ -1087,7 +1087,7 @@ mod tests {
             version: model3d::SCENE_VERSION,
             objects: vec![],
             lamp_mm: Some(top_right),
-            one_eye: false,
+            one_eye: false, description: None,
             positions: vec![pos("0", 0.0, 90.0)],
             images: vec![make_rgbw(Some(0.6))],
         };
@@ -1112,7 +1112,7 @@ mod tests {
                 version: model3d::SCENE_VERSION,
                 objects: vec![],
                 lamp_mm: Some(top_lamp),
-                one_eye: false,
+                one_eye: false, description: None,
                 positions: vec![pos("0", 0.0, 90.0)],
                 images: vec![make_rgbw(exposure)],
             };
@@ -1143,7 +1143,7 @@ mod tests {
             version: model3d::SCENE_VERSION,
             objects: vec![],
             lamp_mm: None,
-            one_eye: false,
+            one_eye: false, description: None,
             positions: vec![pos("0", 0.0, 90.0)],
             images: vec![make_pic(false)],
         };
@@ -1202,6 +1202,7 @@ mod tests {
             objects: vec![],
             lamp_mm: Some(LAMP_MM),
             one_eye,
+            description: None,
             positions: vec![pos("0", 0.0, 90.0)],
             images: vec![pic.clone()],
         };
@@ -1385,7 +1386,7 @@ mod tests {
                 images: vec![],
                 objects: vec![obj.clone()],
                 lamp_mm: None,
-                one_eye: false,
+                one_eye: false, description: None,
                 positions: vec![pos("0", phi_deg, crop_deg)],
             };
             let sol30 = solve(&make(30.0), &opts, &shared.0, &shared.1, &preset).unwrap();
@@ -1435,7 +1436,7 @@ mod tests {
                 SceneObject { scale_mm: [24.0; 3], ..star("1", -29.0, 29.0) },
             ],
             lamp_mm: None,
-            one_eye: false,
+            one_eye: false, description: None,
             positions: vec![
                 pos("0", 0.0, crop_deg),
                 pos("1", 90.0, crop_deg),
@@ -1450,7 +1451,7 @@ mod tests {
             images: vec![],
             objects: vec![star("0", 0.0, 41.0), star("1", 0.0, 41.0)],
             lamp_mm: None,
-            one_eye: false,
+            one_eye: false, description: None,
             positions: vec![
                 Position {
                     crops: vec![model3d::Crop::Circle {
@@ -1554,7 +1555,7 @@ mod tests {
             images: vec![],
             objects: vec![obj.clone()],
             lamp_mm: Some(lamp),
-            one_eye: false,
+            one_eye: false, description: None,
             positions: vec![p0.clone()],
         };
         let opts = Options { grid, chroma_weight: 1.0, exposure: 1.0, wide: 0.3, ..Default::default() };

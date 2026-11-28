@@ -401,6 +401,105 @@ pub fn relocate_recent(file: &Path, old: &str, new: &Path) -> Result<Vec<Recent>
     Ok(recents(file))
 }
 
+// ---- Names, renaming and templates ----
+
+/// The longest name a design or template folder may have.
+pub const MAX_NAME_LEN: usize = 100;
+
+/// `name` trimmed, if it can be the name of one folder the app makes.
+pub fn check_name(name: &str) -> Result<&str, String> {
+    let n = name.trim();
+    if n.is_empty() {
+        return Err("名称不能为空".into());
+    }
+    if n == "." || n == ".." || n.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')) {
+        return Err("名称含有不能使用的字符".into());
+    }
+    if n.chars().count() > MAX_NAME_LEN {
+        return Err("名称太长".into());
+    }
+    Ok(n)
+}
+
+/// Rename the design folder `dir` within its parent. Refuses when something already has the
+/// new name. Returns the new path.
+pub fn rename_design(dir: &Path, name: &str) -> Result<PathBuf, String> {
+    let name = check_name(name)?;
+    if folder_state(dir)? != FolderState::Design {
+        return Err("这个文件夹不是设计".into());
+    }
+    let parent = dir.parent().ok_or("找不到设计所在的文件夹")?;
+    if dir.file_name().is_some_and(|n| n == name) {
+        return Ok(dir.to_path_buf());
+    }
+    let target = parent.join(name);
+    // On a system that ignores case, a name differing only in case is this same folder.
+    let same = matches!((target.canonicalize(), dir.canonicalize()), (Ok(a), Ok(b)) if a == b);
+    if std::fs::symlink_metadata(&target).is_ok() && !same {
+        return Err("同名文件夹已存在".into());
+    }
+    std::fs::rename(dir, &target).map_err(|e| format!("无法重命名设计文件夹：{e}"))?;
+    Ok(target)
+}
+
+/// A template as the new-design list shows it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct TemplateInfo {
+    pub name: String,
+    pub description: Option<String>,
+}
+
+/// A template is a design folder of its own under `root`, named after the design it came from.
+fn template_dir(root: &Path, name: &str) -> Result<PathBuf, String> {
+    Ok(root.join(check_name(name)?))
+}
+
+/// Save `scene`, every file it uses included, as the template `name` under `root`, replacing
+/// one of that name.
+pub fn save_template(root: &Path, name: &str, scene: &Scene) -> Result<(), String> {
+    let dir = template_dir(root, name)?;
+    if folder_state(&dir)? == FolderState::Other {
+        return Err("同名文件夹已存在".into());
+    }
+    save(&dir, scene).map(|_| ())
+}
+
+/// The templates under `root`, by name.
+pub fn list_templates(root: &Path) -> Vec<TemplateInfo> {
+    let mut out: Vec<TemplateInfo> = std::fs::read_dir(root)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let dir = e.path();
+            let bytes = std::fs::read(dir.join(DESIGN_FILE)).ok()?;
+            let json: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+            let description = json.get("description").and_then(|d| d.as_str()).map(str::trim).filter(|d| !d.is_empty()).map(String::from);
+            Some(TemplateInfo { name: e.file_name().to_string_lossy().into_owned(), description })
+        })
+        .collect();
+    out.sort_by_key(|t| t.name.to_lowercase());
+    out
+}
+
+/// Open the template `name`: its scene, paths pointing into the template's folder.
+pub fn open_template(root: &Path, name: &str) -> Result<serde_json::Value, String> {
+    let dir = template_dir(root, name)?;
+    if folder_state(&dir)? != FolderState::Design {
+        return Err("找不到这个模板".into());
+    }
+    open(&dir).map(|(scene, _)| scene)
+}
+
+/// Delete the template `name`, its files with it.
+pub fn delete_template(root: &Path, name: &str) -> Result<(), String> {
+    let dir = template_dir(root, name)?;
+    if folder_state(&dir)? != FolderState::Design {
+        return Err("找不到这个模板".into());
+    }
+    std::fs::remove_dir_all(&dir).map_err(|e| format!("无法删除模板：{e}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -430,7 +529,7 @@ mod tests {
             ],
             images: vec![SceneImage { id: "i".into(), name: "p".into(), width: 4, height: 4, position_id: "b".into(), colour: false, exposure: None, layer: Layer { path: picture.into(), ..Layer::plain() } }],
             lamp_mm: None,
-            one_eye: false,
+            one_eye: false, description: None,
         }
         .with_builtin()
     }
@@ -601,6 +700,92 @@ mod tests {
         let list = forget_recent(&file, &a_str).unwrap();
         assert_eq!(list.len(), 1);
         assert!(moved.join(DESIGN_FILE).is_file(), "forgetting leaves the folder alone");
+    }
+
+    #[test]
+    fn a_design_folder_is_renamed_within_its_parent_and_never_over_another() {
+        let root = dir("rename");
+        let a = root.join("a");
+        let b = root.join("b");
+        for d in [&a, &b] {
+            std::fs::create_dir_all(d).unwrap();
+            std::fs::write(d.join(DESIGN_FILE), "{}").unwrap();
+        }
+        assert_eq!(rename_design(&a, "a").unwrap(), a, "the same name changes nothing");
+        assert!(rename_design(&a, "b").unwrap_err().contains("已存在"));
+        assert!(rename_design(&a, "x/y").is_err() && rename_design(&a, "  ").is_err() && rename_design(&a, "..").is_err());
+        let moved = rename_design(&a, " Renamed ").unwrap();
+        assert_eq!(moved, root.join("Renamed"));
+        assert!(moved.join(DESIGN_FILE).is_file() && !a.exists());
+        // Case alone is a rename too, where the system keeps it.
+        let cased = rename_design(&moved, "renamed").unwrap();
+        assert!(cased.join(DESIGN_FILE).is_file());
+        // Only a design folder is renamed.
+        let plain = root.join("plain");
+        std::fs::create_dir_all(&plain).unwrap();
+        assert_eq!(rename_design(&plain, "other").unwrap_err(), "这个文件夹不是设计");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn templates_are_saved_listed_opened_and_deleted() {
+        let outside = dir("tpl-outside");
+        std::fs::write(outside.join("p.png"), [1u8, 2, 3]).unwrap();
+        let mut s = scene(BUILTIN_SAMPLE_PATH, outside.join("p.png").to_str().unwrap());
+        s.objects.retain(|o| o.path == BUILTIN_SAMPLE_PATH);
+        s.description = Some("Twelve tiles".into());
+
+        let root = dir("tpl-root").join("templates");
+        assert!(list_templates(&root).is_empty(), "no folder yet, no templates");
+        save_template(&root, "Zeta", &s).unwrap();
+        s.description = None;
+        save_template(&root, "alpha", &s).unwrap();
+        assert!(save_template(&root, "a/b", &s).is_err());
+        let list = list_templates(&root);
+        assert_eq!(list.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["alpha", "Zeta"]);
+        assert_eq!(list[0].description, None);
+        assert_eq!(list[1].description.as_deref(), Some("Twelve tiles"));
+
+        // Its files came with it, and open points at them.
+        let opened = open_template(&root, "Zeta").unwrap();
+        assert_eq!(opened["description"], "Twelve tiles");
+        assert_eq!(std::fs::read(opened["images"][0]["path"].as_str().unwrap()).unwrap(), [1u8, 2, 3]);
+        assert!(opened["images"][0]["path"].as_str().unwrap().contains("Zeta"));
+
+        // Saving under the same name replaces it.
+        s.description = Some("Again".into());
+        save_template(&root, "Zeta", &s).unwrap();
+        assert_eq!(list_templates(&root)[1].description.as_deref(), Some("Again"));
+
+        // A folder that is not a template is left alone.
+        std::fs::create_dir_all(root.join("stray")).unwrap();
+        std::fs::write(root.join("stray/note.txt"), "x").unwrap();
+        assert_eq!(list_templates(&root).len(), 2);
+        assert!(save_template(&root, "stray", &s).is_err());
+        assert!(delete_template(&root, "stray").is_err());
+
+        delete_template(&root, "Zeta").unwrap();
+        assert_eq!(list_templates(&root).len(), 1);
+        assert!(open_template(&root, "Zeta").is_err());
+        for d in [outside, root.parent().unwrap().to_path_buf()] {
+            std::fs::remove_dir_all(d).unwrap();
+        }
+    }
+
+    #[test]
+    fn the_description_is_written_only_when_there_is_one() {
+        let mut s = scene(BUILTIN_SAMPLE_PATH, "");
+        s.objects.retain(|o| o.path == BUILTIN_SAMPLE_PATH);
+        s.images.clear();
+        let design = dir("describe");
+        save(&design, &s).unwrap();
+        let written: serde_json::Value = serde_json::from_slice(&std::fs::read(design.join(DESIGN_FILE)).unwrap()).unwrap();
+        assert!(written.get("description").is_none());
+        s.description = Some("Hello".into());
+        save(&design, &s).unwrap();
+        let (opened, _) = open(&design).unwrap();
+        assert_eq!(serde_json::from_value::<Scene>(opened).unwrap().description.as_deref(), Some("Hello"));
+        std::fs::remove_dir_all(design).unwrap();
     }
 
     #[test]
