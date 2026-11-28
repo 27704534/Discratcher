@@ -1350,3 +1350,615 @@ fn colour_quality_study() {
 
     let _ = turn([0.0, 0.0, 0.0], 0.0);
 }
+
+// =============================================================================
+// Part A: Viewing Tolerance Map (A1), Alignment Marker (A2), Robust Solve (A3)
+// Run with: `cargo test -p disc-core --release study_a -- --ignored --nocapture`
+// =============================================================================
+
+/// Pitch a disc-frame point about the horizontal X axis by `tilt_deg` (positive = top of disc
+/// tilts toward the viewer, increasing |g_t| at 3 o'clock under top light).
+fn pitch_disc(p: [f64; 3], tilt_deg: f64) -> [f64; 3] {
+    let (s, c) = tilt_deg.to_radians().sin_cos();
+    [p[0], p[1] * c - p[2] * s, p[1] * s + p[2] * c]
+}
+
+fn perturbed_poses(
+    d_eye_mm: f64,
+    lamp_scene: [f64; 3],
+    eye_half_mm: f64,
+    n_views: usize,
+    tilt_deg: f64,
+    eye_dy_mm: f64,
+) -> Vec<([f64; 3], [f64; 3])> {
+    let lamp_d = pitch_disc(scene_to_disc(lamp_scene), tilt_deg);
+    if n_views <= 1 || eye_half_mm <= 0.0 {
+        // Scene +y up maps to disc -y (since disc y is down).
+        let eye_d = pitch_disc([0.0, -eye_dy_mm, d_eye_mm], tilt_deg);
+        return vec![(eye_d, lamp_d)];
+    }
+    (0..n_views)
+        .map(|i| {
+            let hx = eye_half_mm * (2.0 * i as f64 / (n_views - 1) as f64 - 1.0);
+            let eye_d = pitch_disc([hx, -eye_dy_mm, d_eye_mm], tilt_deg);
+            (eye_d, lamp_d)
+        })
+        .collect()
+}
+
+/// Solve weights once per (point, patch) for 24 ColorChecker patches + black, then evaluate at any
+/// pose set without re-solving.
+struct SolvedChart {
+    pts: Vec<(f64, f64)>,
+    weights: Vec<Vec<f64>>, // [pt_idx * 25 + patch_idx]
+    exposure: f64,
+}
+
+impl SolvedChart {
+    fn solve(
+        pts: &[(f64, f64)],
+        solve_poses: &[([f64; 3], [f64; 3])],
+        resp: &Responses,
+        exposure: f64,
+        chroma: f64,
+    ) -> Self {
+        let weights: Vec<Vec<f64>> = pts
+            .par_iter()
+            .flat_map_iter(|&(x, y)| {
+                let mut out = Vec::with_capacity(25);
+                for p in 0..24 {
+                    out.push(solve_colour_cell_sim(
+                        x,
+                        y,
+                        PATCHES[p].srgb,
+                        exposure,
+                        chroma,
+                        PLAIN_LEAK,
+                        solve_poses,
+                        resp,
+                        SolverKind::TurntableChromaSplit,
+                    ));
+                }
+                out.push(solve_colour_cell_sim(
+                    x,
+                    y,
+                    [0, 0, 0],
+                    exposure,
+                    chroma,
+                    PLAIN_LEAK,
+                    solve_poses,
+                    resp,
+                    SolverKind::TurntableChromaSplit,
+                ));
+                out
+            })
+            .collect();
+        SolvedChart { pts: pts.to_vec(), weights, exposure }
+    }
+
+    fn eval(&self, eval_poses: &[([f64; 3], [f64; 3])], resp: &Responses) -> Metrics {
+        let patch_lin: [[f64; 3]; 24] = std::array::from_fn(|p| {
+            let s = PATCHES[p].srgb;
+            [srgb_to_linear(s[0]), srgb_to_linear(s[1]), srgb_to_linear(s[2])]
+        });
+        let mut sum_gt = 0.0_f64;
+        let mut sum_gr = 0.0_f64;
+        for &(x, y) in &self.pts {
+            let (e_mid, l_mid) = eval_poses[eval_poses.len() / 2];
+            let (gt, gr) = g_at(&Scene { light_mm: l_mid, camera_mm: e_mid, ..Default::default() }, x, y);
+            sum_gt += gt.abs();
+            sum_gr += gr.abs();
+        }
+        let mut sum_y = 0.0_f64;
+        let mut cnt_24 = 0.0_f64;
+        let mut white_y_sum = 0.0_f64;
+        let mut white_cnt = 0.0_f64;
+        let mut rgb_y_sum = 0.0_f64;
+        let mut rgb_cnt = 0.0_f64;
+        let mut black_y_sum = 0.0_f64;
+        let mut black_cnt = 0.0_f64;
+        let mut achs: Vec<([f64; 3], usize)> = Vec::with_capacity(self.pts.len() * 24 * eval_poses.len());
+
+        for (pi, &(x, y)) in self.pts.iter().enumerate() {
+            for p in 0..25 {
+                let w = &self.weights[pi * 25 + p];
+                for &(eye, lamp) in eval_poses {
+                    let ach = eval_cell(x, y, w, PLAIN_LEAK, eye, lamp, resp);
+                    let yv = luma_f64(ach);
+                    if p < 24 {
+                        sum_y += yv;
+                        cnt_24 += 1.0;
+                        achs.push((ach, p));
+                    }
+                    if p == 18 {
+                        white_y_sum += yv;
+                        white_cnt += 1.0;
+                    }
+                    if p == 12 || p == 13 || p == 14 {
+                        rgb_y_sum += yv;
+                        rgb_cnt += 1.0;
+                    }
+                    if p == 24 {
+                        black_y_sum += yv;
+                        black_cnt += 1.0;
+                    }
+                }
+            }
+        }
+        let white_y = white_y_sum / white_cnt.max(1.0);
+        let black_y = black_y_sum / black_cnt.max(1.0);
+        let white_tgt_y = luma_f64(patch_lin[18]);
+        let adapt_ref = (white_y / white_tgt_y).max(1e-6);
+
+        let mut de_abs_sum = 0.0_f64;
+        let mut de_rel_sum = 0.0_f64;
+        let mut dh_sum = 0.0_f64;
+        let mut dh_cnt = 0.0_f64;
+        let mut c_ach_sum = 0.0_f64;
+        let mut c_tgt_sum = 0.0_f64;
+        let mut neut_c_sum = 0.0_f64;
+        let mut neut_cnt = 0.0_f64;
+
+        for (ach, p) in achs {
+            let tu = patch_lin[p];
+            let tgt_exp = [tu[0] * self.exposure, tu[1] * self.exposure, tu[2] * self.exposure];
+            let lab_tgt = linear_srgb_to_lab(tgt_exp, self.exposure);
+            let lab_abs = linear_srgb_to_lab(ach, self.exposure);
+            let lab_rel = linear_srgb_to_lab(ach, adapt_ref);
+            de_abs_sum += delta_e76(lab_abs, lab_tgt);
+            de_rel_sum += delta_e76(lab_rel, lab_tgt);
+            if p < 18 {
+                dh_sum += hue_error_deg(lab_rel, lab_tgt);
+                dh_cnt += 1.0;
+                c_ach_sum += lab_rel[1].hypot(lab_rel[2]);
+                c_tgt_sum += lab_tgt[1].hypot(lab_tgt[2]);
+            } else {
+                neut_c_sum += lab_rel[1].hypot(lab_rel[2]);
+                neut_cnt += 1.0;
+            }
+        }
+
+        Metrics {
+            mean_y: sum_y / cnt_24.max(1.0),
+            white_y,
+            rgb_y: rgb_y_sum / rgb_cnt.max(1.0),
+            black_y,
+            contrast: white_y / black_y.max(1e-6),
+            mean_de_abs: de_abs_sum / cnt_24.max(1.0),
+            mean_de_rel: de_rel_sum / cnt_24.max(1.0),
+            mean_dh_deg: dh_sum / dh_cnt.max(1.0),
+            chroma_ratio: c_ach_sum / c_tgt_sum.max(1e-6),
+            neutral_c: neut_c_sum / neut_cnt.max(1.0),
+            mean_gt: sum_gt / self.pts.len() as f64,
+            mean_gr: sum_gr / self.pts.len() as f64,
+            eye_dgt: 0.0,
+        }
+    }
+}
+
+/// Find contiguous passing `[lo, hi]` range around 0 from `(coord, passes)` samples sorted by coord.
+fn pass_range(samples: &[(f64, bool)]) -> (f64, f64, f64) {
+    let mid = samples
+        .iter()
+        .enumerate()
+        .min_by(|a, b| a.1 .0.abs().total_cmp(&b.1 .0.abs()))
+        .map(|(i, _)| i)
+        .unwrap_or(0);
+    if !samples[mid].1 {
+        return (0.0, 0.0, 0.0);
+    }
+    let mut lo = mid;
+    while lo > 0 && samples[lo - 1].1 {
+        lo -= 1;
+    }
+    let mut hi = mid;
+    while hi + 1 < samples.len() && samples[hi + 1].1 {
+        hi += 1;
+    }
+    let a = samples[lo].0;
+    let b = samples[hi].0;
+    (a, b, b - a)
+}
+
+#[test]
+#[ignore]
+fn study_a1_tolerance_map() {
+    let preset = reference_preset();
+    let bit_um = preset.channel_bit_length_nm * 1e-3;
+    let shared = shared_codebook(bit_um);
+    let resp = &shared.1;
+    let pts = wedge_points(90.0);
+    let far_lamp = [0.0_f64, 150.0, 400.0];
+    let exp = super::turntable::DEFAULT_PICTURE_EXPOSURE;
+
+    println!("\n======================================================================");
+    println!("A1: FINE TOLERANCE MAP (far [0,150,400], 3h, exp={:.1}, chroma={:.1}, 2 eyes)", exp, PICTURE_CHROMA);
+    println!("======================================================================");
+
+    // Detailed fine sweeps at d_eye = 350 mm
+    let nom_poses = perturbed_poses(350.0, far_lamp, EYE_HALF_MM, COLOUR_VIEWS, 0.0, 0.0);
+    let chart = SolvedChart::solve(&pts, &nom_poses, resp, exp, PICTURE_CHROMA);
+    let nom = chart.eval(&nom_poses, resp);
+    let y_thr = 0.5 * nom.white_y;
+    println!("Nominal (d_eye=350mm): white_Y={:.3} (50% thr={:.3}), mean_Y={:.3}, rgb_Y={:.3}, dE_abs={:.2}, dH={:.2} deg",
+        nom.white_y, y_thr, nom.mean_y, nom.rgb_y, nom.mean_de_abs, nom.mean_dh_deg);
+
+    println!("\n### A1.1 Disc Tilt Toward/Away (0.5 deg steps, d_eye=350 mm)");
+    println!("| tilt_deg | mean|gt| | white_Y | Y/nom | dE_abs | dH_deg | Y>=50% | dH<10 | both |");
+    println!("|---:|---:|---:|---:|---:|---:|---|---|---|");
+    for k in -12..=12 {
+        let deg = k as f64 * 0.5;
+        let ep = perturbed_poses(350.0, far_lamp, EYE_HALF_MM, COLOUR_VIEWS, deg, 0.0);
+        let m = chart.eval(&ep, resp);
+        let ok_y = m.white_y >= y_thr;
+        let ok_h = m.mean_dh_deg < 10.0;
+        println!("| {:+5.1} | {:.3} | {:.3} | {:5.1}% | {:5.2} | {:5.1} | {} | {} | {} |",
+            deg, m.mean_gt, m.white_y, m.white_y / nom.white_y * 100.0, m.mean_de_abs, m.mean_dh_deg,
+            if ok_y { "Y" } else { "-" }, if ok_h { "Y" } else { "-" }, if ok_y && ok_h { "PASS" } else { "-" });
+    }
+
+    println!("\n### A1.2 Eye Up/Down (0.5 cm steps, d_eye=350 mm)");
+    println!("| eye_dy_cm | mean|gt| | white_Y | Y/nom | dE_abs | dH_deg | Y>=50% | dH<10 | both |");
+    println!("|---:|---:|---:|---:|---:|---:|---|---|---|");
+    for k in -12..=12 {
+        let cm = k as f64 * 0.5;
+        let ep = perturbed_poses(350.0, far_lamp, EYE_HALF_MM, COLOUR_VIEWS, 0.0, cm * 10.0);
+        let m = chart.eval(&ep, resp);
+        let ok_y = m.white_y >= y_thr;
+        let ok_h = m.mean_dh_deg < 10.0;
+        println!("| {:+5.1} | {:.3} | {:.3} | {:5.1}% | {:5.2} | {:5.1} | {} | {} | {} |",
+            cm, m.mean_gt, m.white_y, m.white_y / nom.white_y * 100.0, m.mean_de_abs, m.mean_dh_deg,
+            if ok_y { "Y" } else { "-" }, if ok_h { "Y" } else { "-" }, if ok_y && ok_h { "PASS" } else { "-" });
+    }
+
+    println!("\n### A1.3 Lamp Height dz (1 cm steps around z=40 cm, d_eye=350 mm)");
+    println!("| dz_cm | lamp_z_cm | mean|gt| | white_Y | Y/nom | dE_abs | dH_deg | Y>=50% | dH<10 | both |");
+    println!("|---:|---:|---:|---:|---:|---:|---:|---|---|---|");
+    for k in -8..=8 {
+        let dz_cm = k as f64;
+        let ep = perturbed_poses(350.0, [0.0, 150.0, 400.0 + dz_cm * 10.0], EYE_HALF_MM, COLOUR_VIEWS, 0.0, 0.0);
+        let m = chart.eval(&ep, resp);
+        let ok_y = m.white_y >= y_thr;
+        let ok_h = m.mean_dh_deg < 10.0;
+        println!("| {:+4.0} | {:4.0} | {:.3} | {:.3} | {:5.1}% | {:5.2} | {:5.1} | {} | {} | {} |",
+            dz_cm, 40.0 + dz_cm, m.mean_gt, m.white_y, m.white_y / nom.white_y * 100.0, m.mean_de_abs, m.mean_dh_deg,
+            if ok_y { "Y" } else { "-" }, if ok_h { "Y" } else { "-" }, if ok_y && ok_h { "PASS" } else { "-" });
+    }
+
+    println!("\n### A1.4 Lamp Offset dy (1 cm steps around y=15 cm, d_eye=350 mm)");
+    println!("| dy_cm | lamp_y_cm | mean|gt| | white_Y | Y/nom | dE_abs | dH_deg | Y>=50% | dH<10 | both |");
+    println!("|---:|---:|---:|---:|---:|---:|---:|---|---|---|");
+    for k in -8..=8 {
+        let dy_cm = k as f64;
+        let ep = perturbed_poses(350.0, [0.0, 150.0 + dy_cm * 10.0, 400.0], EYE_HALF_MM, COLOUR_VIEWS, 0.0, 0.0);
+        let m = chart.eval(&ep, resp);
+        let ok_y = m.white_y >= y_thr;
+        let ok_h = m.mean_dh_deg < 10.0;
+        println!("| {:+4.0} | {:4.0} | {:.3} | {:.3} | {:5.1}% | {:5.2} | {:5.1} | {} | {} | {} |",
+            dy_cm, 15.0 + dy_cm, m.mean_gt, m.white_y, m.white_y / nom.white_y * 100.0, m.mean_de_abs, m.mean_dh_deg,
+            if ok_y { "Y" } else { "-" }, if ok_h { "Y" } else { "-" }, if ok_y && ok_h { "PASS" } else { "-" });
+    }
+
+    println!("\n### A1.5 Tolerance Summary Across Eye Distances (250 / 350 / 500 / 800 mm)");
+    println!("| d_eye_mm | nom white_Y | nom dH | tilt (deg) [lo..hi] (span) | eye dy (cm) [lo..hi] (span) | lamp z (cm) [lo..hi] (span) | lamp y (cm) [lo..hi] (span) |");
+    println!("|---:|---:|---:|---|---|---|---|");
+    for &d_eye in &[250.0_f64, 350.0, 500.0, 800.0] {
+        let np = perturbed_poses(d_eye, far_lamp, EYE_HALF_MM, COLOUR_VIEWS, 0.0, 0.0);
+        let ch = SolvedChart::solve(&pts, &np, resp, exp, PICTURE_CHROMA);
+        let nm = ch.eval(&np, resp);
+        let yt = 0.5 * nm.white_y;
+        let pass = |m: &Metrics| m.white_y >= yt && m.mean_dh_deg < 10.0;
+
+        // Fine grid (0.25 deg / 0.25 cm / 0.5 cm) for clean range edges
+        let r_tilt = pass_range(&(-24..=24).map(|k| {
+            let v = k as f64 * 0.25;
+            (v, pass(&ch.eval(&perturbed_poses(d_eye, far_lamp, EYE_HALF_MM, COLOUR_VIEWS, v, 0.0), resp)))
+        }).collect::<Vec<_>>());
+        let r_eyey = pass_range(&(-24..=24).map(|k| {
+            let v = k as f64 * 0.25;
+            (v, pass(&ch.eval(&perturbed_poses(d_eye, far_lamp, EYE_HALF_MM, COLOUR_VIEWS, 0.0, v * 10.0), resp)))
+        }).collect::<Vec<_>>());
+        let r_lz = pass_range(&(-16..=16).map(|k| {
+            let v = k as f64 * 0.5;
+            (v, pass(&ch.eval(&perturbed_poses(d_eye, [0.0, 150.0, 400.0 + v * 10.0], EYE_HALF_MM, COLOUR_VIEWS, 0.0, 0.0), resp)))
+        }).collect::<Vec<_>>());
+        let r_ly = pass_range(&(-16..=16).map(|k| {
+            let v = k as f64 * 0.5;
+            (v, pass(&ch.eval(&perturbed_poses(d_eye, [0.0, 150.0 + v * 10.0, 400.0], EYE_HALF_MM, COLOUR_VIEWS, 0.0, 0.0), resp)))
+        }).collect::<Vec<_>>());
+
+        println!(
+            "| {:4.0} | {:.3} | {:.2} | [{:+.2}..{:+.2}] ({:.2}) | [{:+.2}..{:+.2}] ({:.2}) | [{:+.1}..{:+.1}] ({:.1}) | [{:+.1}..{:+.1}] ({:.1}) |",
+            d_eye, nm.white_y, nm.mean_dh_deg,
+            r_tilt.0, r_tilt.1, r_tilt.2,
+            r_eyey.0, r_eyey.1, r_eyey.2,
+            r_lz.0, r_lz.1, r_lz.2,
+            r_ly.0, r_ly.1, r_ly.2,
+        );
+    }
+}
+
+#[test]
+#[ignore]
+fn study_a2_alignment_marker() {
+    let preset = reference_preset();
+    let bit_um = preset.channel_bit_length_nm * 1e-3;
+    let shared = shared_codebook(bit_um);
+    let resp = &shared.1;
+    let far_lamp = [0.0_f64, 150.0, 400.0];
+    let exp = super::turntable::DEFAULT_PICTURE_EXPOSURE;
+
+    println!("\n======================================================================");
+    println!("A2: ALIGNMENT MARKER STUDY (~8 mm outer-ring patch at 3 o'clock, exp={:.1}, chroma={:.1})", exp, PICTURE_CHROMA);
+    println!("======================================================================");
+
+    // Small 8x8 mm marker region on outer ring at 3 o'clock: x in [50, 56] mm, y in [-3.5, +3.5] mm
+    let mut patch_pts = Vec::new();
+    for &x in &[50.0_f64, 53.0, 56.0] {
+        for &y in &[-3.5_f64, 0.0, 3.5] {
+            patch_pts.push((x, y));
+        }
+    }
+    let upper_pts: Vec<(f64, f64)> = [50.0_f64, 53.0, 56.0].iter().flat_map(|&x| [-3.5_f64, -1.5].iter().map(move |&y| (x, y))).collect();
+    let lower_pts: Vec<(f64, f64)> = [50.0_f64, 53.0, 56.0].iter().flat_map(|&x| [1.5_f64, 3.5].iter().map(move |&y| (x, y))).collect();
+
+    let nom_poses = perturbed_poses(350.0, far_lamp, EYE_HALF_MM, COLOUR_VIEWS, 0.0, 0.0);
+
+    // Helper: average RGB across points and views
+    let mean_rgb = |pts: &[(f64, f64)], ws: &[Vec<f64>], poses: &[([f64; 3], [f64; 3])]| -> ([f64; 3], f64) {
+        let mut sum = [0.0_f64; 3];
+        let mut n = 0.0_f64;
+        let mut per_pt = Vec::with_capacity(pts.len());
+        for (&(x, y), w) in pts.iter().zip(ws.iter()) {
+            let mut ps = [0.0_f64; 3];
+            for &(eye, lamp) in poses {
+                let c = eval_cell(x, y, w, PLAIN_LEAK, eye, lamp, resp);
+                for ch in 0..3 {
+                    ps[ch] += c[ch];
+                    sum[ch] += c[ch];
+                }
+                n += 1.0;
+            }
+            let pn = poses.len() as f64;
+            per_pt.push([ps[0] / pn, ps[1] / pn, ps[2] / pn]);
+        }
+        let avg = [sum[0] / n, sum[1] / n, sum[2] / n];
+        let avg_lab = linear_srgb_to_lab(avg, exp);
+        let max_spatial_de = per_pt.iter().map(|c| delta_e76(linear_srgb_to_lab(*c, exp), avg_lab)).fold(0.0_f64, f64::max);
+        (avg, max_spatial_de)
+    };
+
+    // Part 1: Single-colour markers (White, Green, Magenta)
+    println!("\n### A2.1 Single-Colour Alignment Markers (solved at design pose 0 deg)");
+    println!("| marker | nom RGB | nom Y | spatial_max_dE | tilt dE>15 (neg / pos) | tilt dE>25 (neg / pos) | eye_dy dE>15 (neg / pos) | hue shift (-2 -> 0 -> +2 deg) |");
+    println!("|---|---|---:|---:|---|---|---|---|");
+
+    for &(label, srgb) in &[("White [255,255,255]", [255u8, 255, 255]), ("Green [0,220,0]", [0, 220, 0]), ("Magenta [220,0,220]", [220, 0, 220])] {
+        let ws: Vec<Vec<f64>> = patch_pts
+            .iter()
+            .map(|&(x, y)| solve_colour_cell_sim(x, y, srgb, exp, PICTURE_CHROMA, PLAIN_LEAK, &nom_poses, resp, SolverKind::TurntableChromaSplit))
+            .collect();
+        let (nom_rgb, sp_de) = mean_rgb(&patch_pts, &ws, &nom_poses);
+        let nom_lab = linear_srgb_to_lab(nom_rgb, exp);
+
+        let first_exceed = |step: f64, max_k: i32, dir: i32, thr: f64, is_eye: bool| -> String {
+            for k in 1..=max_k {
+                let v = dir as f64 * k as f64 * step;
+                let ep = if is_eye {
+                    perturbed_poses(350.0, far_lamp, EYE_HALF_MM, COLOUR_VIEWS, 0.0, v * 10.0)
+                } else {
+                    perturbed_poses(350.0, far_lamp, EYE_HALF_MM, COLOUR_VIEWS, v, 0.0)
+                };
+                let (rgb, _) = mean_rgb(&patch_pts, &ws, &ep);
+                let de = delta_e76(linear_srgb_to_lab(rgb, exp), nom_lab);
+                if de >= thr {
+                    return format!("{:+.2}", v);
+                }
+            }
+            ">max".to_string()
+        };
+
+        let t15_n = first_exceed(0.25, 24, -1, 15.0, false);
+        let t15_p = first_exceed(0.25, 24, 1, 15.0, false);
+        let t25_n = first_exceed(0.25, 24, -1, 25.0, false);
+        let t25_p = first_exceed(0.25, 24, 1, 25.0, false);
+        let e15_n = first_exceed(0.25, 24, -1, 15.0, true);
+        let e15_p = first_exceed(0.25, 24, 1, 15.0, true);
+
+        let rgb_m2 = mean_rgb(&patch_pts, &ws, &perturbed_poses(350.0, far_lamp, EYE_HALF_MM, COLOUR_VIEWS, -2.0, 0.0)).0;
+        let rgb_p2 = mean_rgb(&patch_pts, &ws, &perturbed_poses(350.0, far_lamp, EYE_HALF_MM, COLOUR_VIEWS, 2.0, 0.0)).0;
+        let hue_name = |c: [f64; 3]| -> String {
+            let lab = linear_srgb_to_lab(c, exp);
+            let ch = lab[1].hypot(lab[2]);
+            if ch < 8.0 {
+                return format!("neutral(Y={:.2})", luma_f64(c));
+            }
+            let h = lab[2].atan2(lab[1]).to_degrees().rem_euclid(360.0);
+            let name = match h as u32 {
+                0..=35 | 335..=360 => "red/pink",
+                36..=75 => "orange/yel",
+                76..=115 => "yellow",
+                116..=165 => "green",
+                166..=225 => "cyan",
+                226..=285 => "blue",
+                _ => "magenta",
+            };
+            format!("{}(Y={:.2})", name, luma_f64(c))
+        };
+
+        println!(
+            "| {} | [{:.2},{:.2},{:.2}] | {:.3} | {:.2} | {} / {} | {} / {} | {} / {} | {} -> {} -> {} |",
+            label, nom_rgb[0], nom_rgb[1], nom_rgb[2], luma_f64(nom_rgb), sp_de,
+            t15_n, t15_p, t25_n, t25_p, e15_n, e15_p,
+            hue_name(rgb_m2), hue_name(nom_rgb), hue_name(rgb_p2)
+        );
+    }
+
+    // Part 2: Two-part directional markers
+    // Variant 2a: Upper half solved for White at tilt +2 deg, lower half for White at tilt -2 deg (single-pose solve).
+    // Variant 2b: Multi-pose contrast indicator: upper half solved for [Black@-2, Black@0, White@+2], lower half for [White@-2, Black@0, Black@+2].
+    // Variant 2c: Split-Green opposing marker: upper half solved for Green at +2 deg, lower half for Green at -2 deg.
+    let poses_m2 = perturbed_poses(350.0, far_lamp, EYE_HALF_MM, COLOUR_VIEWS, -2.0, 0.0);
+    let poses_p2 = perturbed_poses(350.0, far_lamp, EYE_HALF_MM, COLOUR_VIEWS, 2.0, 0.0);
+
+    // Multi-pose binary indicator solver (luma-only with PLAIN_LEAK across 3 tilt targets)
+    let solve_luma_multi = |x: f64, y: f64, pose_targets: &[(&[([f64; 3], [f64; 3])], f64)]| -> Vec<f64> {
+        let k = resp.options;
+        let plain = k - 1;
+        let (mut g, mut h) = (vec![0.0f64; k * k], vec![0.0f64; k]);
+        let mut row = vec![0.0f64; k];
+        for &(ps, tgt_y) in pose_targets {
+            for &(eye, lamp) in ps {
+                let (gt, gr) = g_at(&Scene { light_mm: lamp, camera_mm: eye, ..Default::default() }, x, y);
+                let plain_y = luma_f32(resp.at(plain, gt, gr));
+                for j in 0..k {
+                    row[j] = (1.0 - PLAIN_LEAK) * luma_f32(resp.at(j, gt, gr));
+                }
+                let b = (tgt_y - PLAIN_LEAK * plain_y).max(0.0);
+                for p in 0..k {
+                    h[p] += row[p] * b;
+                    for q in p..k {
+                        g[p * k + q] += row[p] * row[q];
+                    }
+                }
+            }
+        }
+        for p in 0..k {
+            for q in 0..p {
+                g[p * k + q] = g[q * k + p];
+            }
+        }
+        solve_simplex_qp(&g, &h, k)
+    };
+
+    let w2a_up: Vec<Vec<f64>> = upper_pts.iter().map(|&(x, y)| solve_colour_cell_sim(x, y, [255, 255, 255], exp, PICTURE_CHROMA, PLAIN_LEAK, &poses_p2, resp, SolverKind::TurntableChromaSplit)).collect();
+    let w2a_lo: Vec<Vec<f64>> = lower_pts.iter().map(|&(x, y)| solve_colour_cell_sim(x, y, [255, 255, 255], exp, PICTURE_CHROMA, PLAIN_LEAK, &poses_m2, resp, SolverKind::TurntableChromaSplit)).collect();
+
+    let w2b_up: Vec<Vec<f64>> = upper_pts.iter().map(|&(x, y)| solve_luma_multi(x, y, &[(&poses_m2, 0.0), (&nom_poses, 0.0), (&poses_p2, 0.9)])).collect();
+    let w2b_lo: Vec<Vec<f64>> = lower_pts.iter().map(|&(x, y)| solve_luma_multi(x, y, &[(&poses_m2, 0.9), (&nom_poses, 0.0), (&poses_p2, 0.0)])).collect();
+
+    let w2c_up: Vec<Vec<f64>> = upper_pts.iter().map(|&(x, y)| solve_colour_cell_sim(x, y, [0, 220, 0], exp, PICTURE_CHROMA, PLAIN_LEAK, &poses_p2, resp, SolverKind::TurntableChromaSplit)).collect();
+    let w2c_lo: Vec<Vec<f64>> = lower_pts.iter().map(|&(x, y)| solve_colour_cell_sim(x, y, [0, 220, 0], exp, PICTURE_CHROMA, PLAIN_LEAK, &poses_m2, resp, SolverKind::TurntableChromaSplit)).collect();
+
+    println!("\n### A2.2 Two-Part Directional Markers Across Tilt (-4..+4 deg)");
+    println!("| tilt_deg | 2a White(+2/-2) Y_up / Y_lo (dE_halves) | 2b OnOff(+2/-2) Y_up / Y_lo (ratio) | 2c Green(+2/-2) Y_up / Y_lo (dE_halves) |");
+    println!("|---:|---|---|---|");
+    for k in -8..=8 {
+        let deg = k as f64 * 0.5;
+        let ep = perturbed_poses(350.0, far_lamp, EYE_HALF_MM, COLOUR_VIEWS, deg, 0.0);
+        let (a_u, _) = mean_rgb(&upper_pts, &w2a_up, &ep);
+        let (a_l, _) = mean_rgb(&lower_pts, &w2a_lo, &ep);
+        let de_a = delta_e76(linear_srgb_to_lab(a_u, exp), linear_srgb_to_lab(a_l, exp));
+
+        let (b_u, _) = mean_rgb(&upper_pts, &w2b_up, &ep);
+        let (b_l, _) = mean_rgb(&lower_pts, &w2b_lo, &ep);
+        let (by_u, by_l) = (luma_f64(b_u), luma_f64(b_l));
+
+        let (c_u, _) = mean_rgb(&upper_pts, &w2c_up, &ep);
+        let (c_l, _) = mean_rgb(&lower_pts, &w2c_lo, &ep);
+        let de_c = delta_e76(linear_srgb_to_lab(c_u, exp), linear_srgb_to_lab(c_l, exp));
+
+        println!(
+            "| {:+5.1} | {:.3} / {:.3} (dE {:4.1}) | {:.3} / {:.3} ({:4.2}x) | {:.3} / {:.3} (dE {:4.1}) |",
+            deg, luma_f64(a_u), luma_f64(a_l), de_a,
+            by_u, by_l, by_u / by_l.max(1e-6),
+            luma_f64(c_u), luma_f64(c_l), de_c
+        );
+    }
+}
+
+#[test]
+#[ignore]
+fn study_a3_robust_solve() {
+    let preset = reference_preset();
+    let bit_um = preset.channel_bit_length_nm * 1e-3;
+    let shared = shared_codebook(bit_um);
+    let resp = &shared.1;
+    let pts = wedge_points(90.0);
+    let far_lamp = [0.0_f64, 150.0, 400.0];
+    let exp = super::turntable::DEFAULT_PICTURE_EXPOSURE;
+
+    println!("\n======================================================================");
+    println!("A3: ROBUST SOLVE TRADE-OFF (3h, far [0,150,400], exp={:.1}, chroma={:.1})", exp, PICTURE_CHROMA);
+    println!("======================================================================");
+
+    let eval_nom_2eye = perturbed_poses(350.0, far_lamp, EYE_HALF_MM, COLOUR_VIEWS, 0.0, 0.0);
+    let base_chart = SolvedChart::solve(&pts, &eval_nom_2eye, resp, exp, PICTURE_CHROMA);
+    let base_nom = base_chart.eval(&eval_nom_2eye, resp);
+    let abs_y_thr = 0.5 * base_nom.white_y; // Fixed absolute brightness bar = 50% of baseline nominal white_Y
+
+    let make_tilt_set = |tilts: &[f64], eye_half: f64, n_hx: usize| -> Vec<([f64; 3], [f64; 3])> {
+        tilts
+            .iter()
+            .flat_map(|&t| perturbed_poses(350.0, far_lamp, eye_half, n_hx, t, 0.0))
+            .collect()
+    };
+    let make_hy_set = |hys_cm: &[f64], eye_half: f64, n_hx: usize| -> Vec<([f64; 3], [f64; 3])> {
+        hys_cm
+            .iter()
+            .flat_map(|&hy| perturbed_poses(350.0, far_lamp, eye_half, n_hx, 0.0, hy * 10.0))
+            .collect()
+    };
+
+    let configs: Vec<(&str, Vec<([f64; 3], [f64; 3])>, bool)> = vec![
+        ("Baseline (2-eye, 0 deg)", eval_nom_2eye.clone(), false),
+        ("2-eye + tilt +-0.5 deg", make_tilt_set(&[-0.5, 0.0, 0.5], EYE_HALF_MM, 3), false),
+        ("2-eye + tilt +-1.0 deg", make_tilt_set(&[-1.0, 0.0, 1.0], EYE_HALF_MM, 3), false),
+        ("2-eye + tilt +-1.5 deg", make_tilt_set(&[-1.5, -0.75, 0.0, 0.75, 1.5], EYE_HALF_MM, 3), false),
+        ("2-eye + tilt +-2.0 deg", make_tilt_set(&[-2.0, -1.0, 0.0, 1.0, 2.0], EYE_HALF_MM, 3), false),
+        ("2-eye + tilt +-3.0 deg", make_tilt_set(&[-3.0, -1.5, 0.0, 1.5, 3.0], EYE_HALF_MM, 3), false),
+        ("2-eye + tilt +-5.0 deg", make_tilt_set(&[-5.0, -2.5, 0.0, 2.5, 5.0], EYE_HALF_MM, 3), false),
+        ("2-eye + eye_dy +-1 cm", make_hy_set(&[-1.0, 0.0, 1.0], EYE_HALF_MM, 3), false),
+        ("2-eye + eye_dy +-2 cm", make_hy_set(&[-2.0, -1.0, 0.0, 1.0, 2.0], EYE_HALF_MM, 3), false),
+        ("2-eye + eye_dy +-3 cm", make_hy_set(&[-3.0, -1.5, 0.0, 1.5, 3.0], EYE_HALF_MM, 3), false),
+        ("1-eye (0 deg)", make_tilt_set(&[0.0], 0.0, 1), true),
+        ("1-eye + tilt +-1.0 deg", make_tilt_set(&[-1.0, 0.0, 1.0], 0.0, 1), true),
+        ("1-eye + tilt +-2.0 deg", make_tilt_set(&[-2.0, -1.0, 0.0, 1.0, 2.0], 0.0, 1), true),
+    ];
+
+    println!("Fixed absolute brightness floor = 50% of 2-eye nominal white_Y ({:.3}); rel = 50% of own nominal white_Y.", abs_y_thr);
+    println!("| solve config | nom white_Y | nom mean_Y | nom dE_abs | nom dH | tilt span rel (deg) | tilt span abs (deg) | eye_dy rel (cm) | lamp_z rel (cm) | lamp_y rel (cm) |");
+    println!("|---|---:|---:|---:|---:|---|---|---|---|---|");
+
+    for (label, solve_p, is_one_eye) in configs {
+        let ch = SolvedChart::solve(&pts, &solve_p, resp, exp, PICTURE_CHROMA);
+        let (eh, nv) = if is_one_eye { (0.0, 1) } else { (EYE_HALF_MM, COLOUR_VIEWS) };
+        let eval_nom = perturbed_poses(350.0, far_lamp, eh, nv, 0.0, 0.0);
+        let nm = ch.eval(&eval_nom, resp);
+        let rel_thr = 0.5 * nm.white_y;
+        let pass_rel = |m: &Metrics| m.white_y >= rel_thr && m.mean_dh_deg < 10.0;
+        let pass_abs = |m: &Metrics| m.white_y >= abs_y_thr && m.mean_dh_deg < 10.0;
+
+        let tilt_evals: Vec<(f64, Metrics)> = (-24..=24)
+            .map(|k| {
+                let v = k as f64 * 0.25;
+                (v, ch.eval(&perturbed_poses(350.0, far_lamp, eh, nv, v, 0.0), resp))
+            })
+            .collect();
+        let r_tilt_rel = pass_range(&tilt_evals.iter().map(|(v, m)| (*v, pass_rel(m))).collect::<Vec<_>>());
+        let r_tilt_abs = pass_range(&tilt_evals.iter().map(|(v, m)| (*v, pass_abs(m))).collect::<Vec<_>>());
+
+        let r_eyey = pass_range(&(-24..=24).map(|k| {
+            let v = k as f64 * 0.25;
+            (v, pass_rel(&ch.eval(&perturbed_poses(350.0, far_lamp, eh, nv, 0.0, v * 10.0), resp)))
+        }).collect::<Vec<_>>());
+        let r_lz = pass_range(&(-16..=16).map(|k| {
+            let v = k as f64 * 0.5;
+            (v, pass_rel(&ch.eval(&perturbed_poses(350.0, [0.0, 150.0, 400.0 + v * 10.0], eh, nv, 0.0, 0.0), resp)))
+        }).collect::<Vec<_>>());
+        let r_ly = pass_range(&(-16..=16).map(|k| {
+            let v = k as f64 * 0.5;
+            (v, pass_rel(&ch.eval(&perturbed_poses(350.0, [0.0, 150.0 + v * 10.0, 400.0], eh, nv, 0.0, 0.0), resp)))
+        }).collect::<Vec<_>>());
+
+        println!(
+            "| {} | {:.3} | {:.3} | {:5.2} | {:4.1} | [{:+.2}..{:+.2}] ({:.2}) | [{:+.2}..{:+.2}] ({:.2}) | [{:+.2}..{:+.2}] ({:.2}) | [{:+.1}..{:+.1}] ({:.1}) | [{:+.1}..{:+.1}] ({:.1}) |",
+            label, nm.white_y, nm.mean_y, nm.mean_de_abs, nm.mean_dh_deg,
+            r_tilt_rel.0, r_tilt_rel.1, r_tilt_rel.2,
+            r_tilt_abs.0, r_tilt_abs.1, r_tilt_abs.2,
+            r_eyey.0, r_eyey.1, r_eyey.2,
+            r_lz.0, r_lz.1, r_lz.2,
+            r_ly.0, r_ly.1, r_ly.2,
+        );
+    }
+}

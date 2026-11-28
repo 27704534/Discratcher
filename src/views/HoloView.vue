@@ -717,6 +717,7 @@
               :format="mm"
               @update:model-value="setDistance"
             />
+            <UiSwitch :model-value="!!scene.oneEye" @update:model-value="setOneEye">{{ t('holo.oneEye') }}</UiSwitch>
           </UiSection>
 
           <!-- How dark carved pictures may burn: one setting with the carve page. -->
@@ -2245,6 +2246,13 @@ function setLampAzimuth(deg: number) {
   updateLampCylindrical(opts.lampRadiusMm, deg, opts.lampMm[2])
 }
 
+function setOneEye(on: boolean) {
+  if (!!scene.value.oneEye === on) return
+  pushHistory()
+  if (on) scene.value.oneEye = true
+  else delete scene.value.oneEye
+}
+
 function setLampRadius(r: number) {
   updateLampCylindrical(r, opts.lampAzimuthDeg, opts.lampMm[2])
 }
@@ -2618,7 +2626,14 @@ async function applyLoadedScene(loaded: HoloScene, dir: string | null) {
     crops: q.crops.filter((c) => c.kind !== 'mask' || !missingSet.has(c.path)),
   }))
   missingFiles.value = missing.map((p) => fileName(p))
-  scene.value = { version: SCENE_VERSION, positions, objects: kept, images, ...(loaded.lampMm ? { lampMm: loaded.lampMm } : {}) }
+  scene.value = {
+    version: SCENE_VERSION,
+    positions,
+    objects: kept,
+    images,
+    ...(loaded.lampMm ? { lampMm: loaded.lampMm } : {}),
+    ...(loaded.oneEye ? { oneEye: true } : {}),
+  }
   positionId.value = positions[0].id
   lookTurn.value = positions[0].phiDeg
   selectedId.value = kept.find((o) => o.positionId === positionId.value)?.id ?? null

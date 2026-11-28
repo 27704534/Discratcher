@@ -541,8 +541,12 @@ fn srgb_to_linear(v: f32) -> f64 {
     }
 }
 
-/// The eye across both eyes' span, and the lamp, for a colour picture on a disc turned by `angle`.
-fn colour_poses(opts: &Options, lamp: V3, angle: f64) -> Vec<(V3, V3)> {
+/// The eye (at the head centre in one-eye mode, or across both eyes' span) and the lamp, for a
+/// colour picture on a disc turned by `angle`.
+fn colour_poses(opts: &Options, lamp: V3, angle: f64, one_eye: bool) -> Vec<(V3, V3)> {
+    if one_eye {
+        return vec![eye_and_lamp(opts, lamp, 0.0, angle)];
+    }
     (0..COLOUR_VIEWS).map(|i| eye_and_lamp(opts, lamp, EYE_HALF_MM * (2.0 * i as f64 / (COLOUR_VIEWS - 1) as f64 - 1.0), angle)).collect()
 }
 
@@ -717,13 +721,13 @@ pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, pre
                         }
                     }
                     let pos = &positions[pic.at];
-                    let fixed = colour_poses(&opts, lamp, pos.phi_deg.to_radians());
+                    let fixed = colour_poses(&opts, lamp, pos.phi_deg.to_radians(), scene.one_eye);
                     let look = pos.look_deg.unwrap_or(SPIN_LOOK_DEG).to_radians();
                     let exposure = pic.exposure.unwrap_or(DEFAULT_PICTURE_EXPOSURE).max(0.0);
                     let solved_cells: Vec<(usize, Vec<f32>)> = cells
                         .par_iter()
                         .map(|&(c, x, y, rgb)| {
-                            let poses = if pos.spin { colour_poses(&opts, lamp, spin_angle(x, y, look)) } else { fixed.clone() };
+                            let poses = if pos.spin { colour_poses(&opts, lamp, spin_angle(x, y, look), scene.one_eye) } else { fixed.clone() };
                             (c, solve_colour_cell(x, y, rgb, exposure, &poses, resp))
                         })
                         .collect();
@@ -841,7 +845,7 @@ mod tests {
 
     fn scene(phis: &[f64], objects: Vec<SceneObject>) -> Scene {
         let positions = phis.iter().enumerate().map(|(i, &phi_deg)| pos(&i.to_string(), phi_deg, 30.0)).collect();
-        Scene { version: model3d::SCENE_VERSION, objects, lamp_mm: None, positions, images: vec![] }
+        Scene { version: model3d::SCENE_VERSION, objects, lamp_mm: None, one_eye: false, positions, images: vec![] }
     }
 
     #[test]
@@ -909,6 +913,7 @@ mod tests {
             version: model3d::SCENE_VERSION,
             objects: vec![],
             lamp_mm: None,
+            one_eye: false,
             positions: vec![pos("a", 0.0, 30.0)],
             images: vec![picture("kept", "a"), picture("orphan", "gone")],
         };
@@ -955,7 +960,7 @@ mod tests {
             layer: crate::artwork::Layer { path: path.to_string_lossy().into(), x: 0.0, y: -41.0 / across, size: 28.0 / across, ..crate::artwork::Layer::plain() },
         };
         let spinning = Position { spin: true, ..pos("0", 0.0, 90.0) };
-        let sc = Scene { version: model3d::SCENE_VERSION, objects: vec![], lamp_mm: Some(top_lamp), positions: vec![spinning], images: vec![picture] };
+        let sc = Scene { version: model3d::SCENE_VERSION, objects: vec![], lamp_mm: Some(top_lamp), one_eye: false, positions: vec![spinning], images: vec![picture] };
         let sol = solve(&sc, &opts, cb, resp, &preset).unwrap();
         let seen = |x: f64, y: f64, hx: f64, angle: f64| -> [f64; 3] {
             let (eye, lamp) = eye_and_lamp(&opts, top_lamp, hx, angle);
@@ -1037,6 +1042,7 @@ mod tests {
             version: model3d::SCENE_VERSION,
             objects: vec![],
             lamp_mm: Some(top_lamp),
+            one_eye: false,
             positions: vec![pos("0", 0.0, 90.0)],
             images: vec![make_pic(true)],
         };
@@ -1081,6 +1087,7 @@ mod tests {
             version: model3d::SCENE_VERSION,
             objects: vec![],
             lamp_mm: Some(top_right),
+            one_eye: false,
             positions: vec![pos("0", 0.0, 90.0)],
             images: vec![make_rgbw(Some(0.6))],
         };
@@ -1105,6 +1112,7 @@ mod tests {
                 version: model3d::SCENE_VERSION,
                 objects: vec![],
                 lamp_mm: Some(top_lamp),
+                one_eye: false,
                 positions: vec![pos("0", 0.0, 90.0)],
                 images: vec![make_rgbw(exposure)],
             };
@@ -1135,6 +1143,7 @@ mod tests {
             version: model3d::SCENE_VERSION,
             objects: vec![],
             lamp_mm: None,
+            one_eye: false,
             positions: vec![pos("0", 0.0, 90.0)],
             images: vec![make_pic(false)],
         };
@@ -1148,6 +1157,109 @@ mod tests {
                 assert_eq!(w, want, "mono picture must leave weights as background");
             }
         }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn one_eye_colour_solve_differs_and_matches_centre_at_least_as_closely() {
+        let dir = std::env::temp_dir().join(format!("holo-one-eye-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("rgbw.png");
+        let rgbw = image::RgbImage::from_fn(16, 16, |x, y| match (x < 8, y < 8) {
+            (true, true) => image::Rgb([255, 0, 0]),
+            (false, true) => image::Rgb([0, 220, 0]),
+            (true, false) => image::Rgb([0, 0, 255]),
+            (false, false) => image::Rgb([240, 240, 240]),
+        });
+        rgbw.save(&path).unwrap();
+        let preset = reference_preset();
+        let across = 2.0 * preset.outer_radius_mm;
+        let shared = design::shared_codebook(0.1333);
+        let (cb, resp) = (&shared.0, &shared.1);
+        let opts = Options { grid: 96, ..Default::default() };
+        let k = resp.options;
+        let plain = k - 1;
+        // 12 o'clock under held right lamp: horizontal eye span shifts g_t strongly, so one-eye
+        // differs dramatically from two-eye at the centre pose; also check a 3D model is unaffected.
+        let pic = SceneImage {
+            id: "rgbw".into(),
+            name: "rgbw".into(),
+            width: 16,
+            height: 16,
+            position_id: "0".into(),
+            colour: true,
+            exposure: None,
+            layer: crate::artwork::Layer {
+                path: path.to_string_lossy().into(),
+                x: 0.0,
+                y: -41.0 / across,
+                size: 28.0 / across,
+                ..crate::artwork::Layer::plain()
+            },
+        };
+        let make_scene = |one_eye: bool| Scene {
+            version: model3d::SCENE_VERSION,
+            objects: vec![],
+            lamp_mm: Some(LAMP_MM),
+            one_eye,
+            positions: vec![pos("0", 0.0, 90.0)],
+            images: vec![pic.clone()],
+        };
+        let sol_two = solve(&make_scene(false), &opts, cb, resp, &preset).unwrap();
+        let sol_one = solve(&make_scene(true), &opts, cb, resp, &preset).unwrap();
+        assert_ne!(sol_one.solved.weights, sol_two.solved.weights, "one-eye weights should differ from two-eye");
+
+        let luma3 = |c: [f64; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        let centre_loss = |sol: &Solution, x: f64, y: f64, srgb: [u8; 3]| -> f64 {
+            let (eye, lamp) = eye_and_lamp(&opts, LAMP_MM, 0.0, 0.0);
+            let sc_view = scene::Scene { light_mm: lamp, camera_mm: eye, ..Default::default() };
+            let w = sol.solved.cell(x / across + 0.5, y / across + 0.5).unwrap();
+            let (gt, gr) = scene::g_at(&sc_view, x, y);
+            let pl = resp.at(plain, gt, gr);
+            let mut rgb = [0.0f64; 3];
+            for j in 0..k {
+                let c = resp.at(j, gt, gr);
+                for ch in 0..3 {
+                    rgb[ch] += w[j] as f64 * c[ch] as f64;
+                }
+            }
+            for ch in 0..3 {
+                rgb[ch] = (1.0 - PLAIN_LEAK) * rgb[ch] + PLAIN_LEAK * pl[ch] as f64;
+            }
+            let tlin = [srgb_to_linear(srgb[0] as f32), srgb_to_linear(srgb[1] as f32), srgb_to_linear(srgb[2] as f32)];
+            let ty = luma3(tlin) * DEFAULT_PICTURE_EXPOSURE;
+            let ay = luma3(rgb);
+            let mut loss = (ay - ty).powi(2);
+            for ch in 0..3 {
+                let ac = rgb[ch] - ay;
+                let tc = (tlin[ch] - luma3(tlin)) * DEFAULT_PICTURE_EXPOSURE;
+                loss += PICTURE_CHROMA * (ac - tc).powi(2);
+            }
+            loss
+        };
+        for &(x, y, srgb) in &[
+            (-7.0, -48.0, [255, 0, 0]),
+            (7.0, -48.0, [0, 220, 0]),
+            (-7.0, -34.0, [0, 0, 255]),
+            (7.0, -34.0, [240, 240, 240]),
+        ] {
+            let l_one = centre_loss(&sol_one, x, y, srgb);
+            let l_two = centre_loss(&sol_two, x, y, srgb);
+            assert!(
+                l_one <= l_two + 1e-6,
+                "at ({x},{y}) {srgb:?}: one-eye centre loss {l_one:.6} should be <= two-eye {l_two:.6}"
+            );
+        }
+
+        // Models are unaffected by `one_eye`.
+        let mut sc_model_two = scene(&[0.0], vec![star("0", 0.0, 41.0)]);
+        let mut sc_model_one = sc_model_two.clone();
+        sc_model_one.one_eye = true;
+        sc_model_two.one_eye = false;
+        let sm_two = solve(&sc_model_two, &opts, cb, resp, &preset).unwrap();
+        let sm_one = solve(&sc_model_one, &opts, cb, resp, &preset).unwrap();
+        assert_eq!(sm_one.solved.weights, sm_two.solved.weights, "one_eye must not affect 3D models");
+
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -1273,6 +1385,7 @@ mod tests {
                 images: vec![],
                 objects: vec![obj.clone()],
                 lamp_mm: None,
+                one_eye: false,
                 positions: vec![pos("0", phi_deg, crop_deg)],
             };
             let sol30 = solve(&make(30.0), &opts, &shared.0, &shared.1, &preset).unwrap();
@@ -1322,6 +1435,7 @@ mod tests {
                 SceneObject { scale_mm: [24.0; 3], ..star("1", -29.0, 29.0) },
             ],
             lamp_mm: None,
+            one_eye: false,
             positions: vec![
                 pos("0", 0.0, crop_deg),
                 pos("1", 90.0, crop_deg),
@@ -1336,6 +1450,7 @@ mod tests {
             images: vec![],
             objects: vec![star("0", 0.0, 41.0), star("1", 0.0, 41.0)],
             lamp_mm: None,
+            one_eye: false,
             positions: vec![
                 Position {
                     crops: vec![model3d::Crop::Circle {
@@ -1439,6 +1554,7 @@ mod tests {
             images: vec![],
             objects: vec![obj.clone()],
             lamp_mm: Some(lamp),
+            one_eye: false,
             positions: vec![p0.clone()],
         };
         let opts = Options { grid, chroma_weight: 1.0, exposure: 1.0, wide: 0.3, ..Default::default() };

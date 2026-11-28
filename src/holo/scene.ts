@@ -196,6 +196,7 @@ export interface HoloScene {
   /** The positions' pictures. */
   images: HoloImage[]
   lampMm?: Vec3
+  oneEye?: boolean
 }
 
 /**
@@ -255,6 +256,7 @@ export function cloneScene(scene: HoloScene): HoloScene {
   return {
     version: SCENE_VERSION,
     ...(scene.lampMm ? { lampMm: [...scene.lampMm] as Vec3 } : {}),
+    ...(scene.oneEye ? { oneEye: true } : {}),
     positions: scene.positions.map((p) => ({ ...p, crops: p.crops.map((c) => cloneCrop(c)), order: [...p.order] })),
     objects: scene.objects.map((o) => ({
       ...o,
@@ -535,5 +537,9 @@ export function validateScene(raw: unknown): HoloScene {
   }
   const scene: HoloScene = { version: SCENE_VERSION, positions, objects, images }
   normalizeOrder(scene)
-  return Array.isArray(rec.lampMm) ? { ...scene, lampMm: asVec3(rec.lampMm, LAMP_HELD_MM) } : scene
+  return {
+    ...scene,
+    ...(Array.isArray(rec.lampMm) ? { lampMm: asVec3(rec.lampMm, LAMP_HELD_MM) } : {}),
+    ...(rec.oneEye === true ? { oneEye: true } : {}),
+  }
 }
