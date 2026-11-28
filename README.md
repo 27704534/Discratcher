@@ -51,10 +51,10 @@
   </tr>
   <tr>
     <td width="40%" valign="top">
-      <h3>彩色图片与环形排布</h3>
-      <p>图片支持彩色和彩虹两种模式，彩色图片可开启全角度显示；长图可沿光道螺旋绕盘，配合重复做成边框（在「微雕」页也可用）。</p>
+      <h3>彩色图片与环形效果</h3>
+      <p>图片支持彩色和彩虹两种模式，彩色图片可开启全角度显示。任意图片都能绕自身中心弯成环形，弯成后仍可移动、缩放和旋转（在「微雕」页也可用）。</p>
     </td>
-    <td width="60%"><img src="docs/feature-pictures.zh.gif" alt="全角度彩色图片与沿光道环形排布预览" width="100%"></td>
+    <td width="60%"><img src="docs/feature-pictures.zh.gif" alt="全角度彩色图片与环形效果预览" width="100%"></td>
   </tr>
   <tr>
     <td width="40%" valign="top">

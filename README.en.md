@@ -51,10 +51,10 @@
   </tr>
   <tr>
     <td width="40%" valign="top">
-      <h3>Colour pictures and ring wrapping</h3>
-      <p>Pictures support colour and rainbow modes, with an all-angles option for colour pictures. Long pictures can wrap along the track over several turns and repeat into a border (also on the Carve page).</p>
+      <h3>Colour pictures and ring effect</h3>
+      <p>Pictures can be colour or rainbow, and colour pictures can show at all angles. Any picture can be bent into a ring round its centre and still be moved, sized and turned (also on the Carve page).</p>
     </td>
-    <td width="60%"><img src="docs/feature-pictures.en.gif" alt="All-angles colour picture wrapped along the track in Designer" width="100%"></td>
+    <td width="60%"><img src="docs/feature-pictures.en.gif" alt="All-angles colour picture bent into a ring in Designer" width="100%"></td>
   </tr>
   <tr>
     <td width="40%" valign="top">
