@@ -32,19 +32,30 @@
 > [!NOTE]
 > Discratcher is at an early stage and **supports DVD and CD-R (CD-R patterns come out faint)**. Blu-ray is not supported yet. The combinations tested so far are under [Platform support](#platform-support), and [issues](https://github.com/POPCORNBOOM/Discratcher/issues) are welcome. For CDs the more mature choice is [DiscImageStudio](https://github.com/JiaFeiMiao-K-Cat/DiscImageStudio).
 
-## Designer (experimental)
-
-Burn 3D models (OBJ / glTF / GLB) and pictures into the data side of a DVD. Lit by a lamp (such as a phone flashlight) and turned, models look three-dimensional and colour pictures show colour by diffraction. DVD only for now.
-
-<p align="center">
-  <img src="docs/hologram.gif" alt="Designer preview and burned disc" width="80%">
-</p>
-
-A disc can hold several viewing positions, with real parallax or transform animation for models. Pictures support colour and rainbow modes, with an all-angles option for colour pictures; they can also wrap along the track (also on the Carve page) and be cropped by sector, polygon, circle or picture mask. The editor marks the lamp's glare band and where the selection works best on the disc, and saves each design as a folder holding its models and pictures.
-
 ## Features
 
 <table>
+  <tr>
+    <td width="40%" valign="top">
+      <h3>3D models and colour pictures (experimental)</h3>
+      <p>Burn 3D models (OBJ / glTF / GLB) and pictures into the data side of a DVD in Designer (experimental). Lit by a lamp and turned, models look three-dimensional and colour pictures show colour by diffraction. DVD only for now.</p>
+    </td>
+    <td width="60%"><img src="docs/hologram.gif" alt="Designer preview and burned disc" width="100%"></td>
+  </tr>
+  <tr>
+    <td width="40%" valign="top">
+      <h3>Viewing positions and disc layout</h3>
+      <p>Start with a wizard to pick a lamp position and template, then arrange multiple viewing positions, crops and model animations on one disc. The editor marks the lamp's glare band and best areas, and saves each design as a folder.</p>
+    </td>
+    <td width="60%"><img src="docs/feature-designer.en.gif" alt="Lighting wizard, multi-position editing and preview in Designer" width="100%"></td>
+  </tr>
+  <tr>
+    <td width="40%" valign="top">
+      <h3>Colour pictures and ring wrapping</h3>
+      <p>Pictures support colour and rainbow modes, with an all-angles option for colour pictures. Long pictures can wrap along the track over several turns and repeat into a border (also on the Carve page).</p>
+    </td>
+    <td width="60%"><img src="docs/feature-pictures.en.gif" alt="All-angles colour picture wrapped along the track in Designer" width="100%"></td>
+  </tr>
   <tr>
     <td width="40%" valign="top">
       <h3>Automatic calibration</h3>

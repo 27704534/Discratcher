@@ -32,19 +32,30 @@
 > [!NOTE]
 > Discratcher 还在早期阶段，目前**支持 DVD 和 CD-R（CD-R 图案偏浅）**，暂不支持蓝光。实测过的组合见下方[支持情况](#平台支持)，遇到问题欢迎[提 Issue](https://github.com/POPCORNBOOM/Discratcher/issues)。CD 更成熟的选择是 [DiscImageStudio](https://github.com/JiaFeiMiao-K-Cat/DiscImageStudio)。
 
-## 设计器（实验）
-
-把 3D 模型（OBJ / glTF / GLB）和图片刻进 DVD 的数据面。用灯（比如手机手电筒）照亮并转动光盘，模型会呈现立体感，彩色图片靠衍射显出颜色。目前只支持 DVD。
-
-<p align="center">
-  <img src="docs/hologram.gif" alt="设计器预览与刻录效果" width="80%">
-</p>
-
-一张盘可以放多个观察位置，模型支持真实视差和变换动画。图片支持彩色和彩虹两种模式，彩色图片可开启全角度显示；图片也能沿光道绕盘排布（在「微雕」页也可用），并支持扇形、多边形、圆形和图片遮罩裁切。盘面会标出灯的高光带和适合放置的区域，设计以文件夹形式保存，内含所用的模型和图片。
-
 ## 特性
 
 <table>
+  <tr>
+    <td width="40%" valign="top">
+      <h3>3D 模型与彩色图片（实验）</h3>
+      <p>在「设计器（实验）」里把 3D 模型（OBJ / glTF / GLB）和图片刻进 DVD 数据面。用灯照亮并转动光盘，模型会呈现立体感，彩色图片靠衍射显出颜色。目前只支持 DVD。</p>
+    </td>
+    <td width="60%"><img src="docs/hologram.gif" alt="设计器预览与刻录效果" width="100%"></td>
+  </tr>
+  <tr>
+    <td width="40%" valign="top">
+      <h3>多观察位置与盘面编辑</h3>
+      <p>新建时通过向导选定灯位与模板，一张盘可布置多个观察位置、裁切区域与模型动画。盘面会标出灯的高光带和适合放置的区域，设计以文件夹保存。</p>
+    </td>
+    <td width="60%"><img src="docs/feature-designer.zh.gif" alt="设计器里的光源向导、多观察位置编辑与预览" width="100%"></td>
+  </tr>
+  <tr>
+    <td width="40%" valign="top">
+      <h3>彩色图片与环形排布</h3>
+      <p>图片支持彩色和彩虹两种模式，彩色图片可开启全角度显示；长图可沿光道螺旋绕盘，配合重复做成边框（在「微雕」页也可用）。</p>
+    </td>
+    <td width="60%"><img src="docs/feature-pictures.zh.gif" alt="全角度彩色图片与沿光道环形排布预览" width="100%"></td>
+  </tr>
   <tr>
     <td width="40%" valign="top">
       <h3>自动标定</h3>
