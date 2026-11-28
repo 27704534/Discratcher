@@ -459,9 +459,5 @@
   "template.spin": "Whole-disc colour picture",
   "wizard.spinSideLight": "Colour pictures barely work under side light; light from above suits a whole-disc colour picture.",
   "wizard.useTopLight": "Use light from above",
-  "carve.ring": "Ring",
-  "carve.ringTurns": "Turns",
-  "carve.turns": "{n} turns",
-  "carve.alongRing": "Along the ring",
-  "carve.acrossRing": "In and out"
+  "carve.ring": "Ring"
 }

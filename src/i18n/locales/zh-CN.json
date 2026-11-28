@@ -459,9 +459,5 @@
   "template.spin": "整盘彩色图片",
   "wizard.spinSideLight": "右侧光下彩色图片几乎没有可用区域，整盘彩色图片建议用顶光。",
   "wizard.useTopLight": "改用顶光",
-  "carve.ring": "环形",
-  "carve.ringTurns": "圈数",
-  "carve.turns": "{n} 圈",
-  "carve.alongRing": "沿环",
-  "carve.acrossRing": "内外"
+  "carve.ring": "环形"
 }

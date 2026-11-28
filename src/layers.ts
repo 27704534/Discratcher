@@ -1,6 +1,6 @@
 // Pictures placed on the disc as layers: what the carve page and the hologram's flat positions
 // both do with them. Lists are bottom first.
-import { MAX_RING_TURNS, ringFit } from './ringMap'
+import { ringCoverSize, ringReach } from './ringMap'
 import type { ArtworkAnalysis, Layer } from './types'
 
 export const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p
@@ -9,7 +9,7 @@ export const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p
 export const coverSize = (l: Pick<Layer, 'width' | 'height'>) => Math.max(l.width, l.height) / Math.max(1, Math.min(l.width, l.height))
 
 /** What a layer from an older file lacks. */
-const NEW_EFFECTS = { pixelated: false, repeat: false, repeatDensity: 100, repeatAngle: 0, repeatStagger: 0, stretchX: 1, stretchY: 1, ring: false, ringTurns: 1 }
+const NEW_EFFECTS = { pixelated: false, repeat: false, repeatDensity: 100, repeatAngle: 0, repeatStagger: 0, stretchX: 1, stretchY: 1, ring: false }
 
 /** A picture's width and height on the disc, as shares of the diameter (`Composition::new`). */
 export function layerExtent(l: Pick<Layer, 'width' | 'height' | 'size' | 'stretchX' | 'stretchY'>): [number, number] {
@@ -59,11 +59,20 @@ export function readLayer(raw: unknown): Layer | null {
     x: num(l.x, 0), y: num(l.y, 0), size: num(l.size, 1), rotationDeg: num(l.rotationDeg, 0),
     invert: !!l.invert, contrast: num(l.contrast, 0), brightness: num(l.brightness, 0),
     stretchX: num(l.stretchX, 1), stretchY: num(l.stretchY, 1),
-    ring: !!l.ring, ringTurns: Math.min(MAX_RING_TURNS, Math.max(1, Math.round(num(l.ringTurns, 1)))),
+    ring: !!l.ring,
   }
 }
 
-/** `l` back where it starts: wrapped round the ring, fitted to its turns; else filling the disc when `first`, smaller when not. */
+/** The box a picture fills on the disc, as shares of the diameter: a ring's square, else its own size. */
+export function layerBox(l: Pick<Layer, 'width' | 'height' | 'size' | 'stretchX' | 'stretchY'> & { ring?: boolean }): [number, number] {
+  const [w, h] = layerExtent(l)
+  if (!l.ring) return [w, h]
+  const d = 2 * ringReach(w, h)
+  return [d, d]
+}
+
+/** `l` back where it starts: centred and unturned, reaching the rim when `first`, else smaller. */
 export function resetPlacement(l: Layer, first: boolean) {
-  Object.assign(l, l.ring ? ringFit(l, l.ringTurns) : { x: 0, y: 0, rotationDeg: 0, size: first ? coverSize(l) : 0.5 })
+  const full = l.ring ? ringCoverSize(l) : coverSize(l)
+  Object.assign(l, { x: 0, y: 0, rotationDeg: 0, size: first ? full : l.ring ? full / 2 : 0.5 })
 }

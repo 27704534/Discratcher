@@ -9,7 +9,6 @@
   <section class="section">
     <div class="title">{{ t('carve.effects') }}</div>
     <UiSwitch :model-value="layer.ring" @update:model-value="setRing">{{ t('carve.ring') }}</UiSwitch>
-    <UiSlider v-if="layer.ring" v-model="layer.ringTurns" :label="t('carve.ringTurns')" :min="1" :max="MAX_RING_TURNS" :step="1" :format="(v) => t('carve.turns', { n: Math.round(v) })" />
     <UiSwitch v-model="layer.repeat">{{ t('carve.repeat') }}</UiSwitch>
     <template v-if="layer.repeat">
       <UiSlider v-model="layer.repeatDensity" :label="t('carve.repeatDensity')" :min="20" :max="100" :step="1" :format="(v) => `${Math.round(v)}%`" />
@@ -23,15 +22,19 @@
 // How a picture's greys are carved, and its ring and repeats: the carve page's and the hologram's flat
 // pictures alike.
 import { t } from '../i18n'
-import { MAX_RING_TURNS, ringFit } from '../ringMap'
+import { ringCoverSize } from '../ringMap'
 import type { Layer } from '../types'
 import UiSlider from './UiSlider.vue'
 import UiSwitch from './UiSwitch.vue'
 
 const props = defineProps<{ layer: Layer }>()
 
-/** Wrapping round the ring starts the picture centred on the band, over the turns that suit it. */
+/** Bent into a ring, a picture keeps its place and turn and is sized to reach the rim; back flat, to its old size. */
 function setRing(on: boolean) {
-  Object.assign(props.layer, on ? { ...ringFit(props.layer), ring: true } : { ring: false })
+  const l = props.layer
+  if (l.ring === on) return
+  const ring = ringCoverSize(l)
+  const flat = Math.max(l.width, l.height) / Math.max(1, Math.min(l.width, l.height))
+  Object.assign(l, { ring: on, size: on ? l.size * (ring / flat) : l.size * (flat / ring) })
 }
 </script>

@@ -112,7 +112,7 @@ import { t } from '../i18n'
 import { issueOf } from '../catalog'
 import { notifyError, notifySuccess } from '../notices'
 import { rememberTwist } from '../twist'
-import { layerExtent, resetPlacement } from '../layers'
+import { layerBox, resetPlacement } from '../layers'
 import { fileName, useComposition } from '../stores/composition'
 import { useProcess, type StepContext } from '../stores/process'
 import { useStudio } from '../stores/studio'
@@ -255,7 +255,7 @@ const toDisc = (e: PointerEvent) => {
   return { x: (e.clientX - r.left - frame.value!.cx) / frame.value!.k, y: (e.clientY - r.top - frame.value!.cy) / frame.value!.k }
 }
 function halfExtent(l: Layer) {
-  const [w, h] = layerExtent(l)
+  const [w, h] = layerBox(l)
   return [w / 2, h / 2]
 }
 /** A point of the picture, given relative to its centre, on the disc. Turns clockwise as seen. */

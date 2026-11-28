@@ -87,7 +87,7 @@ import type { DisplayMeshData } from '../holo/sampleMesh'
 import { round1, type HoloImage, type HoloPosition, type HoloSceneObject, type HoloShapeCrop } from '../holo/scene'
 import { createPositionCropMasks, inPositionCrop, inSingleCrop } from '../holo/cropGlsl'
 import { ZONE_KIND_VALUE, zonesMaterial, type ZoneKind } from '../holo/usability'
-import { layerExtent } from '../layers'
+import { layerBox, layerExtent } from '../layers'
 
 export type GizmoMode = 'all' | 'translate' | 'rotate' | 'scale'
 type SingleGizmoMode = 'translate' | 'rotate' | 'scale'
@@ -101,6 +101,8 @@ interface FrameDragTarget {
   z: number
   imgWidth: number
   imgHeight: number
+  /** A picture bent into a ring fills a square. */
+  ring?: boolean
   x: number
   y: number
   size: number
@@ -118,6 +120,7 @@ interface PictureDragState {
   plane: Plane
   imgWidth: number
   imgHeight: number
+  ring?: boolean
   across: number
   startLocalX: number
   startLocalY: number
@@ -887,12 +890,11 @@ function selectedShapeCrop(): HoloShapeCrop | null {
 }
 
 function pictureTargetFor(img: HoloImage): PictureFrameTarget | null {
-  // A picture wrapped round the ring is placed by its sliders only.
-  if (img.positionId !== props.positionId || img.ring) return null
+  if (img.positionId !== props.positionId) return null
   const mesh = pictures?.meshOf(img.id)
   if (!mesh || !mesh.visible) return null
   const across = 2 * props.outerRadiusMm
-  const [ew, eh] = layerExtent(img)
+  const [ew, eh] = layerBox(img)
   return {
     id: img.id,
     positionId: img.positionId,
@@ -924,7 +926,7 @@ function cropTargetFor(crop: HoloShapeCrop): PictureFrameTarget {
 
 function frameTargetFromImage(img: HoloImage): FrameDragTarget | null {
   const mesh = pictures?.meshOf(img.id)
-  if (!mesh || img.ring) return null
+  if (!mesh) return null
   return {
     targetKind: 'image',
     id: img.id,
@@ -932,6 +934,7 @@ function frameTargetFromImage(img: HoloImage): FrameDragTarget | null {
     z: mesh.position.z,
     imgWidth: img.width,
     imgHeight: img.height,
+    ring: img.ring,
     x: img.x,
     y: img.y,
     size: img.size,
@@ -1259,6 +1262,7 @@ function beginFrameDrag(e: PointerEvent, item: FrameDragTarget, mode: PictureDra
     plane,
     imgWidth: item.imgWidth,
     imgHeight: item.imgHeight,
+    ring: item.ring,
     across,
     startLocalX: dragLocal.x,
     startLocalY: dragLocal.y,
@@ -1340,7 +1344,7 @@ function updatePictureDrag(e: PointerEvent) {
       : round1(wrapRotationDeg(rawDeg))
   }
 
-  const [ew, eh] = layerExtent({ width: drag.imgWidth, height: drag.imgHeight, size, stretchX, stretchY })
+  const [ew, eh] = layerBox({ width: drag.imgWidth, height: drag.imgHeight, size, stretchX, stretchY, ring: drag.ring })
   const widthMm = ew * drag.across
   const heightMm = eh * drag.across
   if (drag.targetKind === 'image') {
