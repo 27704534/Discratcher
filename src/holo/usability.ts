@@ -1,4 +1,4 @@
-import { DoubleSide, ShaderMaterial, Vector3, type Texture } from 'three'
+import { DoubleSide, ShaderMaterial, Vector2, Vector3, type Texture } from 'three'
 import { DEFAULT_DISTANCE_MM, DEFAULT_HEAD_SPAN_MM, LAMP_HELD_MM } from './constants'
 
 /** What the zones show: depth for models, colour for colour pictures, none for dead-only, crop for rim/sector only. */
@@ -10,7 +10,7 @@ export const ZONE_KIND_VALUE: Record<ZoneKind, number> = { depth: 0, colour: 1, 
  * Colours the disc by how well each place suits what is selected, more violet the better; where the
  * light cannot work it is hatched. When nothing is selected (`none`), only the lamp's glare band is
  * hatched: where some eye in the head span sees the track part of the light flip sign or come within
- * 0.15 of it, the rainbow streak of the grooves covers everything. Depth and colour both read 0
+ * 0.05 of it, the rainbow streak of the grooves covers everything. Depth and colour both read 0
  * there, so the hatching only grows when something is selected. A spinning position (`spin`) is
  * judged as each place passes `lookRad`, clockwise from 12 o'clock, so its zones are rings. When a
  * grey carved picture is selected (`crop`), only the crop border is shown. The current position's
@@ -35,6 +35,7 @@ export function zonesMaterial(initialCropMap: Texture | null = null): ShaderMate
       outer: { value: 0 },
       hatchMm: { value: 2.4 },
       spin: { value: 0 },
+      suit: { value: new Vector2() },
       lookRad: { value: Math.PI / 2 },
     },
     vertexShader: `
@@ -46,6 +47,8 @@ export function zonesMaterial(initialCropMap: Texture | null = null): ShaderMate
       uniform sampler2D cropMap;
       uniform vec3 lamp;
       uniform float distance, span, phi, hasCrop, kind, inner, outer, hatchMm, spin, lookRad;
+      // With nothing selected, how much the places that suit models and colour pictures are shown.
+      uniform vec2 suit;
       vec2 gAt(vec3 p, vec2 r, float eyeX) {
         vec3 g = normalize(lamp - p) + normalize(vec3(eyeX, 0.0, distance) - p);
         return vec2(-g.x * r.y + g.y * r.x, dot(g.xy, r));
@@ -70,7 +73,7 @@ export function zonesMaterial(initialCropMap: Texture | null = null): ShaderMate
           lo = min(lo, gt);
           hi = max(hi, gt);
         }
-        return lo * hi <= 0.0 || min(abs(lo), abs(hi)) < 0.15;
+        return lo * hi <= 0.0 || min(abs(lo), abs(hi)) < 0.05;
       }
       float colourAt(vec3 p, vec2 r) {
         vec2 gl = gAt(p, r, -32.0), gc = gAt(p, r, 0.0), gr = gAt(p, r, 32.0);
@@ -129,10 +132,10 @@ export function zonesMaterial(initialCropMap: Texture | null = null): ShaderMate
           strength = colourAt(p, r);
           dead = strength < 0.12;
         } else {
-          strength = 0.0;
           dead = glareAt(p, r);
+          strength = dead ? 0.0 : max(suit.x > 0.0 ? suit.x * depthAt(p, r) : 0.0, suit.y > 0.0 ? suit.y * colourAt(p, r) : 0.0);
         }
-        if (kind > 1.5 && !dead) discard;
+        if (kind > 1.5 && !dead && strength < 0.12) discard;
         float line = fract((at.x + at.y) / 1.41421 / hatchMm);
         gl_FragColor = dead ? vec4(vec3(0.92), line < 0.22 ? 0.27 : 0.0) : vec4(violet.rgb, strength * 0.47);
       }

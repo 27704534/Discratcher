@@ -1,14 +1,22 @@
 // Small pictures of the disc under each lamp preset, for the new-design wizard: the lamp's glare
-// band hatched by the same shader the editor uses, drawn once and kept.
-import { Color, Mesh, MeshBasicMaterial, OrthographicCamera, RingGeometry, Scene, Vector3, WebGLRenderer } from 'three'
+// band hatched and the places that suit models or colour pictures shaded, by the same shader the
+// editor uses, drawn once and kept.
+import { Color, Mesh, MeshBasicMaterial, OrthographicCamera, RingGeometry, Scene, Vector2, Vector3, WebGLRenderer } from 'three'
 import { DEFAULT_DATA_INNER_MM, DEFAULT_DATA_OUTER_MM, DEFAULT_DISTANCE_MM, DISC_HOLE_RADIUS_MM, DISC_PHYSICAL_OUTER_MM, type Vec3 } from './constants'
 import { ZONE_KIND_VALUE, zonesMaterial } from './usability'
 
 const cache = new Map<string, string>()
 
-/** One PNG data URL per lamp, `px` across, of the disc seen from the eye with its glare band hatched. */
-export function lampPictures(lamps: Record<string, Vec3>, px: number): Record<string, string> {
-  const missing = Object.entries(lamps).filter(([id, at]) => !cache.has(`${id}:${at}:${px}`))
+/** What one picture shows: the lamp, and how much the places suiting models and colour pictures are shaded. */
+export interface LampPicture {
+  at: Vec3
+  suit: [models: number, colour: number]
+}
+
+/** One PNG data URL per lamp, `px` across, of the disc seen from the eye. */
+export function lampPictures(lamps: Record<string, LampPicture>, px: number): Record<string, string> {
+  const key = (id: string, l: LampPicture) => `${id}:${l.at}:${l.suit}:${px}`
+  const missing = Object.entries(lamps).filter(([id, l]) => !cache.has(key(id, l)))
   if (missing.length) {
     const canvas = document.createElement('canvas')
     const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true })
@@ -29,10 +37,11 @@ export function lampPictures(lamps: Record<string, Vec3>, px: number): Record<st
     glare.position.z = 0.02
     scene.add(base, data, glare)
     try {
-      for (const [id, at] of missing) {
-        ;(zones.uniforms.lamp.value as Vector3).set(...at)
+      for (const [id, l] of missing) {
+        ;(zones.uniforms.lamp.value as Vector3).set(...l.at)
+        ;(zones.uniforms.suit.value as Vector2).set(...l.suit)
         renderer.render(scene, camera)
-        cache.set(`${id}:${at}:${px}`, canvas.toDataURL('image/png'))
+        cache.set(key(id, l), canvas.toDataURL('image/png'))
       }
     } finally {
       for (const m of [base, data, glare]) {
@@ -43,5 +52,5 @@ export function lampPictures(lamps: Record<string, Vec3>, px: number): Record<st
       renderer.forceContextLoss()
     }
   }
-  return Object.fromEntries(Object.entries(lamps).map(([id, at]) => [id, cache.get(`${id}:${at}:${px}`) ?? '']))
+  return Object.fromEntries(Object.entries(lamps).map(([id, l]) => [id, cache.get(key(id, l)) ?? '']))
 }

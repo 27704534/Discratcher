@@ -24,6 +24,8 @@
             <svg class="marks" viewBox="0 0 100 100" aria-hidden="true">
               <line v-bind="ray(l.azimuthDeg)" class="ray" />
               <g :transform="lampAt(l.azimuthDeg)"><path :d="mdiLightbulbOn" class="bulb" /></g>
+              <g v-if="l.modelAt != null" :transform="itemAt(l.modelAt)"><path :d="mdiCube" class="item" /></g>
+              <g v-if="l.pictureAt != null" :transform="itemAt(l.pictureAt)"><path :d="mdiImage" class="item" /></g>
             </svg>
           </span>
           <span class="name">{{ t(l.name) }}</span>
@@ -68,7 +70,7 @@
 </template>
 
 <script setup lang="ts">
-import { mdiAlertOutline, mdiChevronRight, mdiLightbulbOn } from '@mdi/js'
+import { mdiAlertOutline, mdiChevronRight, mdiCube, mdiImage, mdiLightbulbOn } from '@mdi/js'
 import { onMounted, ref } from 'vue'
 import { LAMP_PRESETS, lampMmToCylindrical, type LampPresetId } from '../holo/constants'
 import { lampPictures } from '../holo/lampPictures'
@@ -80,14 +82,24 @@ import UiIcon from './UiIcon.vue'
 
 const emit = defineEmits<{ close: []; create: [lamp: LampPresetId, template: DesignTemplate] }>()
 
-/** Side light suits models, light from above suits colour pictures; the corner light is between (see `usability.ts`). */
-const LAMPS: { id: LampPresetId; name: string; fits: string; azimuthDeg: number }[] = (
-  [
-    ['held', 'holo.lampHeld', 'wizard.fitsModels'],
-    ['far', 'holo.lampFar', 'wizard.fitsPictures'],
-    ['farRight', 'holo.lampFarRight', 'wizard.fitsBoth'],
-  ] as const
-).map(([id, name, fits]) => ({ id, name, fits, azimuthDeg: lampMmToCylindrical(LAMP_PRESETS[id]).azimuthDeg }))
+/**
+ * Side light suits models, light from above suits colour pictures; the corner light some of each
+ * (see `usability.ts`). A small model and picture stand where their zones are widest, clockwise
+ * from 12 o'clock.
+ */
+interface LampCard {
+  id: LampPresetId
+  name: string
+  fits: string
+  suit: [number, number]
+  modelAt?: number
+  pictureAt?: number
+}
+const LAMPS = ([
+  { id: 'held', name: 'holo.lampHeld', fits: 'wizard.fitsModels', suit: [1, 0], modelAt: 180 },
+  { id: 'far', name: 'holo.lampFar', fits: 'wizard.fitsPictures', suit: [0, 1], pictureAt: 90 },
+  { id: 'farRight', name: 'holo.lampFarRight', fits: 'wizard.fitsBoth', suit: [1, 1], modelAt: 142, pictureAt: 277 },
+] satisfies LampCard[]).map((l): LampCard & { azimuthDeg: number } => ({ ...l, suit: l.suit as [number, number], azimuthDeg: lampMmToCylindrical(LAMP_PRESETS[l.id as LampPresetId]).azimuthDeg }))
 
 const step = ref<1 | 2>(1)
 const lamp = ref<LampPresetId>('held')
@@ -96,7 +108,7 @@ const pictures = ref<Partial<Record<LampPresetId, string>>>({})
 
 onMounted(() => {
   try {
-    pictures.value = lampPictures(LAMP_PRESETS, Math.round(112 * 2 * (window.devicePixelRatio || 1)))
+    pictures.value = lampPictures(Object.fromEntries(LAMPS.map((l) => [l.id, { at: LAMP_PRESETS[l.id], suit: l.suit }])), Math.round(112 * 2 * (window.devicePixelRatio || 1)))
   } catch {
     // Without WebGL the cards still show where each lamp stands.
   }
@@ -112,6 +124,11 @@ function ray(deg: number) {
 function lampAt(deg: number) {
   const [x, y] = polar(deg, 44)
   return `translate(${x - 6} ${y - 6}) scale(0.5)`
+}
+/** A small model or picture on the middle of the written ring (41 mm of the disc's 60). */
+function itemAt(deg: number) {
+  const [x, y] = polar(deg, (36 * 41) / 60)
+  return `translate(${x - 5} ${y - 5}) scale(${10 / 24})`
 }
 
 function next() {
@@ -140,4 +157,5 @@ function create() {
 .marks { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .ray { stroke: var(--oc-accent); stroke-width: 1.2; stroke-dasharray: 2 2; }
 .bulb { fill: var(--oc-accent); }
+.item { fill: var(--oc-accent-fg); }
 </style>
