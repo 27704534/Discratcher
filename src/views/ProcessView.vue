@@ -2,7 +2,7 @@
   <section class="process">
     <div v-if="r" class="flow">
       <h1>{{ r.title }}</h1>
-      <p class="lede">{{ r.note }}</p>
+      <p v-if="r.note" class="lede">{{ r.note }}</p>
 
       <HoloViewingGuide v-if="r.viewingGuide" :mode="r.viewingGuide === 'transform' ? 'transform' : 'real'" :tilt-deg="r.viewingTiltDeg" />
 
@@ -62,17 +62,14 @@
         </div>
 
         <div v-if="rating" class="rate">
-          <span class="small muted">{{ t('burn.rateIntro') }}</span>
           <div class="stars">
             <button v-for="n in 5" :key="n" type="button" class="star" :class="{ on: n <= hover }" :aria-label="t('burn.starLabel', { n })" :data-tooltip="scores[n - 1]" @pointerenter="hover = n" @pointerleave="hover = 0" @click="rate(n)">
               <UiIcon :path="n <= hover ? mdiStar : mdiStarOutline" />
             </button>
           </div>
-          <span class="small muted">{{ t('burn.rateNote') }}</span>
         </div>
 
         <div v-if="shareable" class="rate">
-          <span class="small muted">{{ t('burn.shareIntro') }}</span>
           <div class="actions-inline"><UiButton variant="soft" @click="sharing = true">{{ t('burn.share') }}</UiButton></div>
         </div>
 

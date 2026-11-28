@@ -1,6 +1,5 @@
 <template>
   <UiDialog :title="t('share.title')" @close="$emit('close')">
-    <p>{{ t('share.intro') }}</p>
     <label class="field">
       <span class="small muted">{{ t('share.code') }}</span>
       <input v-model.trim="code" :placeholder="t('share.codeHint')" spellcheck="false" autocomplete="off" />
@@ -13,7 +12,6 @@
       <input v-model="pledged" type="checkbox" />
       <span>{{ t('share.pledge') }}</span>
     </label>
-    <p class="small muted">{{ t('share.note') }}</p>
     <template #actions>
       <UiButton variant="ghost" @click="$emit('close')">{{ t('share.later') }}</UiButton>
       <UiButton variant="solid" :disabled="!code || !pledged" @click="contribute">{{ t('share.submit') }}</UiButton>

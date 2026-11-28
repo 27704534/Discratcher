@@ -198,7 +198,7 @@ const measureStep: ProcessStep = { label: t('cal.measureStep'), estimate: () => 
 function burnCalibration() {
   p.openBurn({
     title: t('cal.title'),
-    note: t('cal.burnNote'),
+    note: '',
     fileName: 'calibration.iso',
     prepareLabel: t('cal.prepare'),
     prepare: (outputPath) => call('generate_calibration_iso', { outputPath, totalSectors: imageSectors.value }),
@@ -218,7 +218,7 @@ function measureCalibration() {
     steps[failedStep] === measureStep
       ? { label: t('cal.remeasure'), note: t('cal.remeasureNote'), run: measureCalibration }
       : { label: t('cal.reburn'), note: t('cal.reburnNote'), writes: true, run: burnCalibration }
-  p.open({ title: t('cal.title'), note: t('cal.measureNote'), writes: false, autoClose: true, doneMessage: t('cal.measureDone'), redo, steps })
+  p.open({ title: t('cal.title'), note: '', writes: false, autoClose: true, doneMessage: t('cal.measureDone'), redo, steps })
 }
 
 /** The one button: decided the same way as the line above it, from the disc as it is now. */

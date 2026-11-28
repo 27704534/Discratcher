@@ -47,7 +47,6 @@
         >
           <UiIcon :path="tpl.icon" :size="24" />
           <span class="name">{{ t(tpl.name) }}</span>
-          <span class="small muted">{{ t(tpl.description) }}</span>
         </button>
       </div>
       <div v-if="template === 'spin' && lamp === 'held'" class="notice warn">

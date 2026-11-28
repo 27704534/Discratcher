@@ -6,7 +6,6 @@ export interface DesignTemplate {
   id: string
   /** i18n keys. */
   name: string
-  description: string
   icon: string
   make: () => HoloScene
 }
@@ -26,7 +25,7 @@ function spinPicture(): HoloScene {
 }
 
 export const DESIGN_TEMPLATES: readonly DesignTemplate[] = [
-  { id: 'empty', name: 'template.empty', description: 'template.emptyHelp', icon: mdiCircleOutline, make: emptyScene },
-  { id: 'spin', name: 'template.spin', description: 'template.spinHelp', icon: mdiRotateRight, make: spinPicture },
-  { id: 'twelve', name: 'template.twelve', description: 'template.twelveHelp', icon: mdiViewGridOutline, make: twelvePictures },
+  { id: 'empty', name: 'template.empty', icon: mdiCircleOutline, make: emptyScene },
+  { id: 'spin', name: 'template.spin', icon: mdiRotateRight, make: spinPicture },
+  { id: 'twelve', name: 'template.twelve', icon: mdiViewGridOutline, make: twelvePictures },
 ]

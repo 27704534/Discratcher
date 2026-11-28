@@ -2,7 +2,6 @@
   <div class="page page-flow">
     <div class="flow">
       <h1>{{ t('models.title') }}</h1>
-      <p class="small muted">{{ t('models.intro') }}</p>
       <input ref="field" v-model.trim="query" :aria-label="t('models.codeLabel')" :placeholder="t('models.codeHint')" spellcheck="false" autocomplete="off" @focus="s.codeFocus = true" @blur="s.codeFocus = false" />
 
       <UiAdvanced>

@@ -142,6 +142,7 @@ export async function call(cmd: string, a: Record<string, any>): Promise<unknown
     case 'delete_preset': saved = saved.filter((p) => p.id !== a.id); return null
     case 'export_preset': globalThis.__mockExported = a.path; return null
     case 'analyze_artwork':
+      if ((globalThis as any).__artworks?.[a.imagePath]) return (globalThis as any).__artworks[a.imagePath]
       return { width: 2048, height: String(a.imagePath).includes('wide') ? 1024 : 2048, darkRatio: 0.41, suggestInvert: true, maxBlackRunPx: 86, thumbnail: disc(256, 30) }
     case 'preview_texture': {
       // An "F" over a gradient, so turns and mirroring are easy to see; "wide" pictures are 2:1.
@@ -185,6 +186,7 @@ export async function call(cmd: string, a: Record<string, any>): Promise<unknown
     case 'cancel_job': stop = true; return null
     case 'holo_load_mesh': {
       const p = String(a.path ?? '')
+      if ((globalThis as any).__meshes?.[p]) return (globalThis as any).__meshes[p]
       if (p.includes('missing') || p.includes('nonexistent')) {
         throw `找不到模型文件：${p}`
       }
@@ -230,6 +232,7 @@ export async function call(cmd: string, a: Record<string, any>): Promise<unknown
     }
     case 'design_open': {
       const rawPath = String(a.path ?? '')
+      if ((globalThis as any).__scenes?.[rawPath]) return (globalThis as any).__scenes[rawPath]
       const isDesignJson = /[\\/]design\.json$/i.test(rawPath)
       const isJsonFile = rawPath.toLowerCase().endsWith('.json')
       const dir = normalizeDir(isDesignJson ? rawPath.replace(/[\\/]design\.json$/i, '') : rawPath)
