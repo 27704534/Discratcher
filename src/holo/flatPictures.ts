@@ -88,6 +88,44 @@ interface Entry {
   outline: LineLoop
   url: string
   texture: Texture | null
+  /** As last drawn, and the diameter in mm, for `place` while a handle is dragged. */
+  img: HoloImage | null
+  across: number
+}
+
+/** The placement a handle changes. */
+export type PicturePlacement = Pick<HoloImage, 'x' | 'y' | 'size' | 'stretchX' | 'stretchY' | 'rotationDeg'>
+
+/**
+ * Lay `e` where `img` stands, `across` mm being the diameter: a plane over the box it fills, or for
+ * a repeating picture over the whole disc with the placement in the shader, as `Composition` has it.
+ */
+function placeEntry(e: Entry, img: HoloImage, across: number) {
+  const [ew, eh] = layerExtent(img)
+  const [bw, bh] = layerBox(img)
+  const turn = (img.rotationDeg * Math.PI) / 180
+  const z = e.mesh.position.z
+  if (img.repeat) {
+    e.mesh.scale.set(across, across, 1)
+    e.mesh.position.set(0, 0, z)
+    e.mesh.rotation.set(0, 0, 0)
+  } else {
+    e.mesh.scale.set(bw * across, bh * across, 1)
+    e.mesh.position.set(img.x * across, -img.y * across, z)
+    // Clockwise as seen.
+    e.mesh.rotation.set(0, 0, -turn)
+  }
+  e.mesh.updateMatrix()
+  const u = e.mesh.material.uniforms
+  u.toGroup.value.copy(e.mesh.matrix)
+  u.wide.value = img.repeat ? 1 : 0
+  u.ring.value = img.ring ? 1 : 0
+  ;(u.place.value as Vector4).set(img.x, img.y, Math.cos(turn), Math.sin(turn))
+  ;(u.ext.value as Vector2).set(ew || 1, eh || 1)
+  ;(u.box.value as Vector2).set(bw || 1, bh || 1)
+  const fill = Math.min(1, Math.max(0.1, img.repeatDensity / 100))
+  ;(u.grid.value as Vector4).set(img.repeat ? (bw || 1) / fill : 0, img.repeat ? (bh || 1) / fill : 0, (img.repeatAngle * Math.PI) / 180, 0)
+  u.stagger.value = Math.min(1, Math.max(0, img.repeatStagger / 100))
 }
 
 export interface FlatPictureState {
@@ -155,7 +193,7 @@ export function createFlatPictures(groupFor: (positionId: string) => Group, redr
         outline.raycast = () => {}
         outline.renderOrder = 10
         mesh.add(outline)
-        e = { mesh, outline, url: '', texture: null }
+        e = { mesh, outline, url: '', texture: null, img: null, across }
         entries.set(img.id, e)
       }
       if (e.url !== url) {
@@ -169,31 +207,18 @@ export function createFlatPictures(groupFor: (positionId: string) => Group, redr
       }
       const group = groupFor(img.positionId)
       if (e.mesh.parent !== group) group.add(e.mesh)
-      // Picture width and height on the disc, including any single-axis stretch.
-      const [ew, eh] = layerExtent(img)
-      const [bw, bh] = layerBox(img)
-      const wide = img.repeat
-      const turn = (img.rotationDeg * Math.PI) / 180
-      if (wide) {
-        e.mesh.scale.set(across, across, 1)
-        e.mesh.position.set(0, 0, 0.06 + order * 0.002)
-        e.mesh.rotation.set(0, 0, 0)
-      } else {
-        e.mesh.scale.set(bw * across, bh * across, 1)
-        e.mesh.position.set(img.x * across, -img.y * across, 0.06 + order * 0.002)
-        // Clockwise as seen.
-        e.mesh.rotation.set(0, 0, -turn)
-      }
+      e.mesh.position.z = 0.06 + order * 0.002
+      e.img = img
+      e.across = across
+      placeEntry(e, img, across)
       e.mesh.renderOrder = 2 + order
-      e.mesh.updateMatrix()
       e.mesh.visible = !!e.texture && (!st.only || st.only === img.id)
-      e.outline.visible = img.id === st.selectedId && !wide
+      e.outline.visible = img.id === st.selectedId && !img.repeat
       const crop = st.cropFor(img.positionId)
       const u = e.mesh.material.uniforms
       u.map.value = e.texture
       u.cropMap.value = crop.texture
       u.hasCrop.value = crop.hasCrop ? 1 : 0
-      u.toGroup.value.copy(e.mesh.matrix)
       u.gain.value = contrastGain(img.contrast)
       u.shift.value = Math.min(100, Math.max(-100, img.brightness)) * 2.55
       u.invert.value = img.invert ? 1 : 0
@@ -202,15 +227,13 @@ export function createFlatPictures(groupFor: (positionId: string) => Group, redr
       u.outer.value = st.outerRadiusMm
       u.opacity.value = img.positionId === st.positionId ? 1 : 0.4
       u.picked.value = img.id === st.pickedId ? 1 : 0
-      u.wide.value = wide ? 1 : 0
-      u.ring.value = img.ring ? 1 : 0
-      ;(u.place.value as Vector4).set(img.x, img.y, Math.cos(turn), Math.sin(turn))
-      ;(u.ext.value as Vector2).set(ew || 1, eh || 1)
-      ;(u.box.value as Vector2).set(bw || 1, bh || 1)
-      const fill = Math.min(1, Math.max(0.1, img.repeatDensity / 100))
-      ;(u.grid.value as Vector4).set(img.repeat ? (bw || 1) / fill : 0, img.repeat ? (bh || 1) / fill : 0, (img.repeatAngle * Math.PI) / 180, 0)
-      u.stagger.value = Math.min(1, Math.max(0, img.repeatStagger / 100))
     })
+  }
+
+  /** Shows picture `id` at `at` while a handle is dragged, before the scene takes it. */
+  function place(id: string, at: PicturePlacement) {
+    const e = entries.get(id)
+    if (e?.img) placeEntry(e, { ...e.img, ...at }, e.across)
   }
 
   /** The picture's mesh, to hang the move, turn and size handles on. */
@@ -230,5 +253,5 @@ export function createFlatPictures(groupFor: (positionId: string) => Group, redr
     outlineMaterial.dispose()
   }
 
-  return { sync, meshOf, pickable, dispose }
+  return { sync, place, meshOf, pickable, dispose }
 }

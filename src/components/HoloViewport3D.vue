@@ -1350,12 +1350,7 @@ function updatePictureDrag(e: PointerEvent) {
   if (drag.targetKind === 'image') {
     const mesh = pictures?.meshOf(drag.id)
     if (mesh) {
-      mesh.position.set(nx, ny, mesh.position.z)
-      mesh.scale.set(widthMm, heightMm, 1)
-      mesh.rotation.set(0, 0, -MathUtils.degToRad(rotationDeg))
-      mesh.updateMatrix()
-      const u = (mesh.material as ShaderMaterial | undefined)?.uniforms
-      if (u?.toGroup) u.toGroup.value.copy(mesh.matrix)
+      pictures?.place(drag.id, { x, y, size, stretchX, stretchY, rotationDeg })
       pictureFrame?.sync({
         id: drag.id,
         positionId: drag.positionId,
