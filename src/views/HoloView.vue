@@ -76,10 +76,12 @@
             <button v-if="!position.spin" type="button" class="half model" :disabled="loadingMesh || !!s.job" @click="addModelFromPicker">
               <UiIcon :path="mdiCubeOutline" :size="24" />
               <span class="title">{{ t('holo.addModel') }}</span>
+              <span class="small muted">OBJ / GLB / glTF</span>
             </button>
             <button type="button" class="half picture" :disabled="!!s.job" @click="addImage">
               <UiIcon :path="mdiImagePlusOutline" :size="24" />
               <span class="title">{{ t('holo.addImage') }}</span>
+              <span class="small muted">PNG / JPG / WebP</span>
             </button>
             <svg v-if="!position.spin" class="slash" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><line x1="55" y1="0" x2="45" y2="100" /></svg>
           </div>
