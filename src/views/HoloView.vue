@@ -71,7 +71,7 @@
 
         <!-- Empty state: one area to add a model or a picture. -->
         <section v-if="!scene.objects.length && !scene.images.length && scene.positions.length < 2" class="section empty-section">
-          <!-- Split corner to corner: a model on the one side, a picture on the other. -->
+          <!-- Split by a slash through the middle: a model on the left, a picture on the right. -->
           <div class="drop" :class="{ over: dropHover, single: position.spin }">
             <button v-if="!position.spin" type="button" class="half model" :disabled="loadingMesh || !!s.job" @click="addModelFromPicker">
               <UiIcon :path="mdiCubeOutline" :size="24" />
@@ -81,6 +81,7 @@
               <UiIcon :path="mdiImagePlusOutline" :size="24" />
               <span class="title">{{ t('holo.addImage') }}</span>
             </button>
+            <svg v-if="!position.spin" class="slash" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><line x1="55" y1="0" x2="45" y2="100" /></svg>
           </div>
         </section>
 
@@ -2871,12 +2872,12 @@ onBeforeUnmount(() => {
 .actions { flex: none; display: flex; gap: var(--oc-space-sm); }
 .drop { position: relative; width: 100%; height: 148px; border: 1px dashed var(--oc-border-strong); border-radius: var(--oc-radius-control); background: var(--oc-bg-base); overflow: hidden; }
 .drop.over { background-image: linear-gradient(var(--oc-bg-hover), var(--oc-bg-hover)); }
-/* The line from the top right corner to the bottom left one. */
-.drop:not(.single)::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to bottom right, transparent calc(50% - 0.5px), var(--oc-border-strong) 50%, transparent calc(50% + 0.5px)); }
-.half { position: absolute; inset: 0; display: flex; flex-direction: column; gap: var(--oc-space-2xs); padding: var(--oc-space-lg); border: 0; background: transparent; color: var(--oc-fg-default); }
-.half.model { align-items: flex-start; justify-content: flex-start; clip-path: polygon(0 0, 100% 0, 0 100%); }
-.half.picture { align-items: flex-end; justify-content: flex-end; clip-path: polygon(100% 0, 100% 100%, 0 100%); }
-.single .half.picture { align-items: center; justify-content: center; clip-path: none; }
+.slash { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.slash line { stroke: var(--oc-border-strong); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.half { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--oc-space-2xs); border: 0; background: transparent; color: var(--oc-fg-default); }
+.half.model { padding-right: 50%; clip-path: polygon(0 0, 55% 0, 45% 100%, 0 100%); }
+.half.picture { padding-left: 50%; clip-path: polygon(55% 0, 100% 0, 100% 100%, 45% 100%); }
+.single .half.picture { padding-left: 0; clip-path: none; }
 .half:hover:not(:disabled) { background: var(--oc-bg-hover); }
 .half:disabled { opacity: var(--oc-opacity-disabled); }
 .obj-list { display: flex; flex-direction: column; gap: 2px; }
