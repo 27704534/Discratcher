@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <strong>A pseudo-hologram designer that burns 3D models and colour pictures into a DVD | Fully automatic calibration with a single disc, no photos needed | Use and contribute community calibration data</strong>
+  <strong>Pseudo-hologram designer for burning 3D models and colour pictures to a DVD | Fully automatic calibration with a single disc, no photos needed | Use and contribute community calibration data</strong>
 </p>
 
 <p align="center">
@@ -34,22 +34,15 @@
 
 ## Pseudo-hologram designer
 
-Burn 3D models and pictures into the data side of a DVD. Set up a lamp, turn the disc, and the models stand out in depth while the pictures come up in colour.
+In Designer (experimental), you can burn 3D models (OBJ / glTF / GLB) and pictures into the data side of a DVD. Lit by a lamp (such as a phone flashlight) and turned, models look three-dimensional and colour pictures show colour by diffraction. DVD only for now.
 
 <p align="center">
-  <img src="docs/hologram.gif" alt="The designer's preview and the burned disc" width="80%">
+  <img src="docs/hologram.gif" alt="Designer preview and burned disc" width="80%">
 </p>
 
-- **New design wizard**: pick where the lamp goes, then a starting point. Side light suits models; light from above suits colour pictures.
-- **Models**: real parallax or a transform animation. One disc holds several viewing positions; turn it to see each.
-- **Pictures**: colour pictures are solved for the colour both eyes see; rainbow pictures carve only light and dark and let the disc supply the colour.
-- **All angles**: keep the lamp still, turn the disc any way, and the colours stay right.
-- **Ring wrapping**: long pictures spiral along the track. Even Along the River During the Qingming Festival fits.
-- **Crops**: sector, polygon, circle and picture mask, combined as you like.
-- **Optics you can see**: the disc shows the lamp's glare band and where the selected thing fits best.
-- **A design is a folder**: models and pictures live inside it, so copy the folder and keep working anywhere.
+A new design starts with a wizard: choose where the lamp is (right side, above, or above right), then a template. Light from the side suits models; light from above suits colour pictures. A disc can hold several viewing positions, each seen when the disc is turned to it. Models use real parallax or a transform animation. Pictures are either colour (solved so both eyes see the picture's colours) or rainbow (only light and dark are carved, and the colour comes from the disc's own diffraction). A viewing position has an all-angles switch: with the lamp fixed, a colour picture stays correct at whatever angle the disc is turned to. There is also a whole-disc colour picture template.
 
-DVD only for now.
+Pictures can wrap round the disc along the track, spiralling over several turns for long pictures; combined with repeat this makes a border, and it is also available on the Carve page. Crops support sector, polygon, circle and picture mask, and several can be combined. On the disc, the editor marks the lamp's glare band (unusable) and where the selected model or picture works best. Each design is saved as a folder that holds its models and pictures.
 
 ## Features
 
@@ -84,7 +77,7 @@ The core logic does not depend on a window framework, and drive access is implem
 1. Find your disc: enter the code printed on its inner ring and download the calibration.
 2. Pick an image and press burn.
 3. If your disc is not listed, calibrate it once (this uses up a disc), then share the result.
-4. For a pseudo-hologram, open the Designer, start a new design, add models or pictures, turn it in the preview, then burn.
+4. To burn 3D models or colour pictures (DVD only): open Designer (experimental), start a new design with the wizard, add models or pictures, and burn.
 
 ## Updates
 
