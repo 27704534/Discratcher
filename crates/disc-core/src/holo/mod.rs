@@ -19,3 +19,5 @@ pub mod flat;
 pub mod project;
 #[cfg(test)]
 mod color_study;
+#[cfg(test)]
+mod colour_quality_study;
