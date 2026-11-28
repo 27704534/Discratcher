@@ -201,7 +201,7 @@
   "holo.needDvd": "请先选择 DVD 标定。",
   "holo.positions": "观察位置",
   "holo.addPosition": "添加观察位置",
-  "holo.removePosition": "删除这个位置",
+  "holo.removePosition": "删除此位置",
   "holo.calcModeReal": "真实视差",
   "holo.calcModeTransform": "变换动画",
   "holo.addImage": "添加图片",
