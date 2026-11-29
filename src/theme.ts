@@ -78,11 +78,11 @@ function contrast(a: Rgb, b: Rgb) {
   const lo = Math.min(luminance(a), luminance(b))
   return (hi + 0.05) / (lo + 0.05)
 }
-/** Whether text on `c` reads better light or dark, leaning to the scheme's own. */
-function lightTextOn(c: Rgb, s: Scheme) {
-  const dark = contrast(DARK_TEXT, c)
-  const light = contrast(LIGHT_TEXT, c)
-  return s === 'light' ? light * 1.2 >= dark : !(dark * 1.2 >= light)
+/** White text on a filled accent, as on most systems, unless the colour is so pale that white would
+ *  not read (a lemon yellow, a pastel). The same in both schemes. */
+const LIGHT_TEXT_MIN_CONTRAST = 2.4
+function lightTextOn(c: Rgb) {
+  return contrast(LIGHT_TEXT, c) >= LIGHT_TEXT_MIN_CONTRAST
 }
 /** The accent moved towards the text colour until it reads on `surface`. */
 function readableOn(a: Rgb, surface: Rgb): string {
@@ -104,11 +104,11 @@ export function accentTokens(hex: string, s: Scheme): Record<string, string> {
   return {
     '--oc-accent': value,
     '--oc-bg-accent': value,
-    '--oc-bg-accent-hover': toHex(mix(a, lightTextOn(a, s) ? BLACK : WHITE, 0.08)),
+    '--oc-bg-accent-hover': toHex(mix(a, lightTextOn(a) ? BLACK : WHITE, 0.08)),
     '--oc-bg-accent-subtle': withAlpha(value, dark ? 0.12 : 0.1),
     '--oc-bg-active': withAlpha(value, dark ? 0.22 : 0.18),
     '--oc-bg-selected': withAlpha(value, dark ? 0.16 : 0.12),
-    '--oc-accent-fg': toHex(lightTextOn(a, s) ? LIGHT_TEXT : DARK_TEXT),
+    '--oc-accent-fg': toHex(lightTextOn(a) ? LIGHT_TEXT : DARK_TEXT),
     '--oc-fg-accent': readableOn(dark ? mix(a, WHITE, 0.25) : a, surface),
     '--oc-focus-ring': `0 0 0 2px ${withAlpha(value, dark ? 0.4 : 0.5)}`,
   }
