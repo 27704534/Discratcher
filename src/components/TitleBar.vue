@@ -75,7 +75,7 @@
 </template>
 
 <script setup lang="ts">
-import { mdiArrowLeft, mdiArrowUpCircleOutline, mdiClose, mdiContentSaveOutline, mdiEject, mdiExportVariant, mdiFire, mdiFolderOpenOutline, mdiGithub, mdiHomeOutline, mdiImageEditOutline, mdiImagePlusOutline, mdiMagnify, mdiMessageAlertOutline, mdiRulerSquareCompass, mdiTrashCanOutline, mdiWindowMaximize, mdiWindowMinimize, mdiWindowRestore } from '@mdi/js'
+import { mdiArrowLeft, mdiArrowUpCircleOutline, mdiPlus, mdiClose, mdiContentSaveOutline, mdiEject, mdiExportVariant, mdiFire, mdiFolderOpenOutline, mdiGithub, mdiHomeOutline, mdiImageEditOutline, mdiImagePlusOutline, mdiMagnify, mdiMessageAlertOutline, mdiRulerSquareCompass, mdiTrashCanOutline, mdiWindowMaximize, mdiWindowMinimize, mdiWindowRestore } from '@mdi/js'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { call, isWindowMaximized, openInBrowser, windowControl } from '../api'
 import { labelOf, REPOSITORY_URL } from '../catalog'
@@ -180,8 +180,27 @@ async function onCarve(run: (c: CarveCommands) => void) {
 }
 const modKey = mac ? '⌘' : 'Ctrl+'
 
-const menus = computed<Menu[]>(() => [
-  {
+/** In the designer the file and disc menus act on the design; everywhere else on the carving. */
+const fileMenu = computed<Menu>(() => {
+  const h = s.view === 'holo' ? s.holo : null
+  if (h) {
+    const editing = h.editing()
+    return {
+      key: 'file',
+      label: t('menu.file'),
+      actions: [
+        { key: 'home', title: t('menu.home'), icon: mdiHomeOutline, run: () => (s.view = 'home') },
+        { key: 'd1', divider: true },
+        { key: 'new', title: t('menu.newDesign'), icon: mdiPlus, run: h.newDesign },
+        { key: 'open', title: t('menu.openDesign'), icon: mdiFolderOpenOutline, shortcut: `${modKey}O`, run: h.openDesign },
+        { key: 'save', title: t('menu.saveDesign'), icon: mdiContentSaveOutline, shortcut: `${modKey}S`, disabled: !editing, run: h.save },
+        { key: 'saveAs', title: t('menu.saveDesignAs'), shortcut: `${mac ? '⇧⌘' : 'Ctrl+Shift+'}S`, disabled: !editing, run: h.saveAs },
+        { key: 'd2', divider: true },
+        { key: 'export', title: t('menu.export'), icon: mdiExportVariant, disabled: !editing || !h.canBurn(), run: h.exportIso },
+      ],
+    }
+  }
+  return {
     key: 'file',
     label: t('menu.file'),
     actions: [
@@ -195,7 +214,17 @@ const menus = computed<Menu[]>(() => [
       { key: 'add', title: t('menu.addImage'), icon: mdiImagePlusOutline, disabled: comp.full, run: () => onCarve((c) => c.choose()) },
       { key: 'export', title: t('menu.export'), icon: mdiExportVariant, disabled: !s.carveReady, run: () => s.carve?.exportIso() },
     ],
-  },
+  }
+})
+const burnAction = computed(() => {
+  const h = s.view === 'holo' ? s.holo : null
+  return h
+    ? { key: 'burn', title: t('menu.burnDesign'), icon: mdiFire, disabled: !h.editing() || !h.canBurn() || !!s.job, run: h.burn }
+    : { key: 'burn', title: t('menu.burn'), icon: mdiFire, disabled: !s.carveReady, run: () => s.carve?.burn() }
+})
+
+const menus = computed<Menu[]>(() => [
+  fileMenu.value,
   {
     key: 'disc',
     label: t('menu.disc'),
@@ -203,7 +232,7 @@ const menus = computed<Menu[]>(() => [
       { key: 'models', title: t('menu.models'), icon: mdiMagnify, run: () => (s.view = 'models') },
       { key: 'calibrate', title: t('menu.calibrate'), icon: mdiRulerSquareCompass, run: () => (s.view = 'calibrate') },
       { key: 'd1', divider: true },
-      { key: 'burn', title: t('menu.burn'), icon: mdiFire, disabled: !s.carveReady, run: () => s.carve?.burn() },
+      burnAction.value,
       { key: 'eject', title: t('menu.eject'), icon: mdiEject, disabled: !s.drive?.mediaPresent || !!s.job, run: eject },
     ],
   },

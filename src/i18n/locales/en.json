@@ -511,5 +511,10 @@
   "settings.accentName.orange": "Orange",
   "settings.accentName.pink": "Pink",
   "models.more": "More actions",
-  "update.previewDone": "Development: the update preview finished; nothing was installed"
+  "update.previewDone": "Development: the update preview finished; nothing was installed",
+  "menu.newDesign": "New design…",
+  "menu.openDesign": "Open design…",
+  "menu.saveDesign": "Save design",
+  "menu.saveDesignAs": "Save design as…",
+  "menu.burnDesign": "Burn this design…"
 }

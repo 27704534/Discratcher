@@ -50,6 +50,20 @@ export interface CarveCommands {
   saveAs: () => void
 }
 
+/** What the menu bar can ask of the designer. The flags are read when the menu is drawn. */
+export interface HoloCommands {
+  newDesign: () => void
+  openDesign: () => void
+  save: () => void
+  saveAs: () => void
+  exportIso: () => void
+  burn: () => void
+  /** A design is open, not the designer's start page. */
+  editing: () => boolean
+  /** It can be made into a disc: DVD calibration, something visible. */
+  canBurn: () => boolean
+}
+
 export const useStudio = defineStore('studio', () => {
   const view = ref<View>('home')
   const drives = ref<OpticalDriveInfo[]>([])
@@ -64,6 +78,7 @@ export const useStudio = defineStore('studio', () => {
   /** Name of the long job in flight; the machine has one drive and one output at a time. */
   const job = ref('')
   const carve = shallowRef<CarveCommands | null>(null)
+  const holo = shallowRef<HoloCommands | null>(null)
   /** The code the user searched for when calibration was entered from a failed search. */
   const pendingCode = ref('')
   /** A result being pointed at: the disc previews it before anything is chosen. */
@@ -220,5 +235,5 @@ export const useStudio = defineStore('studio', () => {
     }
   }
 
-  return { view, drives, driveStuck, driveBusy, presets, driveKey, presetId, drive, preset, config, designLocation, error, job, carve, carveReady, canBack, origin, back, pendingCode, discPreview, discZoom, discPan, discRendered, codeFocus, keyOf, refreshDrives, refreshPresets, run }
+  return { view, drives, driveStuck, driveBusy, presets, driveKey, presetId, drive, preset, config, designLocation, error, job, carve, holo, carveReady, canBack, origin, back, pendingCode, discPreview, discZoom, discPan, discRendered, codeFocus, keyOf, refreshDrives, refreshPresets, run }
 })

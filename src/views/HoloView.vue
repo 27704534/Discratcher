@@ -3054,6 +3054,16 @@ watch(tab, () => {
 })
 
 onMounted(async () => {
+  s.holo = {
+    newDesign: () => guardUnsaved(() => (wizardOpen.value = true)),
+    openDesign: () => guardUnsaved(openDesign),
+    save: () => void saveDesign(false),
+    saveAs: () => void saveDesign(true),
+    exportIso: () => void exportDesignIso(),
+    burn: burnDesign,
+    editing: () => !home.value,
+    canBurn: () => canBurn.value,
+  }
   window.addEventListener('keydown', onKeyDown)
   void setupTauriFileDrop()
 
@@ -3061,6 +3071,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  s.holo = null
   window.removeEventListener('keydown', onKeyDown)
   unlistenQuit?.()
   clearTimeout(previewTimer)
