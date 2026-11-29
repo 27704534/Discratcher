@@ -45,7 +45,7 @@
             >
               <span class="figure">
                 <img v-if="c.thumb && thumbUrls[c.thumb]" :src="thumbUrls[c.thumb]" alt="" />
-                <svg v-else-if="c.key === 'blank'" class="blank-mark" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="48" /></svg>
+                <span v-else-if="c.key === 'blank'" class="blank-mark"><DiscMark /></span>
                 <UiIcon v-else :path="c.icon" :size="24" />
               </span>
               <span class="card-text">
@@ -68,7 +68,7 @@
         <div class="info">
           <div class="preview">
             <img v-if="current?.thumb && thumbUrls[current.thumb]" :src="thumbUrls[current.thumb]" alt="" />
-            <svg v-else-if="current?.key === 'blank'" class="blank-mark" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="48" /></svg>
+            <span v-else-if="current?.key === 'blank'" class="blank-mark"><DiscMark /></span>
             <UiIcon v-else-if="current" :path="current.icon" :size="40" />
           </div>
           <div class="title-row">
@@ -147,6 +147,7 @@ import { communityThumb, fetchCommunity, profileOf, TEMPLATES_REPOSITORY_URL, ty
 import type { LocalTemplate } from '../holo/templates'
 import { t } from '../i18n'
 import { useStudio } from '../stores/studio'
+import DiscMark from './DiscMark.vue'
 import UiAdvanced from './UiAdvanced.vue'
 import UiButton from './UiButton.vue'
 import UiDialog from './UiDialog.vue'
@@ -406,7 +407,7 @@ onMounted(async () => {
 .figure { display: grid; place-items: center; aspect-ratio: 4 / 3; border-radius: calc(var(--oc-radius-control) - 2px); background: var(--oc-bg-base); color: var(--oc-fg-muted); overflow: hidden; }
 .figure img { width: 100%; height: 100%; object-fit: cover; }
 /* A blank design: an empty disc, drawn to the frame's size. */
-.blank-mark { width: 46%; height: auto; aspect-ratio: 1; fill: none; stroke: currentColor; stroke-width: 1.5px; vector-effect: non-scaling-stroke; opacity: 0.7; }
+.blank-mark { width: 52%; }
 .card-text { display: flex; flex-direction: column; gap: 1px; padding: 0 2px 2px; min-width: 0; }
 .card-name { font-weight: 600; }
 .card-tag { font-size: var(--oc-text-xs); color: var(--oc-fg-muted); }
