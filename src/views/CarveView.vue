@@ -450,10 +450,10 @@ a { color: var(--oc-fg-accent); cursor: pointer; }
 .fields .section + .section { margin-top: var(--oc-space-sm); }
 .actions { flex: none; display: flex; gap: var(--oc-space-sm); }
 .viewport { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; display: grid; place-items: center; touch-action: none; }
-.disc { position: absolute; left: var(--oc-space-md); top: var(--oc-space-md); width: calc(100% - 24px); height: calc(100% - 72px); object-fit: contain; transform-origin: center; will-change: transform; filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.28)); }
+.disc { position: absolute; left: var(--oc-space-md); top: var(--oc-space-md); width: calc(100% - 24px); height: calc(100% - 72px); object-fit: contain; transform-origin: center; will-change: transform; filter: drop-shadow(var(--oc-drop-shadow)); }
 .overlay { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
 .overlay .frame { fill: none; stroke: var(--oc-accent); stroke-width: 1.5; }
-.overlay .handle { fill: #fff; stroke: var(--oc-accent); stroke-width: 1.5; pointer-events: all; }
+.overlay .handle { fill: var(--oc-knob-on); stroke: var(--oc-accent); stroke-width: 1.5; pointer-events: all; }
 .overlay circle.handle { cursor: grab; }
 .hint { padding: var(--oc-space-2xs) var(--oc-space-md); border-radius: var(--oc-radius-pill); background: var(--oc-bg-glass); box-shadow: var(--oc-glass-edge); backdrop-filter: blur(18px); color: var(--oc-fg-default); }
 .spin { position: absolute; top: var(--oc-space-sm); right: var(--oc-space-md); }

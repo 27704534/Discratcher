@@ -254,7 +254,7 @@ onBeforeUnmount(() => {
 .controls { display: flex; align-items: stretch; }
 .wc { width: 36px; display: grid; place-items: center; border: 0; padding: 0; background: transparent; color: var(--oc-fg-muted); transition: background-color var(--oc-duration) var(--oc-ease), color var(--oc-duration) var(--oc-ease); }
 .wc:hover { background: var(--oc-bg-hover); color: var(--oc-fg-default); }
-.wc.close:hover { background: #c42b1c; color: #fff; }
+.wc.close:hover { background: var(--oc-window-close); color: var(--oc-window-close-fg); }
 .notice-host { position: relative; align-self: center; min-width: var(--oc-size-lg); min-height: var(--oc-size-sm); display: flex; align-items: center; justify-content: flex-end; }
 .flash { display: inline-flex; align-items: center; gap: var(--oc-space-2xs); max-width: min(36vw, 420px); font-size: var(--oc-text-xs); color: var(--oc-fg-muted); opacity: 1; transition: opacity var(--oc-duration) var(--oc-ease); }
 .flash.faded { opacity: 0; }

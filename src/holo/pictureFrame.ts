@@ -38,7 +38,6 @@ export interface PictureFrameTarget {
   rotationDeg: number
 }
 
-const FILL_HEX = 0xffffff
 const FRAME_Z_LIFT = 0.04
 const MIN_HANDLE_MM = 1.4
 const MAX_HANDLE_MM = 7
@@ -84,7 +83,7 @@ export function createPictureFrame(groupFor: (positionId: string) => Group) {
     depthWrite: false,
   }), '--oc-accent')
   const fillMat = new MeshBasicMaterial({
-    color: FILL_HEX,
+    color: themeColor('--oc-knob-on'),
     transparent: true,
     side: DoubleSide,
     depthTest: false,

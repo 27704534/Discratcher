@@ -151,7 +151,7 @@ function build(scene: Scene, turning: boolean): { spin: Group } {
   }
 
   // Your head, looking at the disc.
-  const skull = new Mesh(keep(new SphereGeometry(HEAD_R, 32, 20)), keep(new MeshLambertMaterial({ color: 0x5a5a5a })))
+  const skull = new Mesh(keep(new SphereGeometry(HEAD_R, 32, 20)), keep(new MeshLambertMaterial({ color: themeColor('--oc-3d-head') })))
   skull.position.set(0, 0, HEAD_Z)
   scene.add(skull)
   for (const ex of [-2.6, 2.6]) {
@@ -202,15 +202,15 @@ onMounted(() => {
     return
   }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
-  renderer.setClearColor(new Color(0x000000), 0)
+  renderer.setClearColor(new Color(), 0)
   el.prepend(renderer.domElement)
   const scene = new Scene()
   const camera = new PerspectiveCamera(25, 2, 1, 500)
   // Behind you and up to the right: the disc ahead, the phone light ahead or beside your head.
   camera.position.set(52, 44, 112)
   const target = new Vector3(5, -5, 19)
-  scene.add(new AmbientLight(0xffffff, 1.6))
-  const sun = new DirectionalLight(0xffffff, 1.8)
+  scene.add(new AmbientLight(themeColor('--oc-3d-light'), 1.6))
+  const sun = new DirectionalLight(themeColor('--oc-3d-light'), 1.8)
   sun.position.set(40, 60, 50)
   scene.add(sun)
   camera.lookAt(target)

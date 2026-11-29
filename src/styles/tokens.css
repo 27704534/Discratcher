@@ -37,7 +37,45 @@
   --oc-glass-edge: none;
   /* A switch's knob while off. */
   --oc-knob: #cccccc;
+  /* Text set straight on the stage, and the home page's title. */
   --oc-stage-text-shadow: 0 1px 14px rgba(0, 0, 0, 0.8);
+  --oc-hero-text-shadow: 0 2px 30px rgba(0, 0, 0, 0.75);
+  --oc-glow-blue: #8fb7ff;
+  --oc-glow-teal: #8ff0dc;
+  --oc-hero-gradient: linear-gradient(100deg, color-mix(in srgb, var(--oc-accent) 45%, #ffffff), var(--oc-glow-blue) 55%, var(--oc-glow-teal));
+  /* White on a filled control: a switch's knob when on, a slider's handle. */
+  --oc-knob-on: #ffffff;
+  --oc-scrollbar-thumb: rgba(156, 156, 156, 0.32);
+  --oc-scrollbar-thumb-hover: rgba(186, 186, 186, 0.48);
+  /* The close button of the window, as the system draws it. */
+  --oc-window-close: #c42b1c;
+  --oc-window-close-fg: #ffffff;
+  /* Any colour: the hue wheel. */
+  --oc-hue-wheel: conic-gradient(#f43f5e, #f59e0b, #84cc16, #14b8a6, #3b82f6, #8b5cf6, #f43f5e);
+  /* The magnifier: an object, alike in both schemes. */
+  --oc-lens-rim: rgba(235, 235, 245, 0.85);
+  --oc-lens-glass: #0b0b10;
+  --oc-lens-handle: linear-gradient(#d7d7e0, #7d7d89);
+  --oc-lens-shadow: 0 10px 34px rgba(0, 0, 0, 0.55), inset 0 0 22px rgba(0, 0, 0, 0.45);
+  --oc-lens-handle-shadow: 0 6px 14px rgba(0, 0, 0, 0.5);
+  /* The disc and what stands on it in the 3D views; read by WebGL through themeColor. */
+  --oc-3d-disc-face: #2a2c38;
+  --oc-3d-disc-data: #3a3d4c;
+  --oc-3d-disc-edge: #5d6072;
+  --oc-3d-hole-edge: #525466;
+  --oc-3d-model: #d0d2dc;
+  --oc-3d-model-rest: #b8bcc8;
+  --oc-3d-model-selected: #eee9ff;
+  --oc-3d-marker: #77777f;
+  --oc-3d-marker-hot: #d0d2dc;
+  --oc-3d-lamp: #fff3d6;
+  --oc-3d-light: #ffffff;
+  --oc-3d-light-ground: #3b3d52;
+  --oc-3d-light-rim: #d8c4ff;
+  --oc-3d-head: #5a5a5a;
+  /* Where depth cannot show: the hatching the zones draw, and the legend's copy of it. */
+  --oc-zone-hatch: #8a8a92;
+  --oc-zone-ground: #1c1c22;
   --oc-space-2xs: 4px;
   --oc-space-xs: 6px;
   --oc-space-sm: 8px;
@@ -49,6 +87,8 @@
   --oc-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.18);
   --oc-shadow-md: 0 4px 12px rgba(0, 0, 0, 0.28);
   --oc-shadow-lg: 0 10px 28px rgba(0, 0, 0, 0.32);
+  /* One shadow, for filter: drop-shadow() on a cut-out image. */
+  --oc-drop-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
   --oc-focus-ring: 0 0 0 2px #9045f966;
   --oc-text-xs: 11px;
   --oc-text-sm: 12px;
@@ -98,8 +138,14 @@
   --oc-fg-warning: #b77e18;
   --oc-fg-danger: #cf4444;
   --oc-bg-stage: #eff0f4;
-  --oc-stage-text-shadow: 0 1px 14px rgba(255, 255, 255, 0.9);
+  /* As OpenCard's welcome page: a tight edge of the page colour, not a glow. */
+  --oc-stage-text-shadow: 0 1px 3px color-mix(in srgb, var(--oc-bg-base) 82%, transparent);
+  --oc-hero-text-shadow: 0 1px 3px color-mix(in srgb, var(--oc-bg-base) 82%, transparent);
+  --oc-hero-gradient: linear-gradient(100deg, var(--oc-accent), #2f6fe4 55%, #0f9a83);
+  --oc-scrollbar-thumb: rgba(96, 108, 138, 0.3);
+  --oc-scrollbar-thumb-hover: rgba(72, 84, 116, 0.46);
   --oc-shadow-sm: 0 1px 2px rgba(31, 36, 48, 0.1);
   --oc-shadow-md: 0 4px 12px rgba(31, 36, 48, 0.14);
   --oc-shadow-lg: 0 10px 28px rgba(31, 36, 48, 0.18);
+  --oc-drop-shadow: 0 4px 12px rgba(31, 36, 48, 0.14);
 }

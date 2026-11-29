@@ -79,7 +79,7 @@ const place = computed(() => {
 }
 input { position: relative; display: block; appearance: none; width: 100%; height: 16px; margin: 0; background: transparent; }
 input::-webkit-slider-runnable-track { height: 16px; background: transparent; }
-input::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; margin-top: 2px; border-radius: 50%; background: #fff; box-shadow: var(--oc-shadow-sm); transition: transform 240ms var(--oc-ease); }
+input::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; margin-top: 2px; border-radius: 50%; background: var(--oc-knob-on); box-shadow: var(--oc-shadow-sm); transition: transform 240ms var(--oc-ease); }
 /* The handle grows a little when the slider is in use, still inside the swollen bar. */
 .sl:not(.off):is(:hover, :has(input:focus-visible), :has(input:active)) input::-webkit-slider-thumb { transform: scale(1.25); }
 
@@ -99,7 +99,7 @@ input::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; margi
   transition: transform 280ms var(--oc-ease), opacity 160ms var(--oc-ease);
 }
 /* The left end sits on the filled part, the right on the empty part. */
-.lo { left: 0; --tuck: 8px; --base: rgba(245, 242, 255, 0.78); --glint: #fff; animation-name: flow-left; }
+.lo { left: 0; --tuck: 8px; --base: color-mix(in srgb, var(--oc-accent-fg) 78%, transparent); --glint: var(--oc-accent-fg); animation-name: flow-left; }
 .hi { right: 0; --tuck: -8px; --base: var(--oc-fg-default); --glint: var(--oc-fg-accent); animation-name: flow-right; }
 .end.squeezed { opacity: 0; }
 /* While dragging they keep up with the handle instead of easing after it. */

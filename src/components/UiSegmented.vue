@@ -16,6 +16,6 @@ button:hover:not(:disabled) { background-image: linear-gradient(var(--oc-bg-hove
 .on { background: var(--oc-bg-raised); color: var(--oc-fg-default); }
 button:disabled { opacity: var(--oc-opacity-disabled); cursor: default; }
 /* On a light page the choice is lifted out of a grey track. */
-:global([data-theme='light']) .seg { background: var(--oc-bg-raised); }
-:global([data-theme='light']) .on { background: var(--oc-bg-surface); box-shadow: var(--oc-shadow-sm); }
+:root[data-theme='light'] .seg { background: var(--oc-bg-raised); }
+:root[data-theme='light'] .on { background: var(--oc-bg-surface); box-shadow: var(--oc-shadow-sm); }
 </style>

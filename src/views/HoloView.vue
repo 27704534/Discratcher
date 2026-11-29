@@ -3187,8 +3187,8 @@ img.thumb { object-fit: cover; }
 .scale.two-cols { grid-template-columns: 52px 64px; }
 .scale.one-col { grid-template-columns: 64px; }
 .ramp, .unusable, .cropped { height: 8px; }
-.ramp { grid-column: span 3; border-radius: var(--oc-radius-pill) 0 0 var(--oc-radius-pill); background: linear-gradient(90deg, color-mix(in srgb, var(--oc-accent) 85%, transparent), color-mix(in srgb, var(--oc-accent) 8%, transparent)), #2a2a31; }
-.unusable { border-radius: 0 var(--oc-radius-pill) var(--oc-radius-pill) 0; background: repeating-linear-gradient(45deg, #8a8a92 0 1px, #1c1c22 1px 4px); }
+.ramp { grid-column: span 3; border-radius: var(--oc-radius-pill) 0 0 var(--oc-radius-pill); background: linear-gradient(90deg, color-mix(in srgb, var(--oc-accent) 85%, transparent), color-mix(in srgb, var(--oc-accent) 8%, transparent)), var(--oc-3d-disc-face); }
+.unusable { border-radius: 0 var(--oc-radius-pill) var(--oc-radius-pill) 0; background: repeating-linear-gradient(45deg, var(--oc-zone-hatch) 0 1px, var(--oc-zone-ground) 1px 4px); }
 .unusable.solo { border-radius: var(--oc-radius-pill); }
 /* The crop's outline on the disc. */
 .cropped { box-sizing: border-box; margin: 0 var(--oc-space-sm); border: 1.5px solid color-mix(in srgb, var(--oc-accent) 90%, transparent); border-radius: 2px; }

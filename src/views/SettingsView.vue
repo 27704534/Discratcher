@@ -337,7 +337,7 @@ onMounted(async () => {
 
 /* Any other colour: a hue wheel until one is picked, then that colour. */
 .swatch.custom:not(.on) {
-  background: conic-gradient(#f43f5e, #f59e0b, #84cc16, #14b8a6, #3b82f6, #8b5cf6, #f43f5e);
+  background: var(--oc-hue-wheel);
 }
 
 .swatch.custom input {

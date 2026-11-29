@@ -293,7 +293,7 @@ function buildDisc() {
   // 1. Translucent polycarbonate disc: objects below z = 0 show through as behind glass.
   const baseGeo = new RingGeometry(DISC_HOLE_RADIUS_MM, DISC_PHYSICAL_OUTER_MM, 128)
   discBaseMat = new MeshStandardMaterial({
-    color: 0x2a2c38,
+    color: themeColor('--oc-3d-disc-face'),
     roughness: 0.35,
     metalness: 0.18,
     transparent: true,
@@ -324,17 +324,16 @@ function buildDisc() {
 
   // 4. Crisp ring borders (center hole, data inner, data outer, physical outer).
   // The data band in the accent; the disc's own edges in grey.
-  const ringSpecs: [number, number | string, number][] = [
-    [DISC_HOLE_RADIUS_MM, 0x525466, 0.65],
+  const ringSpecs: [number, string, number][] = [
+    [DISC_HOLE_RADIUS_MM, '--oc-3d-hole-edge', 0.65],
     [rIn, '--oc-accent', 0.55],
     [rOut, '--oc-accent', 0.65],
-    [DISC_PHYSICAL_OUTER_MM, 0x5d6072, 0.7],
+    [DISC_PHYSICAL_OUTER_MM, '--oc-3d-disc-edge', 0.7],
   ]
   for (const [radius, colour, opacity] of ringSpecs) {
     const geo = new BufferGeometry().setFromPoints(makeCirclePoints(radius))
     const mat = new LineBasicMaterial({ transparent: true, opacity })
-    if (typeof colour === 'string') tint(mat, colour)
-    else mat.color.setHex(colour)
+    tint(mat, colour)
     ringLineMats.push(mat)
     const loop = new LineLoop(geo, mat)
     loop.renderOrder = 4
@@ -413,7 +412,7 @@ function paintMarkers() {
     const mat = (m.children[0] as Line).material as LineBasicMaterial
     const here = id === props.positionId
     const hot = id === hoveredMarker.value
-    mat.color.setHex(here ? themeColor('--oc-fg-accent') : hot ? 0xd0d2dc : 0x77777f)
+    mat.color.setHex(here ? themeColor('--oc-fg-accent') : themeColor(hot ? '--oc-3d-marker-hot' : '--oc-3d-marker'))
     mat.opacity = here || hot ? 1 : 0.7
   }
 }
@@ -519,7 +518,7 @@ watch(themeTick, () => applyThemeColors())
 function applyThemeColors() {
   if (!scene) return
   if (discBaseMat) {
-    discBaseMat.color.setHex(0x2a2c38)
+    discBaseMat.color.setHex(themeColor('--oc-3d-disc-face'))
     discBaseMat.opacity = 0.38
   }
   if (shadowMat) {
@@ -543,12 +542,12 @@ function updateObjectMaterials() {
     mat.depthWrite = here
     entry.mesh.castShadow = here
     if (selected) {
-      mat.color.setHex(0xeee9ff)
+      mat.color.setHex(themeColor('--oc-3d-model-selected'))
       mat.emissive.setHex(themeColor('--oc-accent'))
       mat.emissiveIntensity = 0.18
     } else {
-      mat.color.setHex(0xb8bcc8)
-      mat.emissive.setHex(0x000000)
+      mat.color.setHex(themeColor('--oc-3d-model-rest'))
+      mat.emissive.setHex(0)
       mat.emissiveIntensity = 0
     }
   }
@@ -625,7 +624,7 @@ function syncObjects() {
       }
       const geo = getOrCreateGeometry(obj.path, data)
       const mat = new MeshStandardMaterial({
-        color: 0xd0d2dc,
+        color: themeColor('--oc-3d-model'),
         roughness: 0.42,
         metalness: 0.12,
         side: DoubleSide,
@@ -679,7 +678,7 @@ function syncObjects() {
 /** The lamp and the soft oblique cone of light it casts onto the disc. */
 function buildLamp() {
   if (!scene) return
-  lampMesh = new Mesh(new SphereGeometry(7, 24, 16), new MeshBasicMaterial({ color: 0xfff3d6 }))
+  lampMesh = new Mesh(new SphereGeometry(7, 24, 16), tint(new MeshBasicMaterial(), '--oc-3d-lamp'))
   lampMesh.userData.objectId = LAMP_ID
 
   // Vertex 0 is the apex at the lamp (along = 0); vertices 1..N are the disc outer circle (along = 1).
@@ -1646,14 +1645,14 @@ onMounted(() => {
   camera.up.set(0, 0, 1)
 
   // Soft three-point studio lighting + soft disc shadow from above.
-  const hemi = new HemisphereLight(0xffffff, 0x3b3d52, 0.9)
+  const hemi = new HemisphereLight(themeColor('--oc-3d-light'), themeColor('--oc-3d-light-ground'), 0.9)
   hemi.position.set(0, 0, 200)
   scene.add(hemi)
 
-  const amb = new AmbientLight(0xffffff, 0.35)
+  const amb = new AmbientLight(themeColor('--oc-3d-light'), 0.35)
   scene.add(amb)
 
-  const keyLight = new DirectionalLight(0xffffff, 1.15)
+  const keyLight = new DirectionalLight(themeColor('--oc-3d-light'), 1.15)
   keyLight.position.set(80, 40, 240)
   keyLight.castShadow = true
   keyLight.shadow.mapSize.set(1024, 1024)
@@ -1668,7 +1667,7 @@ onMounted(() => {
   keyLight.shadow.radius = 4
   scene.add(keyLight)
 
-  const rimLight = new DirectionalLight(0xd8c4ff, 0.45)
+  const rimLight = new DirectionalLight(themeColor('--oc-3d-light-rim'), 0.45)
   rimLight.position.set(-120, 90, 80)
   scene.add(rimLight)
 
@@ -1828,7 +1827,7 @@ function snapshot(px = 512): string {
   out.width = out.height = Math.min(px, side)
   const g = out.getContext('2d')
   if (!g) return ''
-  g.fillStyle = getComputedStyle(host.value ?? src).backgroundColor || '#000'
+  g.fillStyle = getComputedStyle(host.value ?? src).backgroundColor || getComputedStyle(document.documentElement).getPropertyValue('--oc-bg-base')
   g.fillRect(0, 0, out.width, out.height)
   // Read straight after drawing: the buffer is only kept until the frame is shown.
   g.drawImage(src, (src.width - side) / 2, (src.height - side) / 2, side, side, 0, 0, out.width, out.height)

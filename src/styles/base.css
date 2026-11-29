@@ -21,7 +21,8 @@ img, svg, a { -webkit-user-drag: none; }
 h1, h2, h3, p { margin: 0; font: inherit; }
 button, input, select { font: inherit; color: inherit; }
 ::-webkit-scrollbar { width: 8px; height: 8px; }
-::-webkit-scrollbar-thumb { background: #cccccc4d; border-radius: 999px; }
+::-webkit-scrollbar-thumb { background: var(--oc-scrollbar-thumb); border-radius: var(--oc-radius-pill); }
+::-webkit-scrollbar-thumb:hover { background: var(--oc-scrollbar-thumb-hover); }
 ::-webkit-scrollbar-track { background: transparent; }
 :focus-visible { outline: none; box-shadow: var(--oc-focus-ring); }
 

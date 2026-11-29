@@ -4,6 +4,7 @@
 import { Color, Mesh, MeshBasicMaterial, OrthographicCamera, RingGeometry, Scene, Vector2, Vector3, WebGLRenderer } from 'three'
 import { DEFAULT_DATA_INNER_MM, DEFAULT_DATA_OUTER_MM, DEFAULT_DISTANCE_MM, DISC_HOLE_RADIUS_MM, DISC_PHYSICAL_OUTER_MM, type Vec3 } from './constants'
 import { ZONE_KIND_VALUE, zonesMaterial } from './usability'
+import { themeColor } from '../theme'
 
 const cache = new Map<string, string>()
 
@@ -26,8 +27,8 @@ export function lampPictures(lamps: Record<string, LampPicture>, px: number): Re
     const r = DISC_PHYSICAL_OUTER_MM
     const camera = new OrthographicCamera(-r, r, r, -r, -10, 10)
     const scene = new Scene()
-    const base = new Mesh(new RingGeometry(DISC_HOLE_RADIUS_MM, DISC_PHYSICAL_OUTER_MM, 128), new MeshBasicMaterial({ color: 0x2a2c38 }))
-    const data = new Mesh(new RingGeometry(DEFAULT_DATA_INNER_MM, DEFAULT_DATA_OUTER_MM, 128), new MeshBasicMaterial({ color: 0x3a3d4c }))
+    const base = new Mesh(new RingGeometry(DISC_HOLE_RADIUS_MM, DISC_PHYSICAL_OUTER_MM, 128), new MeshBasicMaterial({ color: themeColor('--oc-3d-disc-face') }))
+    const data = new Mesh(new RingGeometry(DEFAULT_DATA_INNER_MM, DEFAULT_DATA_OUTER_MM, 128), new MeshBasicMaterial({ color: themeColor('--oc-3d-disc-data') }))
     const zones = zonesMaterial()
     zones.uniforms.kind.value = ZONE_KIND_VALUE.none
     zones.uniforms.distance.value = DEFAULT_DISTANCE_MM

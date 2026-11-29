@@ -326,11 +326,11 @@ function calibrate() {
 input { width: 100%; min-width: 0; height: var(--oc-size-md); padding: 0 var(--oc-space-sm); border: 0; border-radius: var(--oc-radius-control); background: var(--oc-bg-raised); }
 input::placeholder { color: var(--oc-fg-muted); }
 /* On the light stage the field is a card like the rows below it. */
-:global([data-theme='light']) input { background: var(--oc-bg-glass); box-shadow: var(--oc-glass-edge); }
-:global([data-theme='light']) input:focus-visible { box-shadow: var(--oc-focus-ring); }
+:root[data-theme='light'] input { background: var(--oc-bg-glass); box-shadow: var(--oc-glass-edge); }
+:root[data-theme='light'] input:focus-visible { box-shadow: var(--oc-focus-ring); }
 .list { display: flex; flex-direction: column; gap: 2px; }
 /* Cards that cast a shadow need room between them. */
-:global([data-theme='light']) .list { gap: var(--oc-card-gap, var(--oc-space-xs)); }
+:root[data-theme='light'] .list { gap: var(--oc-card-gap, var(--oc-space-xs)); }
 .item { display: flex; align-items: center; gap: var(--oc-space-sm); padding: var(--oc-space-xs) var(--oc-space-sm); border-radius: var(--oc-radius-control); background: var(--oc-bg-glass); box-shadow: var(--oc-glass-edge); backdrop-filter: blur(18px); }
 .group { display: flex; flex-direction: column; gap: var(--oc-space-xs); }
 .mark { flex: none; color: var(--oc-fg-muted); }

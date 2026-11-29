@@ -36,11 +36,9 @@ const s = useStudio()
 .hero { position: relative; display: flex; flex-direction: column; align-items: flex-start; padding-left: var(--oc-page-gutter); pointer-events: none; }
 .hero > * { pointer-events: auto; }
 .welcome { color: var(--oc-fg-muted); font-size: var(--oc-text-lg); letter-spacing: 0.14em; }
-h1 { display: flex; align-items: baseline; height: calc(var(--big) * 1.24); margin: var(--oc-space-xs) 0 var(--oc-space-md) -0.04em; font-family: 'SF Pro Display', var(--oc-font-sans); font-size: var(--big); font-weight: 600; line-height: 1.24; letter-spacing: -0.035em; color: var(--oc-fg-strong); text-shadow: var(--oc-stage-text-shadow); }
+h1 { display: flex; align-items: baseline; height: calc(var(--big) * 1.24); margin: var(--oc-space-xs) 0 var(--oc-space-md) -0.04em; font-family: 'SF Pro Display', var(--oc-font-sans); font-size: var(--big); font-weight: 600; line-height: 1.24; letter-spacing: -0.035em; color: var(--oc-fg-strong); text-shadow: var(--oc-hero-text-shadow); }
 .mark { width: 0.55em; height: 0.71em; margin-right: 0.02em; }
-.sc { background: linear-gradient(100deg, color-mix(in srgb, var(--oc-accent) 45%, #ffffff), #8fb7ff 55%, #8ff0dc); -webkit-background-clip: text; background-clip: text; color: transparent; }
-/* Pale on the dark room, deep on the light one. */
-:global([data-theme='light']) .sc { background-image: linear-gradient(100deg, var(--oc-accent), #2f6fe4 55%, #0f9a83); }
+.sc { background: var(--oc-hero-gradient); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .di, .rest { animation: 8s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
 .di { animation-name: grow-first; }
 .rest { animation-name: grow-last; }
