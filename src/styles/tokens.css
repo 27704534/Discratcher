@@ -34,7 +34,7 @@
   /* Behind the pages, where the disc is lit. */
   --oc-bg-stage: #060607;
   /* What sets a glass card off the stage: nothing on the dark one. */
-  --oc-glass-edge: none;
+  --oc-glass-edge: 0 0 transparent;
   /* A switch's knob while off. */
   --oc-knob: #cccccc;
   --oc-stage-text-shadow: 0 1px 14px rgba(0, 0, 0, 0.8);
