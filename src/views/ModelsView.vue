@@ -1,6 +1,6 @@
 <template>
   <div class="page page-flow">
-    <div class="flow">
+    <div ref="list" class="flow">
       <h1>{{ t('models.title') }}</h1>
       <input ref="field" v-model.trim="query" :aria-label="t('models.codeLabel')" :placeholder="t('models.codeHint')" spellcheck="false" autocomplete="off" @focus="s.codeFocus = true" @blur="s.codeFocus = false" />
 
@@ -24,6 +24,7 @@
             v-for="r in g.rows"
             :key="r.id"
             class="stage-row"
+            :data-flip="r.id"
             :class="{ current: inUse(r) }"
             :role="r.preset ? 'button' : undefined"
             :tabindex="r.preset ? 0 : undefined"
@@ -109,6 +110,7 @@ import UiMenuButton, { type MenuItem } from '../components/UiMenuButton.vue'
 import UiSegmented from '../components/UiSegmented.vue'
 import { t } from '../i18n'
 import { notifyError, notifySuccess } from '../notices'
+import { flip } from '../flip'
 import { useStudio } from '../stores/studio'
 import type { DiscGeometryPreset, PresetLook } from '../types'
 
@@ -169,6 +171,8 @@ const index = shallowRef<CatalogEntry[]>([])
 const syncing = ref(false)
 const offline = ref(false)
 const saving = ref('')
+/** The page's column, where rows are found to glide between the lists. */
+const list = ref<HTMLElement | null>(null)
 const shareTarget = ref<DiscGeometryPreset | null>(null)
 const deleteTarget = ref<DiscGeometryPreset | null>(null)
 const editTarget = ref<DiscGeometryPreset | null>(null)
@@ -264,8 +268,12 @@ async function use(r: Row) {
   saving.value = r.id
   try {
     if (!r.preset) {
-      await call('save_preset', { preset: await download(r.id) })
-      await s.refreshPresets()
+      const preset = await download(r.id)
+      // Kept under the same id, so the row glides from the library into this machine's list.
+      await flip(list.value, async () => {
+        await call('save_preset', { preset })
+        await s.refreshPresets()
+      })
       notifySuccess(t('models.downloaded'))
       return
     }
