@@ -82,7 +82,6 @@
   "carve.export": "Export ISO…",
   "carve.exportTitle": "Export ISO",
   "carve.exported": "Exported {name}",
-  "carve.familyMismatch": "The drive holds a {disc}, but the selected calibration is for a {preset}. Pick this disc's calibration in the title bar",
   "carve.full": "Up to 8 images",
   "carve.hint": "Add images, drag to place, drag a corner to resize, drag the dot to rotate",
   "carve.image": "Image",
@@ -516,5 +515,6 @@
   "menu.openDesign": "Open design…",
   "menu.saveDesign": "Save design",
   "menu.saveDesignAs": "Save design as…",
-  "menu.burnDesign": "Burn this design…"
+  "menu.burnDesign": "Burn this design…",
+  "process.familyMismatch": "The drive holds a {disc}, but the chosen calibration is for {preset}. Insert a {preset}, or choose a {disc} calibration in the title bar"
 }

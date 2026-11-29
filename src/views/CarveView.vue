@@ -389,12 +389,6 @@ async function compose(path: string, ctx?: StepContext) {
   }
 }
 /** A DVD calibration on a CD, or the other way round, can only fail: say so before composing. */
-function checkFamily() {
-  const d = s.drive
-  if (!d || d.disc === 'none' || d.disc === 'unsupported') return
-  const [disc, preset] = [isCd(d) ? 'CD' : 'DVD', s.preset?.media === 'cd' ? 'CD' : 'DVD']
-  if (disc !== preset) throw t('carve.familyMismatch', { disc, preset })
-}
 /** A real burn finished with these parameters: only now may they be shared. */
 async function markBurned(preset: DiscGeometryPreset) {
   try {
@@ -407,7 +401,7 @@ async function markBurned(preset: DiscGeometryPreset) {
 }
 function burn() {
   const preset = s.preset!
-  p.openBurn({ title: t('carve.burnTitle'), note: t('carve.burnNote', { name: jobName() }), fileName: 'carved.iso', prepareLabel: t('carve.compose'), prepare: (path, ctx) => (checkFamily(), compose(path, ctx)),
+  p.openBurn({ title: t('carve.burnTitle'), note: t('carve.burnNote', { name: jobName() }), fileName: 'carved.iso', prepareLabel: t('carve.compose'), prepare: (path, ctx) => compose(path, ctx),
     rateIssue: issueOf(preset.id) ?? undefined,
     shareable: preset.id.startsWith('user-') ? preset : undefined,
     onBurned: () => markBurned(preset),

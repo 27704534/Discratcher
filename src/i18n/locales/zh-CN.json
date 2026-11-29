@@ -82,7 +82,6 @@
   "carve.export": "导出 ISO…",
   "carve.exportTitle": "导出 ISO",
   "carve.exported": "已导出 {name}",
-  "carve.familyMismatch": "光驱里是 {disc}，但选中的标定是 {preset} 的。请在标题栏换成这种光盘的标定",
   "carve.full": "最多 8 张图像",
   "carve.hint": "添加图像，拖动摆放，拖角缩放，拖圆点旋转",
   "carve.image": "图像",
@@ -516,5 +515,6 @@
   "menu.openDesign": "打开设计…",
   "menu.saveDesign": "保存设计",
   "menu.saveDesignAs": "设计另存为…",
-  "menu.burnDesign": "刻录当前设计…"
+  "menu.burnDesign": "刻录当前设计…",
+  "process.familyMismatch": "光驱里是 {disc}，选中的标定是 {preset} 的。请换一张 {preset} 光盘，或在标题栏换成 {disc} 的标定"
 }

@@ -166,6 +166,14 @@ export const useProcess = defineStore('process', () => {
     if (!req.writes) void start()
   }
 
+  /** A disc of the other family than the calibration's (a CD for a DVD calibration) is refused. */
+  function checkFamily() {
+    const d = s.drive
+    if (!d || d.disc === 'none' || d.disc === 'unsupported') return
+    const [disc, preset] = [isCd(d) ? 'CD' : 'DVD', s.preset?.media === 'cd' ? 'CD' : 'DVD']
+    if (disc !== preset) throw t('process.familyMismatch', { disc, preset })
+  }
+
   function openBurn(plan: BurnPlan) {
     let path = ''
     // One backend call does both: it erases a written rewritable disc, then writes. The
@@ -175,6 +183,8 @@ export const useProcess = defineStore('process', () => {
     // same one. A call that failed is forgotten, so 重新刻录 can make a new one.
     const burn = () => {
       if (!burning) {
+        // Again at the write: the disc may have been changed while the image was made.
+        checkFamily()
         const p = call('burn_iso_to_drive', { driveId: s.drive!.id, isoPath: path, speed: burnSettings.speed, verify: burnSettings.verify })
         burning = p.catch((e) => {
           burning = null
@@ -203,6 +213,8 @@ export const useProcess = defineStore('process', () => {
       label: plan.prepareLabel,
       estimate: () => COMPOSE_SECONDS,
       run: async (ctx) => {
+        // Before minutes of making an image for the wrong disc.
+        checkFamily()
         path = await call<string>('cache_iso_path', { name: plan.fileName })
         await plan.prepare(path, ctx)
       },
