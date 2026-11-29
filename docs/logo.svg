@@ -1,7 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
   <defs>
-    <linearGradient id="v" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#A25CFF"/><stop offset="1" stop-color="#6A2BE0"/></linearGradient>
+    <linearGradient id="v" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#A56BFF"/><stop offset="1" stop-color="#7B36F2"/></linearGradient>
+    <linearGradient id="rainbow" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF7AA8"/><stop offset="0.3" stop-color="#FFD36B"/><stop offset="0.55" stop-color="#7CF0B4"/><stop offset="0.8" stop-color="#7CC4FF"/><stop offset="1" stop-color="#C9A8FF"/></linearGradient>
+    <clipPath id="disc"><path d="M160 14A14 14 0 0 1 174 0.33A300 300 0 0 1 174 599.67A14 14 0 0 1 160 586V364A64 64 0 0 0 160 236Z"/></clipPath>
+    <filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="16"/></filter>
   </defs>
-  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#v)"/>
-  <path transform="translate(285 212)" d="M56 0H136a14 14 0 0 1 14 14V586a14 14 0 0 1-14 14H56a56 56 0 0 1-56-56V56A56 56 0 0 1 56 0zM166 0a300 300 0 0 1 0 600V388a88 88 0 0 0 0-176z" fill="#fff"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="#FBFAFF"/>
+  <rect x="102" y="102" width="820" height="820" rx="184" fill="none" stroke="#000" stroke-opacity="0.08" stroke-width="4"/>
+  <g transform="translate(339 272) scale(0.8)">
+    <path d="M56 0H126A14 14 0 0 1 140 14V586A14 14 0 0 1 126 600H56A56 56 0 0 1 0 544V56A56 56 0 0 1 56 0Z" fill="url(#v)"/>
+    <path d="M160 14A14 14 0 0 1 174 0.33A300 300 0 0 1 174 599.67A14 14 0 0 1 160 586V364A64 64 0 0 0 160 236Z" fill="url(#v)"/>
+    <!-- Light caught by the tracks: the diffraction a carved picture is made of. -->
+    <g clip-path="url(#disc)"><g filter="url(#soft)" opacity="0.8">
+      <path d="M160 300L298.3 -10.6A340 340 0 0 1 435.1 100.2Z" fill="url(#rainbow)"/>
+      <path d="M160 300L435.1 499.8A340 340 0 0 1 298.3 610.6Z" fill="url(#rainbow)"/>
+    </g></g>
+  </g>
 </svg>
