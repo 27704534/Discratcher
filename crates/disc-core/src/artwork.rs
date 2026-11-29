@@ -472,7 +472,8 @@ pub fn analyze(path: &Path) -> Result<ArtworkAnalysis, String> {
         max_run = max_run.max(run);
     }
     let dark_ratio = dark as f64 / (width as u64 * height as u64).max(1) as f64;
-    let thumb = img.thumbnail(512, 512).to_rgba8();
+    // Only ever smaller: a small picture kept as it is, so pixel art is not smeared by the scaling.
+    let thumb = if width.max(height) > 512 { img.thumbnail(512, 512) } else { img }.to_rgba8();
     let mut buf = Vec::new();
     thumb
         .write_to(&mut Cursor::new(&mut buf), image::ImageFormat::Png)

@@ -18,12 +18,16 @@ export function layerExtent(l: Pick<Layer, 'width' | 'height' | 'size' | 'stretc
   return [(l.size * s(l.stretchX) * l.width) / long, (l.size * s(l.stretchY) * l.height) / long]
 }
 
+/** At most this many pixels on the long edge, a picture is taken for pixel art and starts pixelated. */
+const PIXEL_ART_EDGE = 256
+
 /** A new layer for `file`. The first picture fills the disc; later ones arrive smaller, on top. */
 export function makeLayer(file: string, a: ArtworkAnalysis, first: boolean): Layer {
   const l: Layer = {
     id: crypto.randomUUID(), path: file, name: fileName(file), width: a.width, height: a.height,
     x: 0, y: 0, size: 0, rotationDeg: 0, invert: a.suggestInvert, contrast: 0, brightness: 0,
     ...NEW_EFFECTS,
+    pixelated: Math.max(a.width, a.height) <= PIXEL_ART_EDGE,
   }
   l.size = first ? coverSize(l) : 0.5
   return l
