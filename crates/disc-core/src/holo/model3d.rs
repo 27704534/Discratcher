@@ -373,11 +373,6 @@ fn default_crop_deg() -> f64 {
     30.0
 }
 
-/// A position's crops before it says otherwise: the default sector.
-pub fn default_crops() -> Vec<Crop> {
-    vec![Crop::sector(default_crop_deg(), CropSide::Both, 0.0)]
-}
-
 fn default_one() -> f64 {
     1.0
 }
@@ -640,8 +635,8 @@ pub struct Position {
     /// Which angle of the disc is at the top, clockwise in degrees.
     pub phi_deg: f64,
     /// What part of the disc it keeps: the union of the visible shapes, the whole ring when there
-    /// are none. A position from before crops keeps the default sector, as a new one does.
-    #[serde(default = "default_crops")]
+    /// are none.
+    #[serde(default)]
     pub crops: Vec<Crop>,
     /// How hard the solve holds every view white rather than letting it take the colour that is
     /// sharper; none takes each model's mode's default.
@@ -704,7 +699,7 @@ impl Scene {
 
     /// `models` at one position, not turned.
     pub(crate) fn with_models(models: Vec<SceneObject>) -> Self {
-        let at = Position { id: "0".into(), name: String::new(), phi_deg: 0.0, crops: default_crops(), neutral: None, spin: false, items: vec![] };
+        let at = Position { id: "0".into(), name: String::new(), phi_deg: 0.0, crops: vec![], neutral: None, spin: false, items: vec![] };
         Scene::of(vec![at.holding(models.into_iter().map(Item::Model).collect())])
     }
 }

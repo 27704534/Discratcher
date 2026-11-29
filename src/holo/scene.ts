@@ -289,7 +289,7 @@ export function emptyScene(): HoloScene {
   return { version: SCENE_VERSION, positions: [makePosition(0)] }
 }
 
-export function makePosition(phiDeg: number, crops: HoloCrop[] = [makeSectorCrop(DEFAULT_CROP_DEG, 'both', 0)]): HoloPosition {
+export function makePosition(phiDeg: number, crops: HoloCrop[] = []): HoloPosition {
   return { id: makeObjectId(), name: '', phiDeg, crops: crops.map((c) => cloneCrop(c)), items: [] }
 }
 
@@ -566,8 +566,8 @@ export function validateScene(raw: unknown): HoloScene {
   for (const item of Array.isArray(rec.positions) ? rec.positions : []) {
     const q = item as Record<string, unknown> | null
     if (q && typeof q.id === 'string' && q.id && typeof q.phiDeg === 'number' && Number.isFinite(q.phiDeg)) {
-      // A position from 0.2.0 has no crops and keeps the default sector, as a new one does.
-      const crops = Array.isArray(q.crops) ? q.crops.map(asCrop).filter((c): c is HoloCrop => c !== null) : [makeSectorCrop()]
+      // No crops keeps the whole ring.
+      const crops = Array.isArray(q.crops) ? q.crops.map(asCrop).filter((c): c is HoloCrop => c !== null) : []
       const items = old || !Array.isArray(q.items)
         ? []
         : q.items.map((i) => ((i as Record<string, unknown> | null)?.kind === 'picture' ? asPicture(i) : asModel(i))).filter((i): i is HoloItem => i !== null)

@@ -251,7 +251,7 @@ pub(crate) fn positions(scene: &Scene) -> Vec<Position> {
     if !scene.positions.is_empty() {
         return scene.positions.clone();
     }
-    vec![Position { id: String::new(), name: String::new(), phi_deg: 0.0, crops: model3d::default_crops(), neutral: None, spin: false, items: vec![] }]
+    vec![Position { id: String::new(), name: String::new(), phi_deg: 0.0, crops: vec![], neutral: None, spin: false, items: vec![] }]
 }
 
 /// The parameter that sets a model's sweep: its parallax boost, or its tilt.
@@ -1582,7 +1582,7 @@ mod tests {
         assert_eq!(o.mode, model3d::Mode::Real);
         assert_eq!(o.parallax, 2.0);
         assert_eq!(o.scale_mm, [22.0; 3], "one size is the same on all three axes");
-        assert_eq!(s.positions[0].crops, model3d::default_crops(), "a position without crops keeps the default sector");
+        assert!(s.positions[0].crops.is_empty(), "a position without crops keeps the whole ring");
         assert_eq!(o.motion.sample(0.5), model3d::IDENTITY_MAT4);
         assert!(o.motion.samples.is_empty());
     }
