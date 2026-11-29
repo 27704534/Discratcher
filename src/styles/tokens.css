@@ -140,6 +140,8 @@
   --oc-duration: 150ms;
   /* Things changing place on the page, such as a row moving to another list. */
   --oc-duration-layout: 420ms;
+  /* One turn of a busy indicator. */
+  --oc-duration-spin: 800ms;
   --oc-ease: cubic-bezier(0.2, 0, 0, 1);
   --oc-font-sans: 'SF Pro Text', 'Inter', 'PingFang SC', 'Microsoft YaHei UI', 'Noto Sans CJK SC', sans-serif;
   --oc-font-mono: 'SF Mono', 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;

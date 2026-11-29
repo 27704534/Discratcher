@@ -49,7 +49,7 @@
             </div>
             <span v-if="r.rating" class="rating small" :data-tooltip="t('models.rated', { n: r.rating.count })"><UiIcon :path="mdiStar" />{{ r.rating.average.toFixed(1) }}</span>
             <UiMenuButton v-if="r.preset" :icon="mdiDotsHorizontal" :label="t('models.more')" :actions="menuOf(r)" />
-            <UiButton v-if="!r.preset" icon-only variant="solid" :icon="mdiDownload" :aria-label="t('models.download')" :disabled="!!saving" @click="use(r)" />
+            <UiButton v-if="!r.preset" icon-only variant="solid" :icon="mdiDownload" :aria-label="t('models.download')" :busy="saving === r.id" :disabled="!!saving" @click="use(r)" />
           </div>
         </div>
       </section>

@@ -1,15 +1,17 @@
 <template>
-  <button class="btn" :class="[variant, size, { icon: iconOnly }]" :type="type" :disabled="disabled" :data-tooltip="iconOnly ? $attrs['aria-label'] : undefined">
-    <UiIcon v-if="icon" :path="icon" />
+  <button class="btn" :class="[variant, size, { icon: iconOnly, busy }]" :type="type" :disabled="disabled || busy" :aria-busy="busy || undefined" :data-tooltip="iconOnly ? $attrs['aria-label'] : undefined">
+    <UiIcon v-if="busy" class="spin" :path="mdiLoading" />
+    <UiIcon v-else-if="icon" :path="icon" />
     <span v-if="$slots.default" class="label"><slot /></span>
   </button>
 </template>
 
 <script setup lang="ts">
+import { mdiLoading } from '@mdi/js'
 import UiIcon from './UiIcon.vue'
 
 withDefaults(
-  defineProps<{ variant?: 'solid' | 'soft' | 'ghost' | 'danger'; size?: 'md' | 'lg'; type?: 'button' | 'submit'; icon?: string; iconOnly?: boolean; disabled?: boolean }>(),
+  defineProps<{ variant?: 'solid' | 'soft' | 'ghost' | 'danger'; size?: 'md' | 'lg'; type?: 'button' | 'submit'; icon?: string; iconOnly?: boolean; disabled?: boolean; /** At work: the icon turns, and the button waits. */ busy?: boolean }>(),
   { variant: 'soft', size: 'md', type: 'button' },
 )
 </script>
@@ -36,6 +38,11 @@ withDefaults(
 .soft:focus-visible { box-shadow: var(--oc-focus-ring); }
 .danger { background-color: var(--oc-bg-danger-subtle); color: var(--oc-fg-danger); }
 .icon { width: var(--oc-size-md); padding: 0; }
+/* Busy, the button keeps its colour: it is waiting, not unavailable. */
+.btn.busy:disabled { opacity: 1; cursor: progress; }
+.spin { animation: spin var(--oc-duration-spin) linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation-duration: calc(var(--oc-duration-spin) * 3); } }
 /* A row of icon buttons stays quiet until one is pointed at. */
 .ghost.icon:not(:hover) { color: var(--oc-fg-muted); }
 .lg { height: var(--oc-size-lg); padding: 0 var(--oc-space-lg); }
