@@ -63,32 +63,12 @@ pub fn save(dir: &Path, scene: &Scene) -> Result<Scene, String> {
         Ok(p.to_string_lossy().into())
     };
     let mut kept = scene.clone();
-    for o in &mut kept.objects {
-        o.path = adopt(&o.path)?;
-    }
-    for i in &mut kept.images {
-        i.layer.path = adopt(&i.layer.path)?;
-    }
-    for p in &mut kept.positions {
-        for c in p.crops.iter_mut() {
-            if let Some(path) = c.mask_path_mut() {
-                *path = adopt(path)?;
-            }
-        }
+    for path in kept.paths_mut() {
+        *path = adopt(path)?;
     }
     let mut on_disk = kept.clone();
-    for o in &mut on_disk.objects {
-        o.path = relative(&dir, &o.path);
-    }
-    for i in &mut on_disk.images {
-        i.layer.path = relative(&dir, &i.layer.path);
-    }
-    for p in &mut on_disk.positions {
-        for c in p.crops.iter_mut() {
-            if let Some(path) = c.mask_path_mut() {
-                *path = relative(&dir, path);
-            }
-        }
+    for path in on_disk.paths_mut() {
+        *path = relative(&dir, path);
     }
     let text = serde_json::to_vec_pretty(&on_disk).map_err(|e| e.to_string())?;
     let file = dir.join(DESIGN_FILE);
@@ -118,25 +98,21 @@ pub fn open(path: &Path) -> Result<(serde_json::Value, Option<PathBuf>), String>
         v => return Err(format!("不支持的场景版本：{}", v.map_or("?".into(), |v| v.to_string()))),
     }
     let dir = file.parent().map(Path::to_path_buf).unwrap_or_default();
-    for list in ["objects", "images"] {
-        for item in scene.get_mut(list).and_then(|v| v.as_array_mut()).into_iter().flatten() {
-            if let Some(p) = item.get("path").and_then(|p| p.as_str()) {
-                if p != BUILTIN_SAMPLE_PATH && !Path::new(p).is_absolute() {
-                    item["path"] = dir.join(p).to_string_lossy().into_owned().into();
-                }
+    let resolve = |item: &mut serde_json::Value| {
+        if let Some(p) = item.get("path").and_then(|p| p.as_str()) {
+            if p != BUILTIN_SAMPLE_PATH && !Path::new(p).is_absolute() {
+                item["path"] = dir.join(p).to_string_lossy().into_owned().into();
             }
         }
+    };
+    // Before version 3 the models and pictures were listed beside the positions.
+    for list in ["objects", "images"] {
+        scene.get_mut(list).and_then(|v| v.as_array_mut()).into_iter().flatten().for_each(resolve);
     }
     for pos in scene.get_mut("positions").and_then(|v| v.as_array_mut()).into_iter().flatten() {
-        for crop in pos.get_mut("crops").and_then(|v| v.as_array_mut()).into_iter().flatten() {
-            if crop.get("kind").and_then(|k| k.as_str()) == Some("mask") {
-                if let Some(p) = crop.get("path").and_then(|p| p.as_str()) {
-                    if !Path::new(p).is_absolute() {
-                        crop["path"] = dir.join(p).to_string_lossy().into_owned().into();
-                    }
-                }
-            }
-        }
+        pos.get_mut("items").and_then(|v| v.as_array_mut()).into_iter().flatten().for_each(resolve);
+        let masks = pos.get_mut("crops").and_then(|v| v.as_array_mut()).into_iter().flatten();
+        masks.filter(|c| c.get("kind").and_then(|k| k.as_str()) == Some("mask")).for_each(resolve);
     }
     let is_design = file.file_name().is_some_and(|n| n == DESIGN_FILE);
     Ok((scene, is_design.then_some(dir)))
@@ -260,13 +236,7 @@ fn prune_unused_assets(dir: &Path, scene: &Scene) {
 
     let mut kept_files = HashSet::new();
     let mut kept_dirs = HashSet::new();
-    let refs = scene
-        .objects
-        .iter()
-        .map(|o| o.path.as_str())
-        .chain(scene.images.iter().map(|i| i.layer.path.as_str()))
-        .chain(scene.positions.iter().flat_map(|p| &p.crops).filter_map(|c| c.mask_path()));
-    for p in refs {
+    for p in scene.paths() {
         if p == BUILTIN_SAMPLE_PATH {
             continue;
         }
@@ -510,7 +480,7 @@ pub fn delete_template(root: &Path, name: &str) -> Result<(), String> {
 mod tests {
     use super::*;
     use crate::artwork::Layer;
-    use crate::holo::model3d::{Position, SceneImage, SceneObject};
+    use crate::holo::model3d::{Item, Position, SceneImage, SceneObject};
 
     fn dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("design-{name}-{}", std::process::id()));
@@ -519,33 +489,34 @@ mod tests {
         d
     }
 
-    fn scene(model: &str, picture: &str) -> Scene {
-        let pos = |id: &str| Position { id: id.into(), name: String::new(), phi_deg: 0.0, crops: vec![], neutral: None, spin: false, order: vec![] };
-        Scene {
-            version: SCENE_VERSION,
-            positions: vec![pos("a"), pos("b")],
-            objects: vec![
-                SceneObject {
-                    id: "o".into(), path: model.into(), name: "m".into(), visible: true, position_mm: [0.0, 40.0, 0.0], rotation_deg: [0.0; 3],
-                    scale_mm: [20.0; 3], position_id: "a".into(), style: Default::default(), motion: Default::default(),
-                    mode: Default::default(),
-                    parallax: 2.0,
-                    tilt_deg: 0.0,
-                },
-            ],
-            images: vec![SceneImage { id: "i".into(), name: "p".into(), width: 4, height: 4, position_id: "b".into(), colour: false, exposure: None, layer: Layer { path: picture.into(), ..Layer::plain() } }],
-            lamp_mm: None, distance_mm: None,
-            one_eye: false, description: None,
+    fn model(path: &str, id: &str) -> SceneObject {
+        SceneObject {
+            id: id.into(), path: path.into(), name: "m".into(), visible: true, position_mm: [0.0, 40.0, 0.0], rotation_deg: [0.0; 3],
+            scale_mm: [20.0; 3], style: Default::default(), motion: Default::default(),
+            mode: Default::default(),
+            parallax: 2.0,
+            tilt_deg: 0.0,
         }
-        .with_builtin()
     }
 
-    impl Scene {
-        /// One more model, the built-in star, which is never copied.
-        fn with_builtin(mut self) -> Self {
-            self.objects.push(SceneObject { id: "s".into(), path: BUILTIN_SAMPLE_PATH.into(), ..self.objects[0].clone() });
-            self
-        }
+    fn picture(path: &str, id: &str) -> SceneImage {
+        SceneImage { id: id.into(), name: "p".into(), width: 4, height: 4, colour: false, exposure: None, layer: Layer { path: path.into(), ..Layer::plain() } }
+    }
+
+    /// A model and the built-in star (which is never copied) at one position, a picture at another.
+    fn scene(model_path: &str, picture_path: &str) -> Scene {
+        let pos = |id: &str| Position { id: id.into(), name: String::new(), phi_deg: 0.0, crops: vec![], neutral: None, spin: false, items: vec![] };
+        Scene::of(vec![
+            pos("a").holding(vec![Item::Model(model(model_path, "o")), Item::Model(model(BUILTIN_SAMPLE_PATH, "s"))]),
+            pos("b").holding(vec![Item::Picture(picture(picture_path, "i"))]),
+        ])
+    }
+
+    /// The scene with only the built-in star: nothing of its own to copy.
+    fn bare(picture_path: &str) -> Scene {
+        let mut s = scene(BUILTIN_SAMPLE_PATH, picture_path);
+        s.positions[0].items.truncate(1);
+        s
     }
 
     #[test]
@@ -560,17 +531,19 @@ mod tests {
         std::fs::write(outside.join("tex/t x.png"), [7u8]).unwrap();
         std::fs::write(outside.join("g.gltf"), r#"{"buffers":[{"uri":"g.bin"}],"images":[{"uri":"tex/t%20x.png"},{"uri":"data:image/png;base64,AA=="}]}"#).unwrap();
         let mut s = scene(outside.join("m.obj").to_str().unwrap(), outside.join("p.png").to_str().unwrap());
-        s.objects.push(SceneObject { id: "g".into(), path: outside.join("g.gltf").to_string_lossy().into(), ..s.objects[0].clone() });
+        s.positions[0].items.push(Item::Model(model(&outside.join("g.gltf").to_string_lossy(), "g")));
 
         let design = dir("design");
         let saved = save(&design, &s).unwrap();
         let design = design.canonicalize().unwrap();
-        assert!(saved.objects[0].path.starts_with(design.to_str().unwrap()));
-        assert_eq!(saved.objects[1].path, BUILTIN_SAMPLE_PATH);
+        let paths: Vec<&str> = saved.models().map(|o| o.path.as_str()).collect();
+        assert!(paths[0].starts_with(design.to_str().unwrap()));
+        assert_eq!(paths[1], BUILTIN_SAMPLE_PATH);
         let written: serde_json::Value = serde_json::from_slice(&std::fs::read(design.join(DESIGN_FILE)).unwrap()).unwrap();
-        assert_eq!(written["objects"][0]["path"], "assets/m.obj");
-        assert_eq!(written["objects"][2]["path"], "assets/g/g.gltf");
-        assert_eq!(written["images"][0]["path"], "assets/p.png");
+        assert_eq!(written["positions"][0]["items"][0]["path"], "assets/m.obj");
+        assert_eq!(written["positions"][0]["items"][2]["path"], "assets/g/g.gltf");
+        assert_eq!(written["positions"][1]["items"][0]["path"], "assets/p.png");
+        assert_eq!(written["positions"][1]["items"][0]["kind"], "picture");
         assert!(design.join("assets/g/g.bin").exists() && design.join("assets/g/tex/t x.png").exists());
 
         // Saving again copies nothing more; a different file of the same name gets its own,
@@ -578,7 +551,8 @@ mod tests {
         save(&design, &saved).unwrap();
         std::fs::write(outside.join("m.obj"), "v 1 1 1\n").unwrap();
         let again = save(&design, &s).unwrap();
-        assert!(again.objects[0].path.ends_with("assets/m-2.obj"), "{}", again.objects[0].path);
+        let first = &again.models().next().unwrap().path;
+        assert!(first.ends_with("assets/m-2.obj"), "{first}");
         assert!(!design.join("assets/m.obj").exists());
         assert_eq!(std::fs::read_dir(design.join(ASSETS_DIR)).unwrap().count(), 3);
 
@@ -587,8 +561,8 @@ mod tests {
         std::fs::rename(&design, &moved).unwrap();
         let (opened, folder) = open(&moved).unwrap();
         assert_eq!(folder.as_deref(), Some(moved.as_path()));
-        assert_eq!(std::fs::read(opened["images"][0]["path"].as_str().unwrap()).unwrap(), [1u8, 2, 3]);
-        assert_eq!(opened["objects"][1]["path"], BUILTIN_SAMPLE_PATH);
+        assert_eq!(std::fs::read(opened["positions"][1]["items"][0]["path"].as_str().unwrap()).unwrap(), [1u8, 2, 3]);
+        assert_eq!(opened["positions"][0]["items"][1]["path"], BUILTIN_SAMPLE_PATH);
         for d in [outside, moved.parent().unwrap().to_path_buf()] {
             std::fs::remove_dir_all(d).unwrap();
         }
@@ -603,16 +577,7 @@ mod tests {
         std::fs::write(outside.join("g.gltf"), r#"{"buffers":[{"uri":"g.bin"}]}"#).unwrap();
 
         let mut s = scene(outside.join("g.gltf").to_str().unwrap(), outside.join("p1.png").to_str().unwrap());
-        s.images.push(SceneImage {
-            id: "i2".into(),
-            name: "p2".into(),
-            width: 4,
-            height: 4,
-            position_id: "b".into(),
-            colour: false,
-            exposure: None,
-            layer: Layer { path: outside.join("p2.png").to_string_lossy().into(), ..Layer::plain() },
-        });
+        s.positions[1].items.push(Item::Picture(picture(&outside.join("p2.png").to_string_lossy(), "i2")));
 
         let design = dir("prune-design");
         let outside_note = design.join("notes.txt");
@@ -630,7 +595,7 @@ mod tests {
         std::fs::write(design.join("assets/stale/old.png"), [0u8]).unwrap();
 
         // Remove the second picture and save again.
-        saved.images.retain(|img| img.id != "i2");
+        saved.positions[1].items.retain(|i| i.id() != "i2");
         save(&design, &saved).unwrap();
 
         assert!(!design.join("assets/p2.png").exists());
@@ -737,8 +702,7 @@ mod tests {
     fn templates_are_saved_listed_opened_and_deleted() {
         let outside = dir("tpl-outside");
         std::fs::write(outside.join("p.png"), [1u8, 2, 3]).unwrap();
-        let mut s = scene(BUILTIN_SAMPLE_PATH, outside.join("p.png").to_str().unwrap());
-        s.objects.retain(|o| o.path == BUILTIN_SAMPLE_PATH);
+        let mut s = bare(outside.join("p.png").to_str().unwrap());
         s.description = Some("Twelve tiles".into());
 
         let root = dir("tpl-root").join("templates");
@@ -755,8 +719,9 @@ mod tests {
         // Its files came with it, and open points at them.
         let opened = open_template(&root, "Zeta").unwrap();
         assert_eq!(opened["description"], "Twelve tiles");
-        assert_eq!(std::fs::read(opened["images"][0]["path"].as_str().unwrap()).unwrap(), [1u8, 2, 3]);
-        assert!(opened["images"][0]["path"].as_str().unwrap().contains("Zeta"));
+        let pic = opened["positions"][1]["items"][0]["path"].as_str().unwrap();
+        assert_eq!(std::fs::read(pic).unwrap(), [1u8, 2, 3]);
+        assert!(pic.contains("Zeta"));
 
         // Saving under the same name replaces it.
         s.description = Some("Again".into());
@@ -780,9 +745,8 @@ mod tests {
 
     #[test]
     fn the_description_is_written_only_when_there_is_one() {
-        let mut s = scene(BUILTIN_SAMPLE_PATH, "");
-        s.objects.retain(|o| o.path == BUILTIN_SAMPLE_PATH);
-        s.images.clear();
+        let mut s = bare("");
+        s.positions[1].items.clear();
         let design = dir("describe");
         save(&design, &s).unwrap();
         let written: serde_json::Value = serde_json::from_slice(&std::fs::read(design.join(DESIGN_FILE)).unwrap()).unwrap();
@@ -801,9 +765,8 @@ mod tests {
         let outside = dir("mask-outside");
         std::fs::write(outside.join("m1.png"), [10u8, 20, 30]).unwrap();
         std::fs::write(outside.join("m2.png"), [40u8, 50, 60]).unwrap();
-        let mut s = scene(BUILTIN_SAMPLE_PATH, "");
-        s.images.clear();
-        s.objects.retain(|o| o.path == BUILTIN_SAMPLE_PATH);
+        let mut s = bare("");
+        s.positions[1].items.clear();
         let make_mask = |id: &str, path: &Path| Crop::Mask {
             id: id.into(),
             name: id.into(),

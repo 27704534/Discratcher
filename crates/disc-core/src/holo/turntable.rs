@@ -12,7 +12,7 @@ use super::flat;
 #[cfg(test)]
 use super::design::ViewSpec;
 use super::ink;
-use super::model3d::{self, Mesh, Position, Scene, SceneImage, SceneObject, Vertex};
+use super::model3d::{self, Mesh, Position, Scene, SceneObject, Vertex};
 use super::scene;
 use crate::preset::DiscGeometryPreset;
 use rayon::prelude::*;
@@ -246,44 +246,12 @@ fn settle(m: &mut Mesh, at_mm: f64, thickness_mm: f64) {
     }
 }
 
-/// A model or a picture in a position's list.
-#[derive(Clone, Copy)]
-pub(crate) enum Item<'a> {
-    Model(&'a SceneObject),
-    Picture(&'a SceneImage),
-}
-
 /// The scene's positions, or one, not turned, when it has none.
 pub(crate) fn positions(scene: &Scene) -> Vec<Position> {
     if !scene.positions.is_empty() {
         return scene.positions.clone();
     }
-    vec![Position { id: String::new(), name: String::new(), phi_deg: 0.0, crops: model3d::default_crops(), neutral: None, spin: false, order: vec![] }]
-}
-
-/// Position `at`'s models and pictures, top first: as its `order` lists them, then any it leaves
-/// out. Models whose position is gone belong to the first, as files from 0.2.0 expect; pictures
-/// whose position is gone are left out.
-pub(crate) fn items<'a>(scene: &'a Scene, positions: &[Position], at: usize) -> Vec<Item<'a>> {
-    let pos = &positions[at];
-    let mine = |id: &str| id == pos.id || (at == 0 && !positions.iter().any(|p| p.id == id));
-    let models: Vec<&SceneObject> = scene.objects.iter().filter(|o| mine(&o.position_id)).collect();
-    let pictures: Vec<&SceneImage> = scene.images.iter().filter(|i| i.position_id == pos.id).collect();
-    let mut out: Vec<Item> = vec![];
-    let id_of = |it: &Item| match it {
-        Item::Model(o) => o.id.clone(),
-        Item::Picture(p) => p.id.clone(),
-    };
-    let listed = pos.order.iter().filter_map(|id| {
-        models.iter().find(|o| &o.id == id).map(|o| Item::Model(o)).or_else(|| pictures.iter().find(|p| &p.id == id).map(|p| Item::Picture(p)))
-    });
-    let rest = models.iter().map(|o| Item::Model(o)).chain(pictures.iter().map(|p| Item::Picture(p)));
-    for it in listed.chain(rest) {
-        if !out.iter().any(|x| id_of(x) == id_of(&it)) {
-            out.push(it);
-        }
-    }
-    out
+    vec![Position { id: String::new(), name: String::new(), phi_deg: 0.0, crops: model3d::default_crops(), neutral: None, spin: false, items: vec![] }]
 }
 
 /// The parameter that sets a model's sweep: its parallax boost, or its tilt.
@@ -306,11 +274,11 @@ struct Group<'a> {
     rank: usize,
 }
 
-fn groups<'a>(scene: &'a Scene, positions: &[Position]) -> Vec<Group<'a>> {
+fn groups(positions: &[Position]) -> Vec<Group<'_>> {
     let mut out: Vec<Group> = vec![];
     for at in 0..positions.len() {
-        for (rank, it) in items(scene, positions, at).into_iter().enumerate() {
-            let Item::Model(o) = it else { continue };
+        for (rank, it) in positions[at].items.iter().enumerate() {
+            let model3d::Item::Model(o) = it else { continue };
             if !o.visible || positions[at].spin {
                 continue;
             }
@@ -669,9 +637,9 @@ pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, pre
         .iter()
         .map(|p| flat::PositionCrop::load(p, preset.outer_radius_mm, Some(1024)))
         .collect::<Result<_, _>>()?;
-    let groups = groups(scene, &positions);
+    let groups = groups(&positions);
     // Pictures are looked at the solve grid's size.
-    let pictures = flat::pictures(scene, &positions, Some(1024))?;
+    let pictures = flat::pictures(&positions, Some(1024))?;
     if groups.is_empty() && pictures.is_empty() {
         return Err("场景中没有可见模型".into());
     }
@@ -686,7 +654,7 @@ pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, pre
             .iter()
             .map(|o| {
                 let modified = std::fs::metadata(&o.path).and_then(|m| m.modified()).ok();
-                (SceneObject { id: String::new(), name: String::new(), position_id: String::new(), ..(*o).clone() }, modified)
+                (SceneObject { id: String::new(), name: String::new(), ..(*o).clone() }, modified)
             })
             .collect();
         let p_opts = position_options(pos, g.mode, &opts);
@@ -868,11 +836,12 @@ pub fn response_tables(resp: &Responses, carve: &[Vec<[f32; 3]>], pitch_um: f64)
 mod tests {
     use super::*;
     use crate::preset::reference_preset;
+    use model3d::{Item, SceneImage};
 
-    fn star(position: &str, x: f64, y: f64) -> SceneObject {
+    fn star(x: f64, y: f64) -> SceneObject {
         SceneObject {
-            id: format!("{position}{x},{y}"), path: model3d::BUILTIN_SAMPLE_PATH.into(), name: "s".into(), visible: true,
-            position_mm: [x, y, 6.0], rotation_deg: [0.0; 3], scale_mm: [22.0; 3], position_id: position.into(), style: ink::Style::default(),
+            id: format!("{x},{y}"), path: model3d::BUILTIN_SAMPLE_PATH.into(), name: "s".into(), visible: true,
+            position_mm: [x, y, 6.0], rotation_deg: [0.0; 3], scale_mm: [22.0; 3], style: ink::Style::default(),
             motion: model3d::Motion::default(),
             mode: Default::default(),
             parallax: 2.0,
@@ -887,30 +856,43 @@ mod tests {
             phi_deg,
             crops: vec![model3d::Crop::sector(crop_deg, model3d::CropSide::Both, 0.0)],
             neutral: None, spin: false,
-            order: vec![],
+            items: vec![],
         }
     }
 
+    /// Positions "0", "1", ... at `phis`, each holding the models placed at it, top first.
+    fn spread(phis: &[f64], placed: Vec<(&str, SceneObject)>) -> Scene {
+        let positions = phis
+            .iter()
+            .enumerate()
+            .map(|(i, &phi_deg)| {
+                let id = i.to_string();
+                let mine = placed.iter().filter(|(at, _)| *at == id).map(|(_, o)| Item::Model(o.clone())).collect();
+                pos(&id, phi_deg, 30.0).holding(mine)
+            })
+            .collect();
+        Scene::of(positions)
+    }
+
+    /// Every model at the first position.
     fn scene(phis: &[f64], objects: Vec<SceneObject>) -> Scene {
-        let positions = phis.iter().enumerate().map(|(i, &phi_deg)| pos(&i.to_string(), phi_deg, 30.0)).collect();
-        Scene { version: model3d::SCENE_VERSION, objects, lamp_mm: None, distance_mm: None, one_eye: false, description: None, positions, images: vec![] }
+        spread(phis, objects.into_iter().map(|o| ("0", o)).collect())
     }
 
     #[test]
     fn overlapping_models_of_one_mode_are_solved_together_in_list_order() {
-        let a = star("0", 0.0, 41.0);
-        let b = SceneObject { id: "b".into(), position_mm: [4.0, 44.0, 6.0], ..star("0", 0.0, 41.0) };
-        let mut sc = scene(&[0.0], vec![a.clone(), b.clone()]);
-        sc.positions[0].order = vec!["b".into(), a.id.clone()];
+        let a = star(0.0, 41.0);
+        let b = SceneObject { id: "b".into(), position_mm: [4.0, 44.0, 6.0], ..star(0.0, 41.0) };
+        let sc = scene(&[0.0], vec![b.clone(), a.clone()]);
         let ps = positions(&sc);
-        let gs = groups(&sc, &ps);
+        let gs = groups(&ps);
         assert_eq!(gs.len(), 1, "one joint solve, so they still share cells view by view");
         assert_eq!(gs[0].objects.iter().map(|o| o.id.as_str()).collect::<Vec<_>>(), ["b", a.id.as_str()]);
         // A different mode, or a different parallax, is a solve of its own.
-        let anim = SceneObject { id: "c".into(), mode: model3d::Mode::Transform, position_mm: [0.0, -41.0, 6.0], ..star("0", 0.0, -41.0) };
-        let wider = SceneObject { id: "d".into(), parallax: 4.0, ..star("0", 30.0, -41.0) };
+        let anim = SceneObject { id: "c".into(), mode: model3d::Mode::Transform, position_mm: [0.0, -41.0, 6.0], ..star(0.0, -41.0) };
+        let wider = SceneObject { id: "d".into(), parallax: 4.0, ..star(30.0, -41.0) };
         let mixed = scene(&[0.0], vec![a, b, anim, wider]);
-        assert_eq!(groups(&mixed, &positions(&mixed)).len(), 3);
+        assert_eq!(groups(&positions(&mixed)).len(), 3);
         let shared = design::shared_codebook(0.1333);
         let opts = Options { grid: 96, ..Default::default() };
         let sol = solve(&mixed, &opts, &shared.0, &shared.1, &reference_preset()).unwrap();
@@ -925,51 +907,22 @@ mod tests {
         image::GrayImage::from_pixel(16, 16, image::Luma([40])).save(&path).unwrap();
         let preset = reference_preset();
         let across = 2.0 * preset.outer_radius_mm;
-        let model = star("0", 0.0, 41.0);
+        let model = star(0.0, 41.0);
         let picture = SceneImage {
-            id: "pic".into(), name: "p".into(), width: 16, height: 16, position_id: "0".into(), colour: false, exposure: None,
+            id: "pic".into(), name: "p".into(), width: 16, height: 16, colour: false, exposure: None,
             layer: crate::artwork::Layer { path: path.to_string_lossy().into(), y: -41.0 / across, size: 30.0 / across, ..crate::artwork::Layer::plain() },
         };
         let shared = design::shared_codebook(0.1333);
         let opts = Options { grid: 128, ..Default::default() };
-        let owner_at_star = |order: Vec<String>| {
-            let mut sc = scene(&[0.0], vec![model.clone()]);
-            sc.images = vec![picture.clone()];
-            sc.positions[0].order = order;
+        let owner_at_star = |items: Vec<Item>| {
+            let sc = Scene::of(vec![pos("0", 0.0, 30.0).holding(items)]);
             let sol = solve(&sc, &opts, &shared.0, &shared.1, &preset).unwrap();
             assert!(sol.overlapping.is_empty());
             sol.flat.at(0.0, -41.0 / across)
         };
-        assert_eq!(owner_at_star(vec!["pic".into(), model.id.clone()]), Some(0), "picture on top");
-        assert_eq!(owner_at_star(vec![model.id.clone(), "pic".into()]), None, "model on top");
+        assert_eq!(owner_at_star(vec![Item::Picture(picture.clone()), Item::Model(model.clone())]), Some(0), "picture on top");
+        assert_eq!(owner_at_star(vec![Item::Model(model.clone()), Item::Picture(picture.clone())]), None, "model on top");
         std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn a_picture_whose_position_is_gone_is_left_out() {
-        let picture = |id: &str, at: &str| SceneImage {
-            id: id.into(),
-            name: String::new(),
-            width: 4,
-            height: 4,
-            position_id: at.into(),
-            colour: false,
-            exposure: None,
-            layer: crate::artwork::Layer::plain(),
-        };
-        let sc = Scene {
-            version: model3d::SCENE_VERSION,
-            objects: vec![],
-            lamp_mm: None, distance_mm: None,
-            one_eye: false, description: None,
-            positions: vec![pos("a", 0.0, 30.0)],
-            images: vec![picture("kept", "a"), picture("orphan", "gone")],
-        };
-        let ids: Vec<String> = items(&sc, &positions(&sc), 0).iter().map(|it| match it {
-            Item::Picture(p) => p.id.clone(),
-            Item::Model(o) => o.id.clone(),
-        }).collect();
-        assert_eq!(ids, ["kept"]);
     }
 
     #[test]
@@ -1016,13 +969,12 @@ mod tests {
             name: "rb".into(),
             width: 16,
             height: 16,
-            position_id: "0".into(),
-            colour: true,
+                        colour: true,
             exposure: None,
             layer: crate::artwork::Layer { path: path.to_string_lossy().into(), x: 0.0, y: -41.0 / across, size: 28.0 / across, ..crate::artwork::Layer::plain() },
         };
         let spinning = Position { spin: true, ..pos("0", 0.0, 90.0) };
-        let sc = Scene { version: model3d::SCENE_VERSION, objects: vec![], lamp_mm: Some(top_lamp), distance_mm: None, one_eye: false, description: None, positions: vec![spinning], images: vec![picture] };
+        let sc = Scene { lamp_mm: Some(top_lamp), ..Scene::of(vec![spinning.holding(vec![Item::Picture(picture)])]) };
         let sol = solve(&sc, &opts, cb, resp, &preset).unwrap();
         let seen = |x: f64, y: f64, hx: f64, angle: f64| -> [f64; 3] {
             let (eye, lamp) = eye_and_lamp(&opts, top_lamp, hx, angle);
@@ -1062,8 +1014,7 @@ mod tests {
             name: "rb".into(),
             width: 16,
             height: 16,
-            position_id: "0".into(),
-            colour,
+                        colour,
             exposure: None,
             layer: crate::artwork::Layer {
                 path: path.to_string_lossy().into(),
@@ -1100,14 +1051,7 @@ mod tests {
         // (a) Colour picture at 3 o'clock under Top light: no flat owner cells; left, centre, and
         // right poses all render red-dominant on the red half and blue-dominant on the blue half.
         let top_lamp = [0.0, 150.0, 400.0];
-        let sc_colour = Scene {
-            version: model3d::SCENE_VERSION,
-            objects: vec![],
-            lamp_mm: Some(top_lamp), distance_mm: None,
-            one_eye: false, description: None,
-            positions: vec![pos("0", 0.0, 90.0)],
-            images: vec![make_pic(true)],
-        };
+        let sc_colour = Scene { lamp_mm: Some(top_lamp), ..Scene::of(vec![pos("0", 0.0, 90.0).holding(vec![Item::Picture(make_pic(true))])]) };
         let sol_colour = solve(&sc_colour, &opts, cb, resp, &preset).unwrap();
         assert!(sol_colour.flat.owner.iter().all(|&o| o == 0), "colour picture must not claim flat_owner");
         for &hx in &[-EYE_HALF_MM, 0.0, EYE_HALF_MM] {
@@ -1133,8 +1077,7 @@ mod tests {
             name: "rgbw".into(),
             width: 16,
             height: 16,
-            position_id: "0".into(),
-            colour: true,
+                        colour: true,
             exposure,
             layer: crate::artwork::Layer {
                 path: rgbw_path.to_string_lossy().into(),
@@ -1145,14 +1088,7 @@ mod tests {
             },
         };
         let top_right = [150.0, 150.0, 400.0];
-        let sc_rgbw = Scene {
-            version: model3d::SCENE_VERSION,
-            objects: vec![],
-            lamp_mm: Some(top_right), distance_mm: None,
-            one_eye: false, description: None,
-            positions: vec![pos("0", 0.0, 90.0)],
-            images: vec![make_rgbw(Some(0.6))],
-        };
+        let sc_rgbw = Scene { lamp_mm: Some(top_right), ..Scene::of(vec![pos("0", 0.0, 90.0).holding(vec![Item::Picture(make_rgbw(Some(0.6)))])]) };
         let sol_rgbw = solve(&sc_rgbw, &opts, cb, resp, &preset).unwrap();
         for &hx in &[-EYE_HALF_MM, 0.0, EYE_HALF_MM] {
             let r = eval_pt(&sol_rgbw, top_right, hx, 34.0, -7.0);
@@ -1170,14 +1106,7 @@ mod tests {
         // (c) 4-quadrant RGBW picture at 3 o'clock under Top light at default exposure (1.0), plus
         // per-picture exposure brightness scaling (1.3 brighter than 0.5).
         let solve_top_rgbw = |exposure: Option<f64>| {
-            let sc = Scene {
-                version: model3d::SCENE_VERSION,
-                objects: vec![],
-                lamp_mm: Some(top_lamp), distance_mm: None,
-                one_eye: false, description: None,
-                positions: vec![pos("0", 0.0, 90.0)],
-                images: vec![make_rgbw(exposure)],
-            };
+            let sc = Scene { lamp_mm: Some(top_lamp), ..Scene::of(vec![pos("0", 0.0, 90.0).holding(vec![Item::Picture(make_rgbw(exposure))])]) };
             solve(&sc, &opts, cb, resp, &preset).unwrap()
         };
         let sol_default = solve_top_rgbw(None);
@@ -1201,14 +1130,7 @@ mod tests {
         assert!(y_bright > y_dim * 1.3, "exposure=1.3 ({y_bright:.3}) should be brighter than 0.5 ({y_dim:.3})");
 
         // (d) Mono picture: flat owner set, weights untouched (background everywhere).
-        let sc_mono = Scene {
-            version: model3d::SCENE_VERSION,
-            objects: vec![],
-            lamp_mm: None, distance_mm: None,
-            one_eye: false, description: None,
-            positions: vec![pos("0", 0.0, 90.0)],
-            images: vec![make_pic(false)],
-        };
+        let sc_mono = Scene::of(vec![pos("0", 0.0, 90.0).holding(vec![Item::Picture(make_pic(false))])]);
         let sol_mono = solve(&sc_mono, &opts, cb, resp, &preset).unwrap();
         assert_eq!(sol_mono.flat.at(34.0 / across, 0.0), Some(0));
         assert_eq!(sol_mono.flat.at(48.0 / across, 0.0), Some(0));
@@ -1248,8 +1170,7 @@ mod tests {
             name: "rgbw".into(),
             width: 16,
             height: 16,
-            position_id: "0".into(),
-            colour: true,
+                        colour: true,
             exposure: None,
             layer: crate::artwork::Layer {
                 path: path.to_string_lossy().into(),
@@ -1259,15 +1180,7 @@ mod tests {
                 ..crate::artwork::Layer::plain()
             },
         };
-        let make_scene = |one_eye: bool| Scene {
-            version: model3d::SCENE_VERSION,
-            objects: vec![],
-            lamp_mm: Some(LAMP_MM), distance_mm: None,
-            one_eye,
-            description: None,
-            positions: vec![pos("0", 0.0, 90.0)],
-            images: vec![pic.clone()],
-        };
+        let make_scene = |one_eye: bool| Scene { lamp_mm: Some(LAMP_MM), one_eye, ..Scene::of(vec![pos("0", 0.0, 90.0).holding(vec![Item::Picture(pic.clone())])]) };
         let sol_two = solve(&make_scene(false), &opts, cb, resp, &preset).unwrap();
         let sol_one = solve(&make_scene(true), &opts, cb, resp, &preset).unwrap();
         assert_ne!(sol_one.solved.weights, sol_two.solved.weights, "one-eye weights should differ from two-eye");
@@ -1315,7 +1228,7 @@ mod tests {
         }
 
         // Models are unaffected by `one_eye`.
-        let mut sc_model_two = scene(&[0.0], vec![star("0", 0.0, 41.0)]);
+        let mut sc_model_two = scene(&[0.0], vec![star(0.0, 41.0)]);
         let mut sc_model_one = sc_model_two.clone();
         sc_model_one.one_eye = true;
         sc_model_two.one_eye = false;
@@ -1361,10 +1274,10 @@ mod tests {
 
     #[test]
     fn a_position_looks_the_same_whatever_its_angle_once_turned_to() {
-        let top = at_top(&look(&scene(&[0.0], vec![star("0", 0.0, 41.0)]), 0.0, 0.0), 0.0);
+        let top = at_top(&look(&scene(&[0.0], vec![star(0.0, 41.0)]), 0.0, 0.0), 0.0);
         assert!(top.2 > 1.0, "lit at the top: {top:?}");
         for deg in [90.0f64, 137.0, 180.0, 300.0] {
-            let m = at_top(&look(&scene(&[deg], vec![star("0", 0.0, 41.0)]), deg.to_radians(), 0.0), deg.to_radians());
+            let m = at_top(&look(&scene(&[deg], vec![star(0.0, 41.0)]), deg.to_radians(), 0.0), deg.to_radians());
             assert!((m.0 / top.0 - 1.0).abs() < 0.08, "{deg}: {m:?} against {top:?}");
             assert!((m.1 - top.1).abs() < 0.8, "{deg}: {m:?} against {top:?}");
         }
@@ -1381,7 +1294,7 @@ mod tests {
 
     #[test]
     fn every_position_shows_its_own_objects_when_turned_to() {
-        let s = scene(&[0.0, 120.0, 240.0], ["0", "1", "2"].map(|p| star(p, 0.0, 41.0)).to_vec());
+        let s = spread(&[0.0, 120.0, 240.0], ["0", "1", "2"].map(|p| (p, star(0.0, 41.0))).to_vec());
         let seen = [0.0f64, 120.0, 240.0].map(|d| at_top(&look(&s, d.to_radians(), 0.0), d.to_radians()).0);
         assert!(seen.iter().all(|v| (v / seen[0] - 1.0).abs() < 0.08), "{seen:?}");
         // Turned to somewhere between two, the top of the disc is dark.
@@ -1395,7 +1308,7 @@ mod tests {
         let m = Mesh { tris: vec![[v([0.0, 1.0, 0.0]), v([1.0, 0.0, 0.0]), v([-1.0, -1.0, 0.0])]] };
         for deg in [0.0f64, 90.0, 200.0] {
             let a = deg.to_radians();
-            let p = place(&m, &star("0", 0.0, 41.0), a, 0.0).unwrap();
+            let p = place(&m, &star(0.0, 41.0), a, 0.0).unwrap();
             let (up, right) = (turn(p.tris[0][0].pos, -a), turn(p.tris[0][1].pos, -a));
             // The picture's y runs down: up is more negative.
             assert!(up[1] < -50.0 && up[0].abs() < 1e-6, "{deg}: {up:?}");
@@ -1405,7 +1318,7 @@ mod tests {
 
     #[test]
     fn depth_is_eased_round_where_the_object_is_put() {
-        let o = SceneObject { position_mm: [0.0, 41.0, -2.0], scale_mm: [30.0; 3], ..star("0", 0.0, 41.0) };
+        let o = SceneObject { position_mm: [0.0, 41.0, -2.0], scale_mm: [30.0; 3], ..star(0.0, 41.0) };
         let mesh = model3d::load_mesh_or_builtin(&o.path).unwrap();
         let z = |t: f64| -> Vec<f64> { place(&mesh, &o, 0.0, t).unwrap().tris.iter().flatten().map(|v| v.pos[2]).collect() };
         let (whole, eased) = (z(0.0), z(3.0));
@@ -1418,16 +1331,10 @@ mod tests {
     #[test]
     fn positions_that_want_the_same_disc_are_reported() {
         // Objects of one position hide each other and never clash.
-        assert!(run(&scene(&[0.0], vec![star("0", 0.0, 41.0), star("0", 6.0, 41.0)]), 96).overlapping.is_empty());
-        assert!(run(&scene(&[0.0, 120.0], vec![star("0", 0.0, 41.0), star("1", 0.0, 41.0)]), 96).overlapping.is_empty());
-        assert_eq!(run(&scene(&[0.0, 10.0], vec![star("0", 0.0, 41.0), star("1", 0.0, 41.0)]), 96).overlapping, ["0", "1"]);
-    }
-
-    #[test]
-    fn a_scene_without_positions_is_one_that_is_not_turned() {
-        let old: Scene = serde_json::from_str(r#"{"version":1,"objects":[{"id":"a","path":"builtin:star","name":"s","positionMm":[0,41,6],"rotationDeg":[0,0,0],"scaleMm":22}]}"#).unwrap();
-        assert_eq!(old.objects[0].style, ink::Style::default());
-        assert_eq!(run(&old, 96).solved.weights, run(&scene(&[0.0], vec![star("0", 0.0, 41.0)]), 96).solved.weights);
+        assert!(run(&scene(&[0.0], vec![star(0.0, 41.0), star(6.0, 41.0)]), 96).overlapping.is_empty());
+        let two = |phi: f64| spread(&[0.0, phi], vec![("0", star(0.0, 41.0)), ("1", star(0.0, 41.0))]);
+        assert!(run(&two(120.0), 96).overlapping.is_empty());
+        assert_eq!(run(&two(10.0), 96).overlapping, ["0", "1"]);
     }
 
     #[test]
@@ -1442,15 +1349,8 @@ mod tests {
 
         for phi_deg in [0.0f64, 55.0] {
             // Centred near 33 deg off 12 o'clock so part lies inside ±30° and part outside.
-            let obj = SceneObject { scale_mm: [28.0; 3], ..star("0", 22.0, 34.0) };
-            let make = |crop_deg: f64| Scene {
-                version: model3d::SCENE_VERSION,
-                images: vec![],
-                objects: vec![obj.clone()],
-                lamp_mm: None, distance_mm: None,
-                one_eye: false, description: None,
-                positions: vec![pos("0", phi_deg, crop_deg)],
-            };
+            let obj = SceneObject { scale_mm: [28.0; 3], ..star(22.0, 34.0) };
+            let make = |crop_deg: f64| Scene::of(vec![pos("0", phi_deg, crop_deg).holding(vec![Item::Model(obj.clone())])]);
             let sol30 = solve(&make(30.0), &opts, &shared.0, &shared.1, &preset).unwrap();
             let sol90 = solve(&make(90.0), &opts, &shared.0, &shared.1, &preset).unwrap();
 
@@ -1490,31 +1390,17 @@ mod tests {
         }
 
         // Overlap detection only sees cropped cells.
-        let both = |crop_deg: f64| Scene {
-            version: model3d::SCENE_VERSION,
-            images: vec![],
-            objects: vec![
-                SceneObject { scale_mm: [24.0; 3], ..star("0", 29.0, 29.0) },
-                SceneObject { scale_mm: [24.0; 3], ..star("1", -29.0, 29.0) },
-            ],
-            lamp_mm: None, distance_mm: None,
-            one_eye: false, description: None,
-            positions: vec![
-                pos("0", 0.0, crop_deg),
-                pos("1", 90.0, crop_deg),
-            ],
+        let both = |crop_deg: f64| {
+            Scene::of(vec![
+                pos("0", 0.0, crop_deg).holding(vec![Item::Model(SceneObject { scale_mm: [24.0; 3], ..star(29.0, 29.0) })]),
+                pos("1", 90.0, crop_deg).holding(vec![Item::Model(SceneObject { scale_mm: [24.0; 3], ..star(-29.0, 29.0) })]),
+            ])
         };
         assert_eq!(solve(&both(90.0), &opts, &shared.0, &shared.1, &preset).unwrap().overlapping, ["0", "1"]);
         assert!(solve(&both(30.0), &opts, &shared.0, &shared.1, &preset).unwrap().overlapping.is_empty());
 
         // Circle crop in `Position.crops` restricts overlapping objects just like sector crops.
-        let circled = Scene {
-            version: model3d::SCENE_VERSION,
-            images: vec![],
-            objects: vec![star("0", 0.0, 41.0), star("1", 0.0, 41.0)],
-            lamp_mm: None, distance_mm: None,
-            one_eye: false, description: None,
-            positions: vec![
+        let circled = Scene::of(vec![
                 Position {
                     crops: vec![model3d::Crop::Circle {
                         id: "c0".into(),
@@ -1527,7 +1413,7 @@ mod tests {
                         stretch_y: 1.0,
                         rotation_deg: 0.0,
                     }],
-                    ..pos("0", 0.0, 90.0)
+                    ..pos("0", 0.0, 90.0).holding(vec![Item::Model(star(0.0, 41.0))])
                 },
                 Position {
                     crops: vec![model3d::Crop::Circle {
@@ -1541,10 +1427,9 @@ mod tests {
                         stretch_y: 1.0,
                         rotation_deg: 0.0,
                     }],
-                    ..pos("1", 90.0, 90.0)
+                    ..pos("1", 90.0, 90.0).holding(vec![Item::Model(star(0.0, 41.0))])
                 },
-            ],
-        };
+        ]);
         assert!(solve(&circled, &opts, &shared.0, &shared.1, &preset).unwrap().overlapping.is_empty());
     }
 
@@ -1552,7 +1437,7 @@ mod tests {
     fn transform_mode_identity_motion_gives_constant_targets_and_ignores_distance() {
         let preset = reference_preset();
         let opts = Options { grid: 96, ..Default::default() };
-        let obj = SceneObject { position_mm: [0.0, 41.0, 0.0], ..star("0", 0.0, 41.0) };
+        let obj = SceneObject { position_mm: [0.0, 41.0, 0.0], ..star(0.0, 41.0) };
         let p_transform = pos("0", 0.0, 30.0);
         let anim = model3d::Mode::Transform;
         let t_targets = position_targets(&p_transform, anim, DEFAULT_TRANSFORM_TILT_DEG, &[&obj], LAMP_MM, &opts, &preset).unwrap();
@@ -1603,8 +1488,7 @@ mod tests {
             position_mm: [0.0, 41.0, 0.0],
             rotation_deg: [0.0; 3],
             scale_mm: [30.0; 3],
-            position_id: "0".into(),
-            style: ink::Style::default(),
+                        style: ink::Style::default(),
             motion: model3d::Motion { preset: "spinY".into(), matrix: vec![], samples, vars: vec![] },
             mode: model3d::Mode::Transform,
             parallax: 2.0,
@@ -1612,14 +1496,7 @@ mod tests {
         };
         let p0 = pos("0", 0.0, 30.0);
         let lamp = [225.0, 0.0, 400.0];
-        let sc = Scene {
-            version: model3d::SCENE_VERSION,
-            images: vec![],
-            objects: vec![obj.clone()],
-            lamp_mm: Some(lamp), distance_mm: None,
-            one_eye: false, description: None,
-            positions: vec![p0.clone()],
-        };
+        let sc = Scene { lamp_mm: Some(lamp), ..Scene::of(vec![p0.clone().holding(vec![Item::Model(obj.clone())])]) };
         let opts = Options { grid, chroma_weight: 1.0, exposure: 1.0, wide: 0.3, ..Default::default() };
         let sol = solve(&sc, &opts, cb, resp, &preset).unwrap();
         let tilt = tilt_of(&obj);
@@ -1688,33 +1565,34 @@ mod tests {
     #[test]
     fn scene_json_without_mode_motion_parallax_deserializes_with_defaults() {
         let json = r#"{
-            "version": 1,
-            "positions": [{"id": "p0", "name": "", "phiDeg": 15.0}],
-            "objects": [{
+            "version": 3,
+            "positions": [{"id": "p0", "name": "", "phiDeg": 15.0, "items": [{
+                "kind": "model",
                 "id": "o0",
-                "path": "builtin:star",
-                "name": "star",
+                "path": "a.obj",
+                "name": "a",
                 "positionMm": [0, 41, 6],
                 "rotationDeg": [0, 0, 0],
-                "scaleMm": 22,
-                "positionId": "p0"
-            }]
+                "scaleMm": 22
+            }]}]
         }"#;
         let s: Scene = serde_json::from_str(json).unwrap();
         assert_eq!(s.positions.len(), 1);
-        assert_eq!(s.objects[0].mode, model3d::Mode::Real);
-        assert_eq!(s.objects[0].parallax, 2.0);
-        assert_eq!(s.positions[0].crops, model3d::default_crops(), "a position from before crops keeps the default sector");
-        assert_eq!(s.objects[0].motion.sample(0.5), model3d::IDENTITY_MAT4);
-        assert!(s.objects[0].motion.samples.is_empty());
+        let o = s.models().next().unwrap();
+        assert_eq!(o.mode, model3d::Mode::Real);
+        assert_eq!(o.parallax, 2.0);
+        assert_eq!(o.scale_mm, [22.0; 3], "one size is the same on all three axes");
+        assert_eq!(s.positions[0].crops, model3d::default_crops(), "a position without crops keeps the default sector");
+        assert_eq!(o.motion.sample(0.5), model3d::IDENTITY_MAT4);
+        assert!(o.motion.samples.is_empty());
     }
 
     /// Three positions, the last of two models, as seen turning the disc.
     #[test]
     #[ignore]
     fn look_positions() {
-        let girl = |p: &str, x: f64, y: f64, rot: [f64; 3], size: f64| SceneObject { path: std::env::var("MODEL").unwrap(), rotation_deg: rot, scale_mm: [size; 3], position_mm: [x, y, 0.0], ..star(p, x, y) };
-        let s = scene(&[0.0, 120.0, 240.0], vec![girl("0", 0.0, 41.0, [0.0; 3], 32.0), star("1", 0.0, 41.0), girl("2", -10.0, 41.0, [0.0, 40.0, 0.0], 28.0), star("2", 10.0, 41.0)]);
+        let girl = |x: f64, y: f64, rot: [f64; 3], size: f64| SceneObject { path: std::env::var("MODEL").unwrap(), rotation_deg: rot, scale_mm: [size; 3], position_mm: [x, y, 0.0], ..star(x, y) };
+        let s = spread(&[0.0, 120.0, 240.0], vec![("0", girl(0.0, 41.0, [0.0; 3], 32.0)), ("1", star(0.0, 41.0)), ("2", girl(-10.0, 41.0, [0.0, 40.0, 0.0], 28.0)), ("2", star(10.0, 41.0))]);
         let shared = design::shared_codebook(0.1333);
         let t0 = std::time::Instant::now();
         let solved = run(&s, 384);
@@ -1742,10 +1620,10 @@ mod tests {
         let path = std::env::var("MODEL").unwrap();
         let _ = model3d::load_mesh_or_builtin(&path).unwrap();
         let shared = design::shared_codebook(0.1333);
-        let girl = |p: &str, size: f64| SceneObject { path: path.clone(), scale_mm: [size; 3], position_mm: [0.0, 41.0, 0.0], ..star(p, 0.0, 41.0) };
+        let girl = |size: f64| SceneObject { path: path.clone(), scale_mm: [size; 3], position_mm: [0.0, 41.0, 0.0], ..star(0.0, 41.0) };
         for grid in [128usize, 192, 256, 384, 512] {
             for n in [1usize, 3] {
-                let s = scene(&[0.0, 90.0, 225.0][..n], ["0", "1", "2"][..n].iter().map(|p| girl(p, 32.0 + grid as f64 * 1e-4)).collect());
+                let s = spread(&[0.0, 90.0, 225.0][..n], ["0", "1", "2"][..n].iter().map(|&p| (p, girl(32.0 + grid as f64 * 1e-4))).collect());
                 let t = std::time::Instant::now();
                 let sol = run(&s, grid);
                 let solved = t.elapsed();
@@ -1770,10 +1648,9 @@ mod tests {
         for (chroma, gain) in [(0.3, 1.0), (0.0, 1.0), (0.3, 1.5), (0.3, 2.0), (0.1, 2.0), (0.3, 3.0)] {
             let mut line = String::new();
             for z in [-12.0f64, -6.0, 6.0, 12.0] {
-                let o = SceneObject { position_mm: [0.0, 41.0, z], ..star("0", 0.0, 41.0) };
+                let o = SceneObject { position_mm: [0.0, 41.0, z], ..star(0.0, 41.0) };
                 let opts = Options { grid: 384, chroma_weight: chroma, ..Default::default() };
-                let mut sc = scene(&[0.0], vec![o.clone()]);
-                sc.objects[0].parallax = gain;
+                let sc = scene(&[0.0], vec![SceneObject { parallax: gain, ..o.clone() }]);
                 let sol = solve(&sc, &opts, &shared.0, &shared.1, &preset).unwrap();
                 let view = |h: f64| -> Vec<f64> {
                     let (e, l) = eye_and_lamp(&opts, LAMP_MM, h, 0.0);
@@ -1814,7 +1691,7 @@ mod tests {
         let out = std::env::var("HOLO_OUT").unwrap();
         let shared = design::shared_codebook(0.1333);
         let preset = reference_preset();
-        let s = run(&scene(&[0.0, 120.0], vec![star("0", 0.0, 41.0), star("1", 0.0, 41.0)]), 256);
+        let s = run(&spread(&[0.0, 120.0], vec![("0", star(0.0, 41.0)), ("1", star(0.0, 41.0))]), 256);
         std::fs::write(format!("{out}/weights.bin"), weight_layers(&s.solved, &[])).unwrap();
         std::fs::write(format!("{out}/tables.bin"), response_tables(&shared.1, &[], preset.base_pitch_um)).unwrap();
         for (i, (tilt, angle)) in [(0.0f64, 0.0f64), (3.0, 0.0), (-3.0, 120.0)].into_iter().enumerate() {
@@ -1830,11 +1707,10 @@ mod tests {
     fn measure_white() {
         let shared = design::shared_codebook(0.1333);
         let preset = reference_preset();
-        let o = star("0", 0.0, 41.0);
+        let o = star(0.0, 41.0);
         for (parallax, chroma) in [(2.0, 0.0), (2.0, 0.1), (2.0, 0.3), (2.0, 1.0), (2.0, 3.0), (1.0, 1.0)] {
             let opts = Options { grid: 256, chroma_weight: chroma, ..Default::default() };
-            let mut sc = scene(&[0.0], vec![o.clone()]);
-            sc.objects[0].parallax = parallax;
+            let sc = scene(&[0.0], vec![SceneObject { parallax: parallax, ..o.clone() }]);
             let sol = solve(&sc, &opts, &shared.0, &shared.1, &preset).unwrap();
             let mut line = String::new();
             for (name, h, lamp) in [("head -30", -30.0, LAMP_MM), ("head 0", 0.0, LAMP_MM), ("head 30", 30.0, LAMP_MM)] {
@@ -1867,7 +1743,7 @@ mod tests {
         let out_dir = std::env::var("HOLO_OUT").unwrap();
         let (n, crop) = (900usize, 300u32);
         for (mi, path) in std::env::var("MODELS").unwrap().split(':').enumerate() {
-            let o = SceneObject { path: path.into(), scale_mm: [34.0; 3], position_mm: [0.0, 41.0, 0.0], ..star("0", 0.0, 41.0) };
+            let o = SceneObject { path: path.into(), scale_mm: [34.0; 3], position_mm: [0.0, 41.0, 0.0], ..star(0.0, 41.0) };
             let mut sheet = image::RgbaImage::new(crop * 7, crop * 5);
             let mut put = |px: &dyn Fn(usize) -> [u8; 3], col: u32, row: u32| {
                 for y in 0..crop { for x in 0..crop {
@@ -1885,8 +1761,7 @@ mod tests {
                 let drawn = ink::draw(&mesh, &[], [0.0, 0.0, 350.0], 0.0, n, preset.inner_radius_mm, preset.outer_radius_mm);
                 put(&|i| [enc(drawn[i] as f64); 3], 0, row as u32);
                 let t = std::time::Instant::now();
-                let mut sc = scene(&[0.0], vec![o.clone()]);
-                sc.objects[0].parallax = parallax;
+                let sc = scene(&[0.0], vec![SceneObject { parallax: parallax, ..o.clone() }]);
                 let sol = solve(&sc, &opts, &shared.0, &shared.1, &preset).unwrap();
                 println!("{mi} row {row}: {:?}", t.elapsed());
                 for (col, h) in [0.0, -35.0, 35.0, -90.0, 90.0].into_iter().enumerate() {
@@ -1917,17 +1792,15 @@ mod tests {
         let phis: Vec<f64> = (0..n_pos).map(|k| k as f64 * 360.0 / n_pos as f64).collect();
         let objects = phis.iter().enumerate().map(|(k, &phi)| SceneObject {
             id: format!("m{k}"), path: path.clone(), name: "m".into(), visible: true,
-            position_mm: [0.0, 41.0, 0.0], rotation_deg: [0.0, phi, 0.0], scale_mm: [scale; 3], position_id: k.to_string(), style: ink::Style::default(),
+            position_mm: [0.0, 41.0, 0.0], rotation_deg: [0.0, phi, 0.0], scale_mm: [scale; 3], style: ink::Style::default(),
             motion: model3d::Motion::default(),
             mode: Default::default(),
-            parallax: 2.0,
+            parallax,
             tilt_deg: 0.0,
-        }).collect();
+        }).collect::<Vec<_>>();
+        let ids: Vec<String> = (0..n_pos).map(|k| k.to_string()).collect();
         let opts = Options { grid: 384, ..Default::default() };
-        let mut sc = scene(&phis, objects);
-        for o in &mut sc.objects {
-            o.parallax = parallax;
-        }
+        let sc = spread(&phis, ids.iter().map(String::as_str).zip(objects).collect());
         let t = std::time::Instant::now();
         let sol = solve(&sc, &opts, &shared.0, &shared.1, &preset).unwrap();
         println!("solve {:?}, overlapping {:?}", t.elapsed(), sol.overlapping);
@@ -1958,7 +1831,7 @@ mod tests {
         let shared = design::shared_codebook(0.1333);
         let preset = reference_preset();
         let out = std::env::var("HOLO_OUT").unwrap();
-        let o = SceneObject { path: std::env::var("MODEL").unwrap(), scale_mm: [45.0; 3], position_mm: [0.0, 41.0, 0.0], ..star("0", 0.0, 41.0) };
+        let o = SceneObject { path: std::env::var("MODEL").unwrap(), scale_mm: [45.0; 3], position_mm: [0.0, 41.0, 0.0], ..star(0.0, 41.0) };
         let opts = Options::default();
         let sol = solve(&scene(&[0.0], vec![o]), &opts, &shared.0, &shared.1, &preset).unwrap();
         std::fs::write(format!("{out}/weights.bin"), weight_layers(&sol.solved, &[])).unwrap();
@@ -1992,7 +1865,7 @@ mod tests {
         let mut views = Vec::new();
         for k in 0..frames {
             let psi = k as f64 * 360.0 / frames as f64;
-            let o = SceneObject { path: path.clone(), scale_mm: [scale; 3], position_mm: [0.0, 36.0, 0.0], rotation_deg: [0.0, k as f64 * span / frames as f64, 0.0], ..star("0", 0.0, 36.0) };
+            let o = SceneObject { path: path.clone(), scale_mm: [scale; 3], position_mm: [0.0, 36.0, 0.0], rotation_deg: [0.0, k as f64 * span / frames as f64, 0.0], ..star(0.0, 36.0) };
             let m = [(place(&mesh, &o, psi.to_radians(), 1.0).unwrap(), ink::Style::default())];
             let (e, l) = eye_and_lamp(&opts, lamp, 0.0, psi.to_radians());
             let drawn = ink::draw(&m, &[], e, psi.to_radians(), grid, preset.inner_radius_mm, preset.outer_radius_mm);
@@ -2146,8 +2019,7 @@ mod frames_study {
             position_mm: [0.0, OBJ_Y_SCENE, 0.0],
             rotation_deg: [0.0, 0.0, 0.0],
             scale_mm: [30.0; 3],
-            position_id: "0".into(),
-            style,
+                        style,
             motion: model3d::Motion { preset: "spinY".into(), matrix: vec![], samples, vars: vec![] },
             mode: model3d::Mode::Transform,
             parallax: 2.0,
@@ -2159,7 +2031,7 @@ mod frames_study {
             phi_deg: 0.0,
             crops: vec![],
             neutral: None, spin: false,
-            order: vec![],
+            items: vec![],
         };
         let opts = Options { grid, ..Default::default() };
         position_targets_n(&pos, obj.mode, tilt_of(&obj), &[&obj], LAMP_MM, &opts, preset, views).unwrap()

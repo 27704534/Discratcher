@@ -86,7 +86,7 @@
         </div>
 
         <!-- Empty state: one area to add a model or a picture. -->
-        <section v-if="!scene.objects.length && !scene.images.length && scene.positions.length < 2" class="section empty-section">
+        <section v-if="!hasItems && scene.positions.length < 2" class="section empty-section">
           <!-- Split by a slash through the middle: a model on the left, a picture on the right. -->
           <div class="drop" :class="{ over: dropHover, single: position.spin }">
             <button v-if="!position.spin" type="button" class="half model" :disabled="loadingMesh || !!s.job" @click="addModelFromPicker">
@@ -104,7 +104,7 @@
         </section>
 
         <UiAccordion v-model="openGroup">
-        <template v-if="scene.objects.length || scene.images.length || scene.positions.length > 1">
+        <template v-if="hasItems || scene.positions.length > 1">
           <!-- Where on the disc this position is, how it is solved, its crops and what it shows. -->
           <UiSection name="positions" :icon="mdiCrosshairsGps" :title="t('holo.positions')">
             <template #actions><a v-if="scene.positions.length > 1 && !manyPicked" class="action-link" role="button" tabindex="0" @click="removePosition" @keydown.enter="removePosition">{{ t('holo.removePosition') }}</a></template>
@@ -904,7 +904,7 @@
       <div v-show="shownTab === 'edit'" class="stage-body">
         <HoloViewport3D
           ref="viewportRef"
-          :objects="scene.objects"
+          :objects="drawnModels"
           :positions="scene.positions"
           :position-id="positionId"
           :meshes="meshCache"
@@ -917,7 +917,7 @@
           :show-light="openGroup === 'lighting' || selectedId === LAMP_ID"
           :distance-mm="opts.distanceMm"
           :preview-t="previewT"
-          :images="scene.images"
+          :images="drawnPictures"
           :thumbnails="thumbnails"
           :selected-image-id="selectedImageId"
           :selected-crop-id="selectedCropId"
@@ -935,7 +935,7 @@
           <UiIcon :path="mdiCubeOutline" :size="28" />
           <span>{{ t('holo.dropHint') }}</span>
         </div>
-        <div v-if="!scene.objects.length && !scene.images.length && !loadingMesh" class="hint">{{ t('holo.dropHint') }}</div>
+        <div v-if="!hasItems && !loadingMesh" class="hint">{{ t('holo.dropHint') }}</div>
         <div v-if="loadingMesh" class="hint">{{ t('holo.loadingModel') }}</div>
         <div class="float left small muted gestures edit-gestures">
           <span v-for="g in editGestures" :key="g.text" class="gesture"><UiIcon :path="g.icon" :size="16" />{{ g.text }}</span>
@@ -1170,6 +1170,7 @@ import {
   type CropKind,
   type CropSide,
   type HoloCrop,
+  type HoloImage,
   type HoloInkStyle,
   DEFAULT_PARALLAX,
   type HoloItem,
@@ -1177,8 +1178,14 @@ import {
   type HoloMode,
   type HoloPosition,
   type HoloShapeCrop,
-  normalizeOrder,
-  positionItems,
+  allModels,
+  allPictures,
+  findModel,
+  findPicture,
+  placedModels,
+  placedPictures,
+  positionOf,
+  removeItem,
   type HoloScene,
   type HoloSceneObject,
   type MaskChannel,
@@ -1257,7 +1264,16 @@ watch(selectedId, (id) => { if (id) openPositionPart('contents') })
 const MAX_POSITIONS = 24
 const positionId = ref(scene.value.positions[0].id)
 const position = computed(() => scene.value.positions.find((q) => q.id === positionId.value) ?? scene.value.positions[0])
-const positionObjects = computed(() => scene.value.objects.filter((o) => o.positionId === position.value.id))
+const isModel = (i: HoloItem): i is HoloSceneObject => i.kind === 'model'
+const isPicture = (i: HoloItem): i is HoloImage => i.kind === 'picture'
+/** Every model and every picture in the design, whichever position holds it. */
+const sceneModels = computed(() => allModels(scene.value))
+const scenePictures = computed(() => allPictures(scene.value))
+const hasItems = computed(() => scene.value.positions.some((q) => q.items.length > 0))
+/** What the viewport draws, each with the position holding it. */
+const drawnModels = computed(() => placedModels(scene.value))
+const drawnPictures = computed(() => placedPictures(scene.value))
+const positionObjects = computed(() => position.value.items.filter(isModel))
 /** Positions that want some of the same disc. */
 const overlapping = ref<string[]>([])
 /** The angle at the top in the preview. */
@@ -1313,8 +1329,8 @@ const tiltOf = (o: HoloSceneObject) => (o.tiltDeg > 0 ? o.tiltDeg : DEFAULT_TRAN
  * else animated if any of its models is (the top one's tilt), else real parallax.
  */
 function lookOf(q: HoloPosition): { mode: HoloMode; tiltDeg: number } {
-  const mine = scene.value.objects.filter((o) => o.positionId === q.id && o.visible)
-  const chosen = mine.find((o) => o.id === selectedId.value) ?? positionItems(scene.value, q).map((x) => x.item).find((o): o is HoloSceneObject => 'mode' in o && o.mode === 'transform' && o.visible)
+  const mine = q.items.filter((o): o is HoloSceneObject => isModel(o) && o.visible)
+  const chosen = mine.find((o) => o.id === selectedId.value) ?? mine.find((o) => o.mode === 'transform')
   return chosen ? { mode: chosen.mode, tiltDeg: tiltOf(chosen) } : { mode: 'real', tiltDeg: DEFAULT_TRANSFORM_TILT_DEG }
 }
 const previewMode = computed(() => lookOf(position.value))
@@ -1341,11 +1357,11 @@ let previewTimer = 0
 // ---- Derived values ----
 const isDvd = computed(() => !!s.preset && s.preset.media !== 'cd')
 const ready = computed(() => isDvd.value && !s.job)
-const visibleObjects = computed(() => scene.value.objects.filter((o) => o.visible))
-const hasPreviewSource = computed(() => visibleObjects.value.length > 0 || scene.value.images.length > 0)
+const visibleObjects = computed(() => sceneModels.value.filter((o) => o.visible))
+const hasPreviewSource = computed(() => visibleObjects.value.length > 0 || scenePictures.value.length > 0)
 const canBurn = computed(() => ready.value && hasPreviewSource.value)
 const radii = computed(() => discRadiiMm(s.preset))
-const selectedObj = computed(() => scene.value.objects.find((o) => o.id === selectedId.value) ?? null)
+const selectedObj = computed(() => findModel(scene.value, selectedId.value) ?? null)
 
 const tabOptions = computed(() => [
   { value: 'edit', label: t('holo.modeEdit') },
@@ -1400,13 +1416,13 @@ function undo() {
   if (!prev) return
   redoStack.value.push(cloneScene(scene.value))
   scene.value = prev
-  if (selectedId.value && selectedId.value !== LAMP_ID && !scene.value.objects.some((o) => o.id === selectedId.value)) {
-    selectedId.value = scene.value.objects[0]?.id ?? null
+  if (selectedId.value && selectedId.value !== LAMP_ID && !sceneModels.value.some((o) => o.id === selectedId.value)) {
+    selectedId.value = sceneModels.value[0]?.id ?? null
   }
   if (selectedCropId.value && !position.value.crops.some((c) => c.id === selectedCropId.value)) {
     selectedCropId.value = null
   }
-  void ensureMeshesLoaded(scene.value.objects)
+  void ensureMeshesLoaded(sceneModels.value)
 }
 
 function redo() {
@@ -1414,13 +1430,13 @@ function redo() {
   if (!next) return
   undoStack.value.push(cloneScene(scene.value))
   scene.value = next
-  if (selectedId.value && selectedId.value !== LAMP_ID && !scene.value.objects.some((o) => o.id === selectedId.value)) {
-    selectedId.value = scene.value.objects[0]?.id ?? null
+  if (selectedId.value && selectedId.value !== LAMP_ID && !sceneModels.value.some((o) => o.id === selectedId.value)) {
+    selectedId.value = sceneModels.value[0]?.id ?? null
   }
   if (selectedCropId.value && !position.value.crops.some((c) => c.id === selectedCropId.value)) {
     selectedCropId.value = null
   }
-  void ensureMeshesLoaded(scene.value.objects)
+  void ensureMeshesLoaded(sceneModels.value)
 }
 
 // ---- Mesh loading & scene mutations ----
@@ -1459,11 +1475,11 @@ async function addModelPath(path: string, displayName?: string) {
     pushHistory()
       const place = defaultObjectPlacement(s.preset, positionObjects.value.length)
     const obj: HoloSceneObject = {
+      kind: 'model',
       id: makeObjectId(),
       path,
       name: displayName ?? fileBaseName(path),
       visible: true,
-      positionId: position.value.id,
       style: defaultInkStyle(),
       motion: defaultMotion(),
       mode: 'real',
@@ -1471,8 +1487,7 @@ async function addModelPath(path: string, displayName?: string) {
       tiltDeg: 0,
       ...place,
     }
-    scene.value.objects.push(obj)
-    putOnTop(obj.id)
+    position.value.items.unshift(obj)
     chooseModel(obj.id)
     tab.value = 'edit'
   } catch (e) {
@@ -1495,12 +1510,14 @@ function selectObject(id: string | null) {
     selectedImageId.value = null
     selectedCropId.value = null
   }
-  const obj = scene.value.objects.find((o) => o.id === id)
-  if (obj && obj.positionId !== positionId.value) goToPosition(obj.positionId)
+  const at = id ? positionOf(scene.value, id) : undefined
+  if (at && at.id !== positionId.value) goToPosition(at.id)
 }
 
 // ---- The position's list: models and pictures, top first ----
-const items = computed(() => positionItems(scene.value, position.value))
+/** A row of the list: what it is, and the thing itself. */
+type Entry = { kind: 'model'; item: HoloSceneObject } | { kind: 'picture'; item: HoloImage }
+const items = computed<Entry[]>(() => position.value.items.map((item) => (isModel(item) ? { kind: 'model', item } : { kind: 'picture', item })))
 /** One thing is selected at a time: a model, a picture, or a crop shape. */
 function chooseModel(id: string | null) {
   selectedId.value = id
@@ -1523,15 +1540,10 @@ function chooseCrop(id: string | null) {
     selectedImageId.value = null
   }
 }
-const isPicked = (x: HoloItem) => (x.kind === 'model' ? selectedId.value : selectedImageId.value) === x.item.id
-function pickItem(x: HoloItem) {
+const isPicked = (x: Entry) => (x.kind === 'model' ? selectedId.value : selectedImageId.value) === x.item.id
+function pickItem(x: Entry) {
   if (x.kind === 'model') chooseModel(x.item.id)
   else choosePicture(x.item.id)
-}
-/** `id` to the top of the shown position's list. */
-function putOnTop(id: string) {
-  const q = position.value
-  q.order = [id, ...positionItems(scene.value, q).map((x) => x.item.id).filter((x) => x !== id)]
 }
 /** `by` -1 moves `id` up the list, 1 down. */
 function restackItem(id: string, by: 1 | -1) {
@@ -1539,7 +1551,8 @@ function restackItem(id: string, by: 1 | -1) {
   const next = restacked(ids, id, by)
   if (!next) return
   pushHistory()
-  position.value.order = next.map((x) => x.id)
+  const q = position.value
+  q.items = next.map((x) => q.items.find((i) => i.id === x.id)!)
 }
 
 /**
@@ -1583,10 +1596,9 @@ function goToPosition(id: string) {
 /** Turn to a position, keeping any picked with it. */
 function showPosition(id: string) {
   positionId.value = id
-  const selected = scene.value.objects.find((o) => o.id === selectedId.value)
-  if (selected && selected.positionId !== id) selectedId.value = null
-  const selectedImg = scene.value.images.find((i) => i.id === selectedImageId.value)
-  if (selectedImg && selectedImg.positionId !== id) selectedImageId.value = null
+  const here = (picked: string | null) => !picked || position.value.items.some((i) => i.id === picked)
+  if (selectedId.value !== LAMP_ID && !here(selectedId.value)) selectedId.value = null
+  if (!here(selectedImageId.value)) selectedImageId.value = null
   if (selectedCropId.value && !position.value.crops.some((c) => c.id === selectedCropId.value)) {
     selectedCropId.value = null
   }
@@ -1605,10 +1617,8 @@ function removePosition() {
   pushHistory()
   const id = position.value.id
   const at = scene.value.positions.findIndex((q) => q.id === id)
-  // Its models and pictures go with it; left behind they would fall to the first position.
-  scene.value.objects = scene.value.objects.filter((o) => o.positionId !== id)
-  scene.value.images = scene.value.images.filter((i) => i.positionId !== id)
-  if (selectedImageId.value && !scene.value.images.some((i) => i.id === selectedImageId.value)) selectedImageId.value = null
+  // Its models and pictures go with it.
+  if (selectedImageId.value && !scenePictures.value.some((i) => i.id === selectedImageId.value)) selectedImageId.value = null
   scene.value.positions = scene.value.positions.filter((q) => q.id !== id)
   // The one before it, or the one that was after the first.
   goToPosition(scene.value.positions[Math.max(0, at - 1)].id)
@@ -1864,7 +1874,7 @@ function carveTone() {
 }
 
 // ---- Pictures ----
-const positionImages = computed(() => scene.value.images.filter((i) => i.positionId === position.value.id))
+const positionImages = computed(() => position.value.items.filter(isPicture))
 const imagesFull = computed(() => positionImages.value.length >= MAX_LAYERS)
 const selectedImageId = ref<string | null>(null)
 const selectedImage = computed(() => positionImages.value.find((i) => i.id === selectedImageId.value) ?? null)
@@ -1881,7 +1891,7 @@ const isCropped = computed(() => hasActiveCrop(position.value))
 const pictures = ref<Record<string, ArtworkAnalysis>>({})
 const thumbnails = computed(() => Object.fromEntries(Object.entries(pictures.value).map(([p, a]) => [p, a.thumbnail])))
 const allImagePaths = computed(() => {
-  const paths = scene.value.images.map((i) => i.path)
+  const paths = scenePictures.value.map((i) => i.path)
   for (const q of scene.value.positions) {
     for (const c of q.crops) {
       if (c.kind === 'mask') paths.push(c.path)
@@ -1909,8 +1919,7 @@ async function addImage() {
     pictures.value[file] = a
     pushHistory()
     const l = makeLayer(file, a, positionImages.value.length === 0)
-    scene.value.images.push({ ...l, invert: false, positionId: position.value.id, colour: true })
-    putOnTop(l.id)
+    position.value.items.unshift({ ...l, invert: false, kind: 'picture', colour: true })
     choosePicture(l.id)
     openPositionPart('contents')
     tab.value = 'edit'
@@ -1921,22 +1930,20 @@ async function addImage() {
 
 function removeImage(id: string) {
   pushHistory()
-  scene.value.images = scene.value.images.filter((i) => i.id !== id)
-  normalizeOrder(scene.value)
+  removeItem(scene.value, id)
   if (selectedImageId.value === id) selectedImageId.value = null
 }
 
 function duplicateImage(id: string) {
-  const at = scene.value.images.findIndex((i) => i.id === id)
-  if (at < 0 || imagesFull.value) return
+  const q = positionOf(scene.value, id)
+  const at = q?.items.findIndex((i) => i.id === id) ?? -1
+  if (!q || at < 0 || imagesFull.value) return
+  const original = q.items[at]
+  if (!isPicture(original)) return
   pushHistory()
-  const copy = copyLayer(scene.value.images[at])
-  scene.value.images.splice(at + 1, 0, copy)
+  const copy = copyLayer(original)
   // Just above the original.
-  const q = position.value
-  const ids = positionItems(scene.value, q).map((x) => x.item.id).filter((x) => x !== copy.id)
-  ids.splice(Math.max(0, ids.indexOf(id)), 0, copy.id)
-  q.order = ids
+  q.items.splice(at, 0, copy)
   choosePicture(copy.id)
 }
 
@@ -2096,20 +2103,22 @@ watch(() => scene.value.positions.map((q) => q.id).join(), () => {
 })
 
 function toggleVisibility(id: string) {
-  const obj = scene.value.objects.find((o) => o.id === id)
+  const obj = sceneModels.value.find((o) => o.id === id)
   if (!obj) return
   pushHistory()
   obj.visible = !obj.visible
 }
 
 function deleteObject(id: string) {
-  const idx = scene.value.objects.findIndex((o) => o.id === id)
-  if (idx < 0) return
+  const q = positionOf(scene.value, id)
+  if (!q) return
   pushHistory()
-  scene.value.objects.splice(idx, 1)
-  normalizeOrder(scene.value)
+  const idx = q.items.filter(isModel).findIndex((o) => o.id === id)
+  removeItem(scene.value, id)
   if (selectedId.value === id) {
-    selectedId.value = scene.value.objects[Math.min(idx, scene.value.objects.length - 1)]?.id ?? null
+    // The next model in the same list, or the one before when it was the last.
+    const left = q.items.filter(isModel)
+    selectedId.value = left[Math.min(idx, left.length - 1)]?.id ?? null
   }
 }
 
@@ -2135,8 +2144,7 @@ function duplicateSelected() {
     style: { ...src.style },
     motion: cloneMotion(src.motion),
   }
-  scene.value.objects.push(copy)
-  putOnTop(copy.id)
+  ;(positionOf(scene.value, src.id) ?? position.value).items.unshift(copy)
   chooseModel(copy.id)
 }
 
@@ -2215,7 +2223,7 @@ function onTransformChange(payload: { id: string; positionMm: Vec3; rotationDeg:
     opts.lampPreset = matchLampPreset(opts.lampMm, opts.distanceMm)
     return
   }
-  const obj = scene.value.objects.find((o) => o.id === payload.id)
+  const obj = sceneModels.value.find((o) => o.id === payload.id)
   if (!obj) return
   obj.positionMm = payload.positionMm
   obj.rotationDeg = payload.rotationDeg
@@ -2224,7 +2232,7 @@ function onTransformChange(payload: { id: string; positionMm: Vec3; rotationDeg:
 
 /** A picture moved, turned or sized with the handles in the 3D view. */
 function onImageTransform(p: { id: string; x: number; y: number; size: number; stretchX: number; stretchY: number; rotationDeg: number }) {
-  const img = scene.value.images.find((i) => i.id === p.id)
+  const img = scenePictures.value.find((i) => i.id === p.id)
   if (img) Object.assign(img, { x: p.x, y: p.y, size: p.size, stretchX: p.stretchX, stretchY: p.stretchY, rotationDeg: p.rotationDeg })
 }
 
@@ -2516,9 +2524,10 @@ function setDescription(text: string) {
 function rebaseDesign(from: string, to: string) {
   const rebase = (p: string) => (p === from || p.startsWith(`${from}/`) || p.startsWith(`${from}\\`) ? to + p.slice(from.length) : p)
   const apply = (sc: HoloScene) => {
-    for (const o of sc.objects) o.path = rebase(o.path)
-    for (const i of sc.images) i.path = rebase(i.path)
-    for (const q of sc.positions) for (const c of q.crops) if (c.kind === 'mask') c.path = rebase(c.path)
+    for (const q of sc.positions) {
+      for (const i of q.items) i.path = rebase(i.path)
+      for (const c of q.crops) if (c.kind === 'mask') c.path = rebase(c.path)
+    }
   }
   apply(scene.value)
   undoStack.value.forEach(apply)
@@ -2688,18 +2697,17 @@ async function commitSaveDesign(dir: string, rememberLocation?: string): Promise
   try {
     const saved = validateScene(await call<HoloScene>('design_save', { dir, scene: cloneScene(scene.value) }))
     // Only the paths change: they now point at the copies inside the folder.
-    for (const o of scene.value.objects) o.path = saved.objects.find((x) => x.id === o.id)?.path ?? o.path
-    for (const i of scene.value.images) i.path = saved.images.find((x) => x.id === i.id)?.path ?? i.path
     for (const q of scene.value.positions) {
       const sq = saved.positions.find((x) => x.id === q.id)
       if (!sq) continue
+      for (const i of q.items) i.path = sq.items.find((x) => x.id === i.id)?.path ?? i.path
       for (const c of q.crops) {
         if (c.kind !== 'mask') continue
         const sc = sq.crops.find((x): x is HoloMaskCrop => x.kind === 'mask' && x.id === c.id)
         if (sc) c.path = sc.path
       }
     }
-    await ensureMeshesLoaded(scene.value.objects)
+    await ensureMeshesLoaded(sceneModels.value)
     designDir.value = dir
     if (rememberLocation) s.designLocation = rememberLocation
     markSaved()
@@ -2806,8 +2814,8 @@ async function startDesign(start: DesignStart, target: DesignTarget) {
 }
 
 async function applyLoadedScene(loaded: HoloScene, dir: string | null) {
-  const missing = await ensureMeshesLoaded(loaded.objects)
-  const imagePaths = new Set<string>(loaded.images.map((i) => i.path))
+  const missing = await ensureMeshesLoaded(allModels(loaded))
+  const imagePaths = new Set<string>(allPictures(loaded).map((i) => i.path))
   for (const q of loaded.positions) {
     for (const c of q.crops) {
       if (c.kind === 'mask') imagePaths.add(c.path)
@@ -2822,26 +2830,17 @@ async function applyLoadedScene(loaded: HoloScene, dir: string | null) {
     }
   }
   const missingSet = new Set(missing)
-  const kept = loaded.objects.filter((o) => !missingSet.has(o.path))
-  const images = loaded.images.filter((i) => !missingSet.has(i.path))
   const positions = loaded.positions.map((q) => ({
     ...q,
+    items: q.items.filter((i) => !missingSet.has(i.path)),
     crops: q.crops.filter((c) => c.kind !== 'mask' || !missingSet.has(c.path)),
   }))
   missingFiles.value = missing.map((p) => fileName(p))
-  scene.value = {
-    version: SCENE_VERSION,
-    positions,
-    objects: kept,
-    images,
-    ...(loaded.lampMm ? { lampMm: loaded.lampMm } : {}),
-    ...(loaded.distanceMm != null ? { distanceMm: loaded.distanceMm } : {}),
-    ...(loaded.oneEye ? { oneEye: true } : {}),
-    ...(loaded.description ? { description: loaded.description } : {}),
-  }
+  // Everything else as it was read: only what cannot be found is left out.
+  scene.value = { ...loaded, positions }
   positionId.value = positions[0].id
   lookTurn.value = positions[0].phiDeg
-  selectedId.value = kept.find((o) => o.positionId === positionId.value)?.id ?? null
+  selectedId.value = positions[0].items.find(isModel)?.id ?? null
   selectedImageId.value = null
   selectedCropId.value = null
   designDir.value = dir
@@ -2918,7 +2917,7 @@ let solving = false
 
 /** Solves the scene as it is now, coarse first; a change on the way starts over. */
 async function solveScene() {
-  if (solving || (!visibleObjects.value.length && !scene.value.images.length)) return
+  if (solving || (!visibleObjects.value.length && !scenePictures.value.length)) return
   solving = true
   try {
     while (solvedVersion !== sceneVersion) {
@@ -2962,14 +2961,14 @@ function burnDesign() {
 
   const guidePos = positionObjects.value.some((o) => o.visible)
     ? position.value
-    : sceneSnapshot.positions.find((q) => sceneSnapshot.objects.some((o) => o.visible && o.positionId === q.id)) ?? null
+    : sceneSnapshot.positions.find((q) => q.items.some((o) => isModel(o) && o.visible)) ?? null
   // Flat pictures show in any light; a disc of nothing else needs no viewing guide.
   const tone = carveTone()
 
   const baseNote = visibleObjects.value.length
     ? t('holo.burnNoteModels', { n: visibleObjects.value.length })
-    : t('holo.burnNoteImages', { n: scene.value.images.length })
-  const note = sceneSnapshot.images.some((img) => img.colour)
+    : t('holo.burnNoteImages', { n: scenePictures.value.length })
+  const note = allPictures(sceneSnapshot).some((img) => img.colour)
     ? `${baseNote}\n${t('holo.burnNoteColour')}`
     : baseNote
 
@@ -3054,7 +3053,7 @@ watch(scene, sceneChanged, { deep: true })
 watch([opts, () => s.preset], sceneChanged, { deep: true })
 // Flat pictures are previewed with the burn safety they will be burned with.
 watch(() => [s.config.servoSafeDither, s.config.maxDarkDutyCycle], () => {
-  if (scene.value.images.length) sceneChanged()
+  if (scenePictures.value.length) sceneChanged()
 })
 
 watch(tab, async (to) => {

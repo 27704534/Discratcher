@@ -326,7 +326,8 @@ pub const MAX_MODEL_FILE_BYTES: u64 = 512 * 1024 * 1024;
 pub const MAX_SCENE_TRIANGLES: usize = 150_000;
 /// Current schema version for serialized 3D hologram scenes.
 /// 2: modes moved from positions to models, and positions order their models and pictures.
-pub const SCENE_VERSION: u32 = 2;
+/// 3: each position holds its models and pictures itself, top first.
+pub const SCENE_VERSION: u32 = 3;
 
 /// Bundled faceted five-pointed star OBJ (right-handed, +Y up, +Z toward viewer).
 const BUILTIN_STAR_OBJ: &str = "\
@@ -472,9 +473,6 @@ pub struct SceneObject {
     /// Size along each of its own axes, mm; a single number in older files is the same on all three.
     #[serde(deserialize_with = "one_or_three")]
     pub scale_mm: [f64; 3],
-    /// The viewing position it belongs to; the first when empty or unknown.
-    #[serde(default)]
-    pub position_id: String,
     /// Per-object ink style (lines, shading, texture).
     #[serde(default)]
     pub style: super::ink::Style,
@@ -653,9 +651,26 @@ pub struct Position {
     /// the turn does not matter. Holds pictures only; its models are left out.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub spin: bool,
-    /// Its models' and pictures' ids, top first: where two want the same disc, the higher wins.
+    /// Its models and pictures, top first: where two want the same disc, the higher wins.
     #[serde(default)]
-    pub order: Vec<String>,
+    pub items: Vec<Item>,
+}
+
+/// One thing a position shows: a model, or a flat picture.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Item {
+    Model(SceneObject),
+    Picture(SceneImage),
+}
+
+impl Item {
+    pub fn id(&self) -> &str {
+        match self {
+            Item::Model(o) => &o.id,
+            Item::Picture(p) => &p.id,
+        }
+    }
 }
 
 /// Versioned 3D hologram scene contract shared between the editor UI, project files, and renderer.
@@ -663,8 +678,7 @@ pub struct Position {
 #[serde(rename_all = "camelCase")]
 pub struct Scene {
     pub version: u32,
-    pub objects: Vec<SceneObject>,
-    /// Ways the disc is turned to be looked at; none means one, not turned.
+    /// Ways the disc is turned to be looked at, each with what it shows; none means one, not turned.
     #[serde(default)]
     pub positions: Vec<Position>,
     /// Where the lamp stands, in scene space; the default when absent.
@@ -679,9 +693,72 @@ pub struct Scene {
     /// A line about the design, for the person who opens it; never used to build anything.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-    /// The positions' pictures, carved flat.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub images: Vec<SceneImage>,
+}
+
+#[cfg(test)]
+impl Scene {
+    /// `positions` and nothing else: the default lamp and eye.
+    pub(crate) fn of(positions: Vec<Position>) -> Self {
+        Scene { version: SCENE_VERSION, positions, lamp_mm: None, distance_mm: None, one_eye: false, description: None }
+    }
+
+    /// `models` at one position, not turned.
+    pub(crate) fn with_models(models: Vec<SceneObject>) -> Self {
+        let at = Position { id: "0".into(), name: String::new(), phi_deg: 0.0, crops: default_crops(), neutral: None, spin: false, items: vec![] };
+        Scene::of(vec![at.holding(models.into_iter().map(Item::Model).collect())])
+    }
+}
+
+#[cfg(test)]
+impl Position {
+    /// The same position, showing `items`, top first.
+    pub(crate) fn holding(self, items: Vec<Item>) -> Self {
+        Position { items, ..self }
+    }
+}
+
+impl Scene {
+    /// Every position's models.
+    pub fn models(&self) -> impl Iterator<Item = &SceneObject> {
+        self.positions.iter().flat_map(|p| &p.items).filter_map(|i| match i {
+            Item::Model(o) => Some(o),
+            Item::Picture(_) => None,
+        })
+    }
+
+    /// Every position's pictures.
+    pub fn pictures(&self) -> impl Iterator<Item = &SceneImage> {
+        self.positions.iter().flat_map(|p| &p.items).filter_map(|i| match i {
+            Item::Picture(p) => Some(p),
+            Item::Model(_) => None,
+        })
+    }
+
+    /// Every file the scene uses: models, pictures and mask crops.
+    pub fn paths(&self) -> impl Iterator<Item = &str> {
+        self.positions.iter().flat_map(|p| {
+            p.items
+                .iter()
+                .map(|i| match i {
+                    Item::Model(o) => o.path.as_str(),
+                    Item::Picture(pic) => pic.layer.path.as_str(),
+                })
+                .chain(p.crops.iter().filter_map(|c| c.mask_path()))
+        })
+    }
+
+    /// The same, to rewrite.
+    pub fn paths_mut(&mut self) -> impl Iterator<Item = &mut String> {
+        self.positions.iter_mut().flat_map(|p| {
+            p.items
+                .iter_mut()
+                .map(|i| match i {
+                    Item::Model(o) => &mut o.path,
+                    Item::Picture(pic) => &mut pic.layer.path,
+                })
+                .chain(p.crops.iter_mut().filter_map(|c| c.mask_path_mut()))
+        })
+    }
 }
 
 /// A picture on a flat position. Its layer is placed as on the carve page, in the position's own
@@ -697,9 +774,6 @@ pub struct SceneImage {
     pub width: u32,
     #[serde(default)]
     pub height: u32,
-    /// The viewing position it belongs to.
-    #[serde(default)]
-    pub position_id: String,
     /// Solve as a colour diffraction picture instead of grey carving.
     #[serde(default)]
     pub colour: bool,
@@ -1277,7 +1351,7 @@ pub fn write_scene_views(
     let mut placed: Vec<Mesh> = Vec::new();
     let mut triangles: usize = 0;
 
-    for obj in &scene.objects {
+    for obj in scene.models() {
         if !obj.visible {
             continue;
         }
@@ -2013,6 +2087,22 @@ fn load_gltf_json(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_position_holds_its_items_in_order_and_writes_them_back_alike() {
+        let json = r#"{"version":3,"positions":[{"id":"p","phiDeg":0,"items":[
+            {"kind":"picture","id":"i","name":"p","width":4,"height":4,"colour":true,"path":"a.png","x":0.1,"y":0,"size":0.5,"rotationDeg":0},
+            {"kind":"model","id":"o","path":"m.obj","name":"m","positionMm":[0,41,0],"rotationDeg":[0,0,0],"scaleMm":[20,20,20]}
+        ]}]}"#;
+        let s: Scene = serde_json::from_str(json).unwrap();
+        let ids: Vec<&str> = s.positions[0].items.iter().map(Item::id).collect();
+        assert_eq!(ids, ["i", "o"]);
+        let pic = s.pictures().next().unwrap();
+        assert!(pic.colour && pic.layer.path == "a.png" && pic.layer.x == 0.1);
+        let again: Scene = serde_json::from_value(serde_json::to_value(&s).unwrap()).unwrap();
+        assert_eq!(again, s);
+        assert_eq!(serde_json::to_value(&s).unwrap()["positions"][0]["items"][1]["kind"], "model");
+    }
     use crate::holo::design::{self, DesignInput};
     use crate::preset::reference_preset;
 
@@ -2407,7 +2497,7 @@ mod tests {
             visible: true,
             position_mm: [0.0, 41.0, 0.0],
             rotation_deg: [0.0, 0.0, 0.0],
-            scale_mm: [20.0; 3], position_id: String::new(), style: Default::default(), motion: Default::default(),
+            scale_mm: [20.0; 3], style: Default::default(), motion: Default::default(),
             mode: Default::default(),
             parallax: 2.0,
             tilt_deg: 0.0,
@@ -2472,7 +2562,7 @@ mod tests {
         let star = load_mesh_or_builtin(BUILTIN_SAMPLE_PATH).unwrap();
         let mk = |pos: [f64; 3], scale_mm: f64| SceneObject {
             id: "o".into(), path: "x".into(), name: "x".into(), visible: true,
-            position_mm: pos, rotation_deg: [0.0; 3], scale_mm: [scale_mm; 3], position_id: String::new(), style: Default::default(), motion: Default::default(),
+            position_mm: pos, rotation_deg: [0.0; 3], scale_mm: [scale_mm; 3], style: Default::default(), motion: Default::default(),
             mode: Default::default(),
             parallax: 2.0,
             tilt_deg: 0.0,
@@ -2538,16 +2628,16 @@ mod tests {
         let preset = reference_preset();
         let dir = std::env::temp_dir().join("holo-editor-path");
         let obj = |path: &str, pos: [f64; 3], rot: [f64; 3], scale_mm: f64| SceneObject {
-            id: "o".into(), path: path.into(), name: "x".into(), visible: true, position_mm: pos, rotation_deg: rot, scale_mm: [scale_mm; 3], position_id: String::new(), style: Default::default(), motion: Default::default(),
+            id: "o".into(), path: path.into(), name: "x".into(), visible: true, position_mm: pos, rotation_deg: rot, scale_mm: [scale_mm; 3], style: Default::default(), motion: Default::default(),
             mode: Default::default(),
             parallax: 2.0,
             tilt_deg: 0.0,
         };
-        let scene = Scene { version: SCENE_VERSION, lamp_mm: None, distance_mm: None, one_eye: false, description: None, positions: vec![], images: vec![], objects: vec![
+        let scene = Scene::with_models(vec![
             obj(&std::env::var("MODEL").unwrap(), [0.0, 40.0, 0.0], [0.0; 3], 34.0),
             obj(BUILTIN_SAMPLE_PATH, [0.0, -41.0, 4.0], [0.0; 3], 26.0),
             obj(BUILTIN_SAMPLE_PATH, [41.0, 0.0, 0.0], [0.0; 3], 22.0),
-        ] };
+        ]);
         let n = 360u32;
         let eye = |h: f64| [h, 350.0 * 20f64.to_radians().sin(), 350.0 * 20f64.to_radians().cos()];
         let flash = |r: f64, p: f64| { let (a, b) = (r.to_radians(), p.to_radians()); [350.0 * a.sin() * b.cos(), 350.0 * b.sin(), 350.0 * a.cos() * b.cos()] };
@@ -2586,7 +2676,7 @@ mod tests {
             println!("{} tris, {} bytes, {:?}", m.tris.len(), bytes, began.elapsed());
             let placed = place_scene_object(&m, &SceneObject {
                 id: "o".into(), path: "x".into(), name: "x".into(), visible: true,
-                position_mm: [0.0, -41.0, 0.0], rotation_deg: [0.0; 3], scale_mm: [30.0; 3], position_id: String::new(), style: Default::default(), motion: Default::default(),
+                position_mm: [0.0, -41.0, 0.0], rotation_deg: [0.0; 3], scale_mm: [30.0; 3], style: Default::default(), motion: Default::default(),
                 mode: Default::default(),
                 parallax: 2.0,
                 tilt_deg: 0.0,
@@ -2624,7 +2714,7 @@ mod tests {
                 visible: true,
                 position_mm: [0.0, -41.0, 10.0],
                 rotation_deg: [0.0, 0.0, 0.0],
-                scale_mm: [16.0; 3], position_id: String::new(), style: Default::default(), motion: Default::default(),
+                scale_mm: [16.0; 3], style: Default::default(), motion: Default::default(),
                 mode: Default::default(),
                 parallax: 2.0,
                 tilt_deg: 0.0,
@@ -2640,7 +2730,7 @@ mod tests {
                 visible: true,
                 position_mm: [0.0, -41.0, -10.0],
                 rotation_deg: [0.0, 0.0, 0.0],
-                scale_mm: [24.0; 3], position_id: String::new(), style: Default::default(), motion: Default::default(),
+                scale_mm: [24.0; 3], style: Default::default(), motion: Default::default(),
                 mode: Default::default(),
                 parallax: 2.0,
                 tilt_deg: 0.0,
@@ -2655,10 +2745,7 @@ mod tests {
 
         // Verify write_scene_views skips invisible objects and accepts builtin sample.
         let dir = std::env::temp_dir().join(format!("holo-scene-test-{}", std::process::id()));
-        let scene = Scene {
-            images: vec![],
-            version: SCENE_VERSION, lamp_mm: None, distance_mm: None, one_eye: false, description: None, positions: vec![],
-            objects: vec![
+        let scene = Scene::with_models(vec![
                 SceneObject {
                     id: "star".into(),
                     path: BUILTIN_SAMPLE_PATH.into(),
@@ -2666,7 +2753,7 @@ mod tests {
                     visible: true,
                     position_mm: [0.0, -41.0, 8.0],
                     rotation_deg: [0.0, 0.0, 0.0],
-                    scale_mm: [22.0; 3], position_id: String::new(), style: Default::default(), motion: Default::default(),
+                    scale_mm: [22.0; 3], style: Default::default(), motion: Default::default(),
                     mode: Default::default(),
                     parallax: 2.0,
                     tilt_deg: 0.0,
@@ -2678,13 +2765,12 @@ mod tests {
                     visible: false,
                     position_mm: [0.0, 41.0, 0.0],
                     rotation_deg: [0.0, 0.0, 0.0],
-                    scale_mm: [20.0; 3], position_id: String::new(), style: Default::default(), motion: Default::default(),
+                    scale_mm: [20.0; 3], style: Default::default(), motion: Default::default(),
                     mode: Default::default(),
                     parallax: 2.0,
                     tilt_deg: 0.0,
                 },
-            ],
-        };
+        ]);
         let out = write_scene_views(
             &scene,
             &dir,
@@ -2755,7 +2841,6 @@ mod tests {
             position_mm: [2.0, 30.0, 4.0],
             rotation_deg: [0.0; 3],
             scale_mm: [10.0; 3],
-            position_id: String::new(),
             style: Default::default(),
             motion: Default::default(),
             mode: Default::default(),

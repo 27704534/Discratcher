@@ -851,7 +851,7 @@ pub fn place_scene(scene: &model3d::Scene) -> Result<Vec<model3d::Mesh>, String>
     }
     let mut cache: std::collections::HashMap<String, std::sync::Arc<model3d::Mesh>> = Default::default();
     let mut placed = Vec::new();
-    for obj in &scene.objects {
+    for obj in scene.models() {
         if !obj.visible {
             continue;
         }

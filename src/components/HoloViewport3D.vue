@@ -83,7 +83,11 @@ import {
   type PictureHandleKind,
 } from '../holo/pictureFrame'
 import type { DisplayMeshData } from '../holo/sampleMesh'
-import { round1, type HoloImage, type HoloPosition, type HoloSceneObject, type HoloShapeCrop } from '../holo/scene'
+import { round1, type HoloImage, type HoloPosition, type HoloSceneObject, type HoloShapeCrop, type Placed } from '../holo/scene'
+
+/** What the viewport draws: each model and picture with the position holding it. */
+type Model = Placed<HoloSceneObject>
+type Picture = Placed<HoloImage>
 import { createPositionCropMasks, inPositionCrop, inSingleCrop } from '../holo/cropGlsl'
 import { spinLookDeg, ZONE_KIND_VALUE, zonesMaterial, type ZoneKind } from '../holo/usability'
 import { layerBox, layerExtent } from '../layers'
@@ -142,7 +146,7 @@ interface PictureDragState {
 }
 
 const props = defineProps<{
-  objects: HoloSceneObject[]
+  objects: Model[]
   positions: HoloPosition[]
   positionId: string
   meshes: ReadonlyMap<string, DisplayMeshData>
@@ -156,7 +160,7 @@ const props = defineProps<{
   distanceMm: number
   previewT: number
   /** The flat positions' pictures, and their thumbnails by path. */
-  images: HoloImage[]
+  images: Picture[]
   thumbnails: Record<string, string>
   selectedImageId: string | null
   /** Selected shape crop (circle, polygon, mask) shown with 2D disc handles. */
@@ -474,7 +478,7 @@ function ensureDropIndicator() {
   scene.add(dropDot)
 }
 
-function updateDropIndicator(obj: HoloSceneObject | undefined) {
+function updateDropIndicator(obj: Model | undefined) {
   if (!dropLine || !dropDot) return
   if (!obj || !obj.visible) {
     dropLine.visible = false
@@ -545,7 +549,7 @@ function updateObjectMaterials() {
  * moving, turning and sizing the object never pass through T. Matches Rust `place_scene_object_with`:
  * scene_p = pos + L * (scale * R * p) + tr, i.e. translate(pos) * T * translate(-pos) on the mesh.
  */
-function applyMotionWrapper(entry: ObjectEntry, obj: HoloSceneObject) {
+function applyMotionWrapper(entry: ObjectEntry, obj: Model) {
   const { mesh, ghost, wrapper } = entry
   const moving = obj.mode === 'transform' && obj.positionId === props.positionId && obj.motion.samples.length > 0
   if (!moving) {
@@ -888,7 +892,7 @@ function selectedShapeCrop(): HoloShapeCrop | null {
   return c && c.kind !== 'sector' ? c : null
 }
 
-function pictureTargetFor(img: HoloImage): PictureFrameTarget | null {
+function pictureTargetFor(img: Picture): PictureFrameTarget | null {
   if (img.positionId !== props.positionId) return null
   const mesh = pictures?.meshOf(img.id)
   if (!mesh || !mesh.visible) return null
@@ -923,7 +927,7 @@ function cropTargetFor(crop: HoloShapeCrop): PictureFrameTarget {
   }
 }
 
-function frameTargetFromImage(img: HoloImage): FrameDragTarget | null {
+function frameTargetFromImage(img: Picture): FrameDragTarget | null {
   const mesh = pictures?.meshOf(img.id)
   if (!mesh) return null
   return {

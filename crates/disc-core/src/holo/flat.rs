@@ -5,8 +5,8 @@
 //! `artwork`). That is the solve grid's frame too, so a picture on a position at 0° burns
 //! exactly as the same layer does on the carve page.
 
-use super::model3d::{Crop, CropSide, MaskChannel, Position, Scene};
-use super::turntable::{items, turn, Item};
+use super::model3d::{Crop, CropSide, Item, MaskChannel, Position, Scene};
+use super::turntable::turn;
 use crate::artwork::{Composition, Layer, Picture as ArtworkPicture};
 use crate::preset::DiscGeometryPreset;
 use std::path::Path;
@@ -71,10 +71,10 @@ impl Picture {
 }
 
 /// Every position's pictures, read with their long edge cut to `max_edge` when given.
-pub fn pictures(scene: &Scene, positions: &[Position], max_edge: Option<u32>) -> Result<Vec<Picture>, String> {
+pub fn pictures(positions: &[Position], max_edge: Option<u32>) -> Result<Vec<Picture>, String> {
     let mut out = vec![];
     for (at, pos) in positions.iter().enumerate() {
-        for (rank, it) in items(scene, positions, at).into_iter().enumerate() {
+        for (rank, it) in pos.items.iter().enumerate() {
             if let Item::Picture(p) = it {
                 let picture = composition(std::slice::from_ref(&p.layer), max_edge)?;
                 out.push(Picture { id: p.id.clone(), at, rank, phi_rad: pos.phi_deg.to_radians(), colour: p.colour, exposure: p.exposure, picture });
@@ -269,7 +269,7 @@ impl Flat {
             .pictures
             .iter()
             .map(|(id, _)| {
-                let image = scene.images.iter().find(|i| &i.id == id).ok_or("图片已不在设计里")?;
+                let image = scene.pictures().find(|i| &i.id == id).ok_or("图片已不在设计里")?;
                 composition(std::slice::from_ref(&image.layer), max_edge)
             })
             .collect::<Result<_, String>>()?;
@@ -325,7 +325,7 @@ fn composition(layers: &[Layer], max_edge: Option<u32>) -> Result<Arc<Compositio
 mod tests {
     use super::*;
     use crate::holo::design::{self, shared_codebook};
-    use crate::holo::model3d::{self, Position, SceneImage, SceneObject, SCENE_VERSION};
+    use crate::holo::model3d::{self, Position, SceneImage, SceneObject};
     use crate::holo::turntable::{self, Options};
     use crate::preset::reference_preset;
     use std::sync::atomic::AtomicBool;
@@ -339,11 +339,11 @@ mod tests {
     }
 
     fn flat_pos(id: &str, phi_deg: f64, crop_deg: f64) -> Position {
-        Position { id: id.into(), name: String::new(), phi_deg, crops: vec![Crop::sector(crop_deg, CropSide::Both, 0.0)], neutral: None, spin: false, order: vec![] }
+        Position { id: id.into(), name: String::new(), phi_deg, crops: vec![Crop::sector(crop_deg, CropSide::Both, 0.0)], neutral: None, spin: false, items: vec![] }
     }
 
-    fn image(path: &str, position: &str) -> SceneImage {
-        SceneImage { id: "i".into(), name: "p".into(), width: 64, height: 64, position_id: position.into(), colour: false, exposure: None, layer: Layer { path: path.into(), size: 0.8, ..Layer::plain() } }
+    fn image(path: &str) -> SceneImage {
+        SceneImage { id: "i".into(), name: "p".into(), width: 64, height: 64, colour: false, exposure: None, layer: Layer { path: path.into(), size: 0.8, ..Layer::plain() } }
     }
 
     fn solve(scene: &Scene) -> turntable::Solution {
@@ -363,7 +363,7 @@ mod tests {
         let path = picture(&d);
         let carve = Composition::load(&[Layer { path: path.clone(), size: 0.8, ..Layer::plain() }], None).unwrap();
         for phi_deg in [0.0f64, 90.0, 215.0] {
-            let scene = Scene { version: SCENE_VERSION, objects: vec![], positions: vec![flat_pos("f", phi_deg, 30.0)], lamp_mm: None, distance_mm: None, one_eye: false, description: None, images: vec![image(&path, "f")] };
+            let scene = Scene::of(vec![flat_pos("f", phi_deg, 30.0).holding(vec![Item::Picture(image(&path))])]);
             let s = solve(&scene);
             assert!(s.overlapping.is_empty());
             let f = Flat::load(s.flat.clone(), &scene, None).unwrap();
@@ -385,7 +385,7 @@ mod tests {
             assert!(checked > 10, "phi {phi_deg}: {checked}");
         }
         // At 0° the top bar lies toward 12 o'clock, as the carve page shows it.
-        let scene = Scene { version: SCENE_VERSION, objects: vec![], positions: vec![flat_pos("f", 0.0, 30.0)], lamp_mm: None, distance_mm: None, one_eye: false, description: None, images: vec![image(&path, "f")] };
+        let scene = Scene::of(vec![flat_pos("f", 0.0, 30.0).holding(vec![Item::Picture(image(&path))])]);
         let f = Flat::load(solve(&scene).flat, &scene, None).unwrap();
         assert_eq!(f.sample(0.0, -0.38), Some(0.0));
         std::fs::remove_dir_all(&d).unwrap();
@@ -395,8 +395,8 @@ mod tests {
     fn bare_disc_around_a_picture_is_left_alone() {
         let d = dir("bare");
         let path = picture(&d);
-        let small = SceneImage { layer: Layer { path: path.clone(), y: -0.3, size: 0.2, ..Layer::plain() }, ..image(&path, "f") };
-        let scene = Scene { version: SCENE_VERSION, objects: vec![], positions: vec![flat_pos("f", 0.0, 90.0)], lamp_mm: None, distance_mm: None, one_eye: false, description: None, images: vec![small] };
+        let small = SceneImage { layer: Layer { path: path.clone(), y: -0.3, size: 0.2, ..Layer::plain() }, ..image(&path) };
+        let scene = Scene::of(vec![flat_pos("f", 0.0, 90.0).holding(vec![Item::Picture(small)])]);
         let s = solve(&scene);
         let f = Flat::load(s.flat.clone(), &scene, None).unwrap();
         assert!(f.sample(0.0, -0.3).is_some(), "under the picture");
@@ -413,13 +413,13 @@ mod tests {
         let path = picture(&d);
         let star = SceneObject {
             id: "s".into(), path: model3d::BUILTIN_SAMPLE_PATH.into(), name: "s".into(), visible: true, position_mm: [0.0, 40.0, 6.0],
-            rotation_deg: [0.0; 3], scale_mm: [22.0; 3], position_id: "r".into(), style: Default::default(), motion: Default::default(),
+            rotation_deg: [0.0; 3], scale_mm: [22.0; 3], style: Default::default(), motion: Default::default(),
             mode: Default::default(),
             parallax: 2.0,
             tilt_deg: 0.0,
         };
-        let real = flat_pos("r", 0.0, 30.0);
-        let scene = |phi: f64| Scene { version: SCENE_VERSION, objects: vec![star.clone()], positions: vec![real.clone(), flat_pos("f", phi, 30.0)], lamp_mm: None, distance_mm: None, one_eye: false, description: None, images: vec![image(&path, "f")] };
+        let real = flat_pos("r", 0.0, 30.0).holding(vec![Item::Model(star)]);
+        let scene = |phi: f64| Scene::of(vec![real.clone(), flat_pos("f", phi, 30.0).holding(vec![Item::Picture(image(&path))])]);
         let mut both = solve(&scene(0.0)).overlapping;
         both.sort();
         assert_eq!(both, ["f", "r"]);
@@ -431,7 +431,7 @@ mod tests {
     fn a_disc_of_only_pictures_burns_them_as_dark_and_light_bytes() {
         let d = dir("burn");
         let path = picture(&d);
-        let scene = Scene { version: SCENE_VERSION, objects: vec![], positions: vec![flat_pos("f", 0.0, 90.0)], lamp_mm: None, distance_mm: None, one_eye: false, description: None, images: vec![image(&path, "f")] };
+        let scene = Scene::of(vec![flat_pos("f", 0.0, 90.0).holding(vec![Item::Picture(image(&path))])]);
         let total = 16 * 400;
         let preset = crate::preset::DiscGeometryPreset { total_sectors: total, ..reference_preset() };
         let shared = shared_codebook(0.1333);

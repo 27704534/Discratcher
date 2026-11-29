@@ -20,7 +20,7 @@ import {
 } from 'three'
 import { layerBox, layerExtent } from '../layers'
 import { RING_GLSL } from '../ringMap'
-import type { HoloImage, HoloPosition } from './scene'
+import type { HoloImage, HoloPosition, Placed } from './scene'
 
 const VERTEX = `
 uniform mat4 toGroup;
@@ -135,7 +135,7 @@ function placeEntry(e: Entry, img: HoloImage, across: number) {
 }
 
 export interface FlatPictureState {
-  images: readonly HoloImage[]
+  images: readonly Placed<HoloImage>[]
   positions: readonly HoloPosition[]
   positionId: string
   /** Each picture's thumbnail, a data URL, by path. */
@@ -168,11 +168,7 @@ export function createFlatPictures(groupFor: (positionId: string) => Group, redr
 
   function sync(st: FlatPictureState) {
     // Lower in its position's list is drawn first, under what is higher.
-    const depth = (i: HoloImage) => {
-      const order = st.positions.find((q) => q.id === i.positionId)?.order ?? []
-      const at = order.indexOf(i.id)
-      return at < 0 ? order.length : at
-    }
+    const depth = (i: Placed<HoloImage>) => st.positions.find((q) => q.id === i.positionId)?.items.findIndex((x) => x.id === i.id) ?? 0
     const shown = [...st.images].sort((a, b) => depth(b) - depth(a))
     const ids = new Set(shown.map((i) => i.id))
     for (const [id, e] of entries) if (!ids.has(id)) drop(id, e)
@@ -255,7 +251,7 @@ export function createFlatPictures(groupFor: (positionId: string) => Group, redr
   }
 
   /** The shown position's pictures, to pick with the pointer. */
-  function pickable(positionId: string, images: readonly HoloImage[]): Mesh[] {
+  function pickable(positionId: string, images: readonly Placed<HoloImage>[]): Mesh[] {
     return images.filter((i) => i.positionId === positionId).flatMap((i) => entries.get(i.id)?.mesh ?? [])
   }
 

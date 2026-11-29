@@ -210,7 +210,7 @@ pub fn install(root: &Path, t: &Template, fetch: &mut dyn FnMut(&str) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::holo::model3d::{Position, SCENE_VERSION};
+    use crate::holo::model3d::Position;
     use std::io::Read;
 
     const PNG: &[u8] = b"\x89PNG\r\n\x1a\nfake";
@@ -223,8 +223,8 @@ mod tests {
     }
 
     fn scene() -> Scene {
-        let pos = Position { id: "a".into(), name: String::new(), phi_deg: 0.0, crops: vec![], neutral: None, spin: false, order: vec![] };
-        Scene { version: SCENE_VERSION, positions: vec![pos], objects: vec![], images: vec![], lamp_mm: Some([0.0, 100.0, 300.0]), distance_mm: Some(350.0), one_eye: false, description: None }
+        let pos = Position { id: "a".into(), name: String::new(), phi_deg: 0.0, crops: vec![], neutral: None, spin: false, items: vec![] };
+        Scene { lamp_mm: Some([0.0, 100.0, 300.0]), distance_mm: Some(350.0), ..Scene::of(vec![pos]) }
     }
 
     #[test]

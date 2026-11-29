@@ -1,17 +1,15 @@
 {
-  "version": 2,
+  "version": 3,
   "positions": [
     {
       "id": "p1",
       "name": "",
       "phiDeg": 0,
       "crops": [],
-      "order": [],
-      "spin": true
+      "spin": true,
+      "items": []
     }
   ],
-  "objects": [],
-  "images": [],
   "lampMm": [
     0,
     150,

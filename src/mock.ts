@@ -267,7 +267,7 @@ export async function call(cmd: string, a: Record<string, any>): Promise<unknown
       return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="hsl(${hue} 60% 40%)"/><circle cx="5" cy="5" r="3" fill="none" stroke="white" stroke-width="0.4"/></svg>`)}`
     }
     case 'community_template_open':
-      return { scene: { version: 2, positions: [{ id: 'p1', name: '', phiDeg: 0, crops: [], order: [] }], objects: [], images: [], lampMm: a.template.lampMm, distanceMm: a.template.distanceMm }, dir: null }
+      return { scene: { version: 3, positions: [{ id: 'p1', name: '', phiDeg: 0, crops: [], items: [] }], lampMm: a.template.lampMm, distanceMm: a.template.distanceMm }, dir: null }
     case 'community_export':
       return `/Users/demo/Library/Caches/submissions/${a.name}.zip`
     case 'design_open': {

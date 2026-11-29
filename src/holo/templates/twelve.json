@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "positions": [
     {
       "id": "p1",
@@ -16,7 +16,7 @@
           "offsetDeg": 0
         }
       ],
-      "order": []
+      "items": []
     },
     {
       "id": "p2",
@@ -33,7 +33,7 @@
           "offsetDeg": 0
         }
       ],
-      "order": []
+      "items": []
     },
     {
       "id": "p3",
@@ -50,7 +50,7 @@
           "offsetDeg": 0
         }
       ],
-      "order": []
+      "items": []
     },
     {
       "id": "p4",
@@ -67,7 +67,7 @@
           "offsetDeg": 0
         }
       ],
-      "order": []
+      "items": []
     },
     {
       "id": "p5",
@@ -84,7 +84,7 @@
           "offsetDeg": 0
         }
       ],
-      "order": []
+      "items": []
     },
     {
       "id": "p6",
@@ -101,7 +101,7 @@
           "offsetDeg": 0
         }
       ],
-      "order": []
+      "items": []
     },
     {
       "id": "p7",
@@ -118,7 +118,7 @@
           "offsetDeg": 0
         }
       ],
-      "order": []
+      "items": []
     },
     {
       "id": "p8",
@@ -135,7 +135,7 @@
           "offsetDeg": 0
         }
       ],
-      "order": []
+      "items": []
     },
     {
       "id": "p9",
@@ -152,7 +152,7 @@
           "offsetDeg": 0
         }
       ],
-      "order": []
+      "items": []
     },
     {
       "id": "p10",
@@ -169,7 +169,7 @@
           "offsetDeg": 0
         }
       ],
-      "order": []
+      "items": []
     },
     {
       "id": "p11",
@@ -186,7 +186,7 @@
           "offsetDeg": 0
         }
       ],
-      "order": []
+      "items": []
     },
     {
       "id": "p12",
@@ -203,11 +203,9 @@
           "offsetDeg": 0
         }
       ],
-      "order": []
+      "items": []
     }
   ],
-  "objects": [],
-  "images": [],
   "lampMm": [
     0,
     150,

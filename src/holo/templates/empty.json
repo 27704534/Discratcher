@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "positions": [
     {
       "id": "p1",
@@ -16,9 +16,7 @@
           "offsetDeg": 0
         }
       ],
-      "order": []
+      "items": []
     }
-  ],
-  "objects": [],
-  "images": []
+  ]
 }

@@ -19,8 +19,11 @@ import {
   type MotionVar,
 } from './motion'
 
-/** 2: modes moved from positions to models, and positions order their models and pictures. */
-export const SCENE_VERSION = 2 as const
+/**
+ * 2: modes moved from positions to models, and positions order their models and pictures.
+ * 3: each position holds its models and pictures itself, top first.
+ */
+export const SCENE_VERSION = 3 as const
 
 /** How a model's views are made: real parallax, or transform animation. */
 export type HoloMode = 'real' | 'transform'
@@ -40,6 +43,7 @@ export function defaultInkStyle(): HoloInkStyle {
 }
 
 export interface HoloSceneObject {
+  kind: 'model'
   id: string
   path: string
   name: string
@@ -48,7 +52,6 @@ export interface HoloSceneObject {
   rotationDeg: Vec3
   /** Size along each of the model's own axes, mm. */
   scaleMm: Vec3
-  positionId: string
   style: HoloInkStyle
   motion: HoloMotion
   mode: HoloMode
@@ -177,8 +180,8 @@ export interface HoloPosition {
    * matter and `phiDeg` stays 0. Holds pictures only.
    */
   spin?: boolean
-  /** Its models' and pictures' ids, top first: where two want the same disc, the higher wins. */
-  order: string[]
+  /** Its models and pictures, top first: where two want the same disc, the higher wins. */
+  items: HoloItem[]
 }
 
 /**
@@ -186,14 +189,18 @@ export interface HoloPosition {
  * the top (`disc_core::holo::model3d::SceneImage`).
  */
 /** `exposure`: for a colour picture, target brightness scale; absent takes `DEFAULT_PICTURE_EXPOSURE`. */
-export type HoloImage = Layer & { positionId: string; colour: boolean; exposure?: number }
+export type HoloImage = Layer & { kind: 'picture'; colour: boolean; exposure?: number }
+
+/** What a position shows: a model, or a flat picture. */
+export type HoloItem = HoloSceneObject | HoloImage
+
+/** An item with the id of the position holding it: a read-only view for drawing and picking. */
+export type Placed<T> = T & { positionId: string }
 
 export interface HoloScene {
   version: typeof SCENE_VERSION
+  /** Ways the disc is turned to be looked at, each with what it shows. */
   positions: HoloPosition[]
-  objects: HoloSceneObject[]
-  /** The positions' pictures. */
-  images: HoloImage[]
   lampMm?: Vec3
   /** How far the eye is from the disc, mm. With `lampMm`, the lighting the design is solved for. */
   distanceMm?: number
@@ -255,6 +262,18 @@ export function defaultObjectPlacement(
   }
 }
 
+function cloneItem(i: HoloItem): HoloItem {
+  if (i.kind === 'picture') return { ...i }
+  return {
+    ...i,
+    positionMm: [...i.positionMm] as Vec3,
+    rotationDeg: [...i.rotationDeg] as Vec3,
+    scaleMm: [...i.scaleMm] as Vec3,
+    style: { ...i.style },
+    motion: cloneMotion(i.motion),
+  }
+}
+
 export function cloneScene(scene: HoloScene): HoloScene {
   return {
     version: SCENE_VERSION,
@@ -262,49 +281,45 @@ export function cloneScene(scene: HoloScene): HoloScene {
     ...(scene.distanceMm != null ? { distanceMm: scene.distanceMm } : {}),
     ...(scene.oneEye ? { oneEye: true } : {}),
     ...(scene.description ? { description: scene.description } : {}),
-    positions: scene.positions.map((p) => ({ ...p, crops: p.crops.map((c) => cloneCrop(c)), order: [...p.order] })),
-    objects: scene.objects.map((o) => ({
-      ...o,
-      positionMm: [...o.positionMm] as Vec3,
-      rotationDeg: [...o.rotationDeg] as Vec3,
-      scaleMm: [...o.scaleMm] as Vec3,
-      style: { ...o.style },
-      motion: cloneMotion(o.motion),
-    })),
-    images: scene.images.map((i) => ({ ...i })),
+    positions: scene.positions.map((p) => ({ ...p, crops: p.crops.map((c) => cloneCrop(c)), items: p.items.map(cloneItem) })),
   }
 }
 
 export function emptyScene(): HoloScene {
-  return { version: SCENE_VERSION, positions: [makePosition(0)], objects: [], images: [] }
+  return { version: SCENE_VERSION, positions: [makePosition(0)] }
 }
 
 export function makePosition(phiDeg: number, crops: HoloCrop[] = [makeSectorCrop(DEFAULT_CROP_DEG, 'both', 0)]): HoloPosition {
-  return { id: makeObjectId(), name: '', phiDeg, crops: crops.map((c) => cloneCrop(c)), order: [] }
+  return { id: makeObjectId(), name: '', phiDeg, crops: crops.map((c) => cloneCrop(c)), items: [] }
 }
 
-/** A model or a picture in a position's list. */
-export type HoloItem = { kind: 'model'; item: HoloSceneObject } | { kind: 'picture'; item: HoloImage }
+const isModel = (i: HoloItem): i is HoloSceneObject => i.kind === 'model'
+const isPicture = (i: HoloItem): i is HoloImage => i.kind === 'picture'
 
-/**
- * Position `q`'s models and pictures, top first: as its `order` lists them, then any it leaves
- * out (`turntable::items`).
- */
-export function positionItems(scene: HoloScene, q: HoloPosition): HoloItem[] {
-  const all: HoloItem[] = [
-    ...scene.objects.filter((o) => o.positionId === q.id).map((item) => ({ kind: 'model' as const, item })),
-    ...scene.images.filter((i) => i.positionId === q.id).map((item) => ({ kind: 'picture' as const, item })),
-  ]
-  const listed = q.order.flatMap((id) => all.filter((x) => x.item.id === id))
-  return [...new Set([...listed, ...all])]
+/** Every position's models, the scene's own objects. */
+export const allModels = (scene: HoloScene): HoloSceneObject[] => scene.positions.flatMap((q) => q.items.filter(isModel))
+/** Every position's pictures, the scene's own objects. */
+export const allPictures = (scene: HoloScene): HoloImage[] => scene.positions.flatMap((q) => q.items.filter(isPicture))
+/** Every model, with the position holding it, for drawing. */
+export const placedModels = (scene: HoloScene): Placed<HoloSceneObject>[] =>
+  scene.positions.flatMap((q) => q.items.filter(isModel).map((o) => ({ ...o, positionId: q.id })))
+/** Every picture, with the position holding it, for drawing. */
+export const placedPictures = (scene: HoloScene): Placed<HoloImage>[] =>
+  scene.positions.flatMap((q) => q.items.filter(isPicture).map((i) => ({ ...i, positionId: q.id })))
+
+/** The position holding the item `id`. */
+export const positionOf = (scene: HoloScene, id: string): HoloPosition | undefined => scene.positions.find((q) => q.items.some((i) => i.id === id))
+
+export function findModel(scene: HoloScene, id: string | null | undefined): HoloSceneObject | undefined {
+  return id ? allModels(scene).find((o) => o.id === id) : undefined
+}
+export function findPicture(scene: HoloScene, id: string | null | undefined): HoloImage | undefined {
+  return id ? allPictures(scene).find((i) => i.id === id) : undefined
 }
 
-/** Each position's `order` as it stands: gone ids dropped, new ones added at the bottom. */
-export function normalizeOrder(scene: HoloScene): void {
-  for (const q of scene.positions) {
-    const ids = positionItems(scene, q).map((x) => x.item.id)
-    if (ids.join() !== q.order.join()) q.order = ids
-  }
+/** Takes the item `id` out of whichever position holds it. */
+export function removeItem(scene: HoloScene, id: string): void {
+  for (const q of scene.positions) q.items = q.items.filter((i) => i.id !== id)
 }
 
 export const wrapDeg = (d: number) => ((Math.round(d * 10) / 10) % 360 + 360) % 360
@@ -475,20 +490,87 @@ function asCrop(raw: unknown): HoloCrop | null {
   return null
 }
 
-/** Parse and validate a scene JSON payload: this version, or 0.2.0's (version 1). */
+function asModel(item: unknown): HoloSceneObject | null {
+  if (!item || typeof item !== 'object') return null
+  const o = item as Record<string, unknown>
+  if (typeof o.path !== 'string' || !o.path.trim()) return null
+  const scale: Vec3 = [DEFAULT_OBJECT_SCALE_MM, DEFAULT_OBJECT_SCALE_MM, DEFAULT_OBJECT_SCALE_MM]
+  return {
+    kind: 'model',
+    id: typeof o.id === 'string' && o.id ? o.id : makeObjectId(),
+    path: o.path,
+    name: typeof o.name === 'string' && o.name ? o.name : fileBaseName(o.path),
+    visible: typeof o.visible === 'boolean' ? o.visible : true,
+    positionMm: asVec3(o.positionMm, [0, -41, DEFAULT_OBJECT_DEPTH_MM]),
+    rotationDeg: asVec3(o.rotationDeg, [0, 0, 0]),
+    // One size in older files is the same on all three axes.
+    scaleMm: (typeof o.scaleMm === 'number' ? asVec3([o.scaleMm, o.scaleMm, o.scaleMm], scale) : asVec3(o.scaleMm, scale)).map((v) => Math.min(200, Math.max(1, v))) as Vec3,
+    style: asStyle(o.style),
+    motion: asMotion(o.motion),
+    mode: asMode(o.mode),
+    parallax: asParallax(o.parallax),
+    tiltDeg: asTilt(o.tiltDeg),
+  }
+}
+
+function asPicture(item: unknown): HoloImage | null {
+  const read = readLayer(item) as (Layer & { positionId?: unknown }) | null
+  if (!read) return null
+  // Which position holds it is where it is listed, no longer a field of its own.
+  const { positionId: _, ...l } = read
+  const raw = item as Record<string, unknown>
+  return {
+    ...l,
+    kind: 'picture',
+    colour: !!raw.colour,
+    ...(typeof raw.exposure === 'number' && Number.isFinite(raw.exposure) ? { exposure: Math.min(1.5, Math.max(0.3, raw.exposure)) } : {}),
+  }
+}
+
+/**
+ * Before version 3 the models and pictures were listed beside the positions, each naming its
+ * own, and each position listed their ids top first. Models of a position that is gone belong to
+ * the first; pictures of one are gone with it; anything a position's list leaves out goes below.
+ */
+function migrateItems(rec: Record<string, unknown>, rawPositions: Record<string, unknown>[], positions: HoloPosition[]): void {
+  const held = new Map<string, HoloItem[]>(positions.map((q) => [q.id, []]))
+  for (const o of Array.isArray(rec.objects) ? rec.objects : []) {
+    const m = asModel(o)
+    const at = (o as Record<string, unknown>).positionId
+    if (m) held.get(typeof at === 'string' && held.has(at) ? at : positions[0].id)!.push(m)
+  }
+  for (const i of Array.isArray(rec.images) ? rec.images : []) {
+    const pic = asPicture(i)
+    const at = (i as Record<string, unknown>).positionId
+    if (pic && typeof at === 'string' && held.has(at)) held.get(at)!.push(pic)
+  }
+  positions.forEach((q, k) => {
+    const all = held.get(q.id)!
+    const order = rawPositions[k]?.order
+    const listed = (Array.isArray(order) ? order : []).flatMap((id) => all.filter((x) => x.id === id))
+    q.items = [...new Set([...listed, ...all])]
+  })
+}
+
+/** Parse and validate a scene JSON payload: this version, or an older one brought up to date. */
 export function validateScene(raw: unknown): HoloScene {
   if (!raw || typeof raw !== 'object') throw new Error('Invalid scene payload')
   const rec = raw as Record<string, unknown>
-  if (rec.version !== 1 && rec.version !== SCENE_VERSION) {
+  if (rec.version !== 1 && rec.version !== 2 && rec.version !== SCENE_VERSION) {
     throw new Error(`Unsupported scene version: ${String(rec.version)}`)
   }
-  if (!Array.isArray(rec.objects)) throw new Error('Scene objects must be an array')
+  const old = rec.version !== SCENE_VERSION
+  if (old && !Array.isArray(rec.objects)) throw new Error('Scene objects must be an array')
   const positions: HoloPosition[] = []
+  const rawPositions: Record<string, unknown>[] = []
   for (const item of Array.isArray(rec.positions) ? rec.positions : []) {
     const q = item as Record<string, unknown> | null
     if (q && typeof q.id === 'string' && q.id && typeof q.phiDeg === 'number' && Number.isFinite(q.phiDeg)) {
       // A position from 0.2.0 has no crops and keeps the default sector, as a new one does.
       const crops = Array.isArray(q.crops) ? q.crops.map(asCrop).filter((c): c is HoloCrop => c !== null) : [makeSectorCrop()]
+      const items = old || !Array.isArray(q.items)
+        ? []
+        : q.items.map((i) => ((i as Record<string, unknown> | null)?.kind === 'picture' ? asPicture(i) : asModel(i))).filter((i): i is HoloItem => i !== null)
       positions.push({
         id: q.id,
         name: typeof q.name === 'string' ? q.name : '',
@@ -496,51 +578,15 @@ export function validateScene(raw: unknown): HoloScene {
         crops,
         ...(typeof q.neutral === 'number' && Number.isFinite(q.neutral) ? { neutral: Math.min(3, Math.max(0, q.neutral)) } : {}),
         ...(q.spin === true ? { spin: true } : {}),
-        order: Array.isArray(q.order) ? q.order.filter((x): x is string => typeof x === 'string') : [],
+        items: [...new Map(items.map((i) => [i.id, i])).values()],
       })
+      rawPositions.push(q)
     }
   }
   // A scene from before there were positions is one, not turned.
   if (!positions.length) positions.push(makePosition(0))
-  const objects: HoloSceneObject[] = []
-  for (const item of rec.objects) {
-    if (!item || typeof item !== 'object') continue
-    const o = item as Record<string, unknown>
-    if (typeof o.path !== 'string' || !o.path.trim()) continue
-    objects.push({
-      id: typeof o.id === 'string' && o.id ? o.id : makeObjectId(),
-      path: o.path,
-      name: typeof o.name === 'string' && o.name ? o.name : fileBaseName(o.path),
-      visible: typeof o.visible === 'boolean' ? o.visible : true,
-      positionMm: asVec3(o.positionMm, [0, -41, DEFAULT_OBJECT_DEPTH_MM]),
-      rotationDeg: asVec3(o.rotationDeg, [0, 0, 0]),
-      // One size in older files is the same on all three axes.
-      scaleMm: (typeof o.scaleMm === 'number' ? asVec3([o.scaleMm, o.scaleMm, o.scaleMm], [DEFAULT_OBJECT_SCALE_MM, DEFAULT_OBJECT_SCALE_MM, DEFAULT_OBJECT_SCALE_MM]) : asVec3(o.scaleMm, [DEFAULT_OBJECT_SCALE_MM, DEFAULT_OBJECT_SCALE_MM, DEFAULT_OBJECT_SCALE_MM])).map((v) => Math.min(200, Math.max(1, v))) as Vec3,
-      positionId: positions.some((q) => q.id === o.positionId) ? (o.positionId as string) : positions[0].id,
-      style: asStyle(o.style),
-      motion: asMotion(o.motion),
-      mode: asMode(o.mode),
-      parallax: asParallax(o.parallax),
-      tiltDeg: asTilt(o.tiltDeg),
-    })
-  }
-  const images: HoloImage[] = []
-  for (const item of Array.isArray(rec.images) ? rec.images : []) {
-    const l = readLayer(item)
-    const rawImg = item as Record<string, unknown>
-    const positionId = rawImg.positionId
-    // A picture whose position is gone is gone with it.
-    if (l && positions.some((q) => q.id === positionId)) {
-      images.push({
-        ...l,
-        positionId: positionId as string,
-        colour: !!rawImg.colour,
-        ...(typeof rawImg.exposure === 'number' && Number.isFinite(rawImg.exposure) ? { exposure: Math.min(1.5, Math.max(0.3, rawImg.exposure)) } : {}),
-      })
-    }
-  }
-  const scene: HoloScene = { version: SCENE_VERSION, positions, objects, images }
-  normalizeOrder(scene)
+  if (old) migrateItems(rec, rawPositions, positions)
+  const scene: HoloScene = { version: SCENE_VERSION, positions }
   return {
     ...scene,
     ...(Array.isArray(rec.lampMm) ? { lampMm: asVec3(rec.lampMm, LAMP_HELD_MM) } : {}),
