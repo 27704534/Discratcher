@@ -81,26 +81,7 @@
           <UiButton icon-only variant="ghost" :icon="mdiClose" :aria-label="t('common.cancel')" @click="loadError = ''" />
         </div>
 
-        <!-- Empty state: one area to add a model or a picture. -->
-        <section v-if="!hasItems && scene.positions.length < 2" class="section empty-section">
-          <!-- Split by a slash through the middle: a model on the left, a picture on the right. -->
-          <div class="drop" :class="{ over: dropHover, single: position.spin }">
-            <button v-if="!position.spin" type="button" class="half model" :disabled="loadingMesh || !!s.job" @click="addModelFromPicker">
-              <UiIcon :path="mdiCubeOutline" :size="24" />
-              <span class="title">{{ t('holo.addModel') }}</span>
-              <span class="small muted">OBJ / GLB / glTF</span>
-            </button>
-            <button type="button" class="half picture" :disabled="!!s.job" @click="addImage">
-              <UiIcon :path="mdiImagePlusOutline" :size="24" />
-              <span class="title">{{ t('holo.addImage') }}</span>
-              <span class="small muted">PNG / JPG / WebP</span>
-            </button>
-            <svg v-if="!position.spin" class="slash" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><line x1="55" y1="0" x2="45" y2="100" /></svg>
-          </div>
-        </section>
-
         <UiAccordion v-model="openGroup">
-        <template v-if="hasItems || scene.positions.length > 1">
           <!-- Where on the disc this position is, how it is solved, its crops and what it shows. -->
           <UiSection name="positions" :icon="mdiCrosshairsGps" :title="t('holo.positions')">
             <template #actions><a v-if="scene.positions.length > 1 && !manyPicked" class="action-link" role="button" tabindex="0" @click="removePosition" @keydown.enter="removePosition">{{ t('holo.removePosition') }}</a></template>
@@ -749,7 +730,6 @@
             />
             <UiSwitch :model-value="!!scene.oneEye" @update:model-value="setOneEye">{{ t('holo.oneEye') }}</UiSwitch>
           </UiSection>
-        </template>
 
         </UiAccordion>
       </div>
@@ -3255,16 +3235,6 @@ onBeforeUnmount(() => {
 .cd-hint { flex: none; line-height: 1.5; }
 .cd-link { color: var(--oc-fg-accent); cursor: pointer; text-decoration: none; }
 .cd-link:hover { text-decoration: underline; }
-.drop { position: relative; width: 100%; height: 148px; border: 1px dashed var(--oc-border-strong); border-radius: var(--oc-radius-control); background: var(--oc-bg-base); overflow: hidden; }
-.drop.over { background-image: linear-gradient(var(--oc-bg-hover), var(--oc-bg-hover)); }
-.slash { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.slash line { stroke: var(--oc-border-strong); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.half { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--oc-space-2xs); border: 0; background: transparent; color: var(--oc-fg-default); }
-.half.model { padding-right: 50%; clip-path: polygon(0 0, 55% 0, 45% 100%, 0 100%); }
-.half.picture { padding-left: 50%; clip-path: polygon(55% 0, 100% 0, 100% 100%, 45% 100%); }
-.single .half.picture { padding-left: 0; clip-path: none; }
-.half:hover:not(:disabled) { background: var(--oc-bg-hover); }
-.half:disabled { opacity: var(--oc-opacity-disabled); }
 .obj-list { display: flex; flex-direction: column; gap: 2px; }
 .design-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .design-name { display: flex; align-items: center; gap: var(--oc-space-sm); min-width: 0; }
