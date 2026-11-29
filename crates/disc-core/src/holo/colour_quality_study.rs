@@ -2103,3 +2103,36 @@ fn study_fourier_optics() {
         println!("| old (self) | 0 | 0 | {:5.2} | {:5.2} | {:5.1} | {:5.2} | {:.3} |", m.neutral_c, m.mean_de_rel, m.mean_dh_deg, m.neutral_c, m.chroma_ratio);
     }
 }
+
+/// From which |g_t| some option is red-dominant (R above G and B, and R at least 0.05),
+/// before and after Fourier optics, at a few g_r.
+#[test]
+#[ignore]
+fn study_red_reach() {
+    let preset = reference_preset();
+    let bit_um = preset.channel_bit_length_nm * 1e-3;
+    let shared = shared_codebook(bit_um);
+    let n_swatch = swatch_codebook(bit_um).entries.len();
+    let specs = codebook_specs(&shared.0, bit_um, 0.0);
+    let old = build_responses_physics(&specs, n_swatch, DEFAULT_SIGMA_R, Physics { power: 0, angular_blur: false, adapted: false });
+    let new = &shared.1;
+    for gr in [0.0, 0.2, 0.4] {
+        let first = |r: &Responses| {
+            (0..=600).map(|i| i as f64 * 0.001).find(|&gt| {
+                (0..r.options - 1).any(|k| {
+                    let c = r.at(k, gt + 0.2, gr);
+                    c[0] > 0.05 && c[0] > 1.15 * c[1] && c[0] > 1.15 * c[2]
+                })
+            }).map(|g| g + 0.2)
+        };
+        let last_blue = |r: &Responses| {
+            (0..=800).rev().map(|i| i as f64 * 0.001).find(|&gt| {
+                (0..r.options - 1).any(|k| {
+                    let c = r.at(k, gt, gr);
+                    c[2] > 0.05 && c[2] > 1.15 * c[0] && c[2] > 1.15 * c[1]
+                })
+            })
+        };
+        println!("gr {gr}: red-dominant from |g_t| = old {:?}, new {:?}; blue-dominant up to old {:?}, new {:?}", first(&old), first(new), last_blue(&old), last_blue(new));
+    }
+}

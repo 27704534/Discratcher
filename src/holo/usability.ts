@@ -34,7 +34,7 @@ export function colourSuit(lamp: Vec3, distanceMm: number, x: number, y: number)
   const hi = Math.max(Math.abs(gl[0]), Math.abs(gc[0]), Math.abs(gr[0]))
   const radial = Math.max(Math.abs(gl[1]), Math.abs(gc[1]), Math.abs(gr[1])) / 0.46
   const agree = 1 - smooth(0.02, 0.085, Math.abs(gl[0] - gr[0]))
-  const reach = smooth(0.19, 0.25, lo) * (1 - smooth(0.48, 0.6, hi))
+  const reach = smooth(0.22, 0.28, lo) * (1 - smooth(0.48, 0.6, hi))
   const along = Math.min(1, Math.pow(0.33 / Math.max(Math.abs(gc[0]), 0.24), 1.5))
   return agree * reach * along * Math.exp(-0.5 * radial * radial)
 }
@@ -147,7 +147,7 @@ export function zonesMaterial(initialCropMap: Texture | null = null): ShaderMate
         float hi = max(abs(gl.x), max(abs(gc.x), abs(gr.x)));
         float grMax = max(abs(gl.y), max(abs(gc.y), abs(gr.y)));
         float agree = 1.0 - smoothstep(0.02, 0.085, abs(gl.x - gr.x));
-        float reach = smoothstep(0.19, 0.25, lo) * (1.0 - smoothstep(0.48, 0.60, hi));
+        float reach = smoothstep(0.22, 0.28, lo) * (1.0 - smoothstep(0.48, 0.60, hi));
         float effGt = min(1.0, pow(0.33 / max(abs(gc.x), 0.24), 1.5));
         float br = grMax / 0.46;
         return gl.x * gr.x <= 0.0 ? 0.0 : agree * reach * effGt * exp(-0.5 * br * br);

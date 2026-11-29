@@ -543,7 +543,7 @@ pub fn colour_suit(opts: &Options, lamp_mm: V3, at: [f64; 2]) -> f64 {
     let hi = gl.0.abs().max(gc.0.abs()).max(gr.0.abs());
     let radial = gl.1.abs().max(gc.1.abs()).max(gr.1.abs()) / 0.46;
     let agree = 1.0 - smooth(0.02, 0.085, (gl.0 - gr.0).abs());
-    let reach = smooth(0.19, 0.25, lo) * (1.0 - smooth(0.48, 0.60, hi));
+    let reach = smooth(0.22, 0.28, lo) * (1.0 - smooth(0.48, 0.60, hi));
     let along = (0.33 / gc.0.abs().max(0.24)).powf(1.5).min(1.0);
     agree * reach * along * (-0.5 * radial * radial).exp()
 }
