@@ -149,7 +149,8 @@ export function createFlatPictures(groupFor: (positionId: string) => Group, redr
   const entries = new Map<string, Entry>()
   const loader = new TextureLoader()
   const square = new BufferGeometry().setAttribute('position', new Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3))
-  const outlineMaterial = new LineBasicMaterial({ color: 0x9045f9, depthTest: false })
+  // Transparent, so `renderOrder` puts it over the (transparent) pictures.
+  const outlineMaterial = new LineBasicMaterial({ color: 0x9045f9, transparent: true, depthTest: false })
   const plane = new PlaneGeometry(1, 1)
 
   function drop(id: string, e: Entry) {
@@ -191,7 +192,7 @@ export function createFlatPictures(groupFor: (positionId: string) => Group, redr
         mesh.userData.imageId = img.id
         const outline = new LineLoop(square, outlineMaterial)
         outline.raycast = () => {}
-        outline.renderOrder = 10
+        outline.renderOrder = 49
         mesh.add(outline)
         e = { mesh, outline, url: '', texture: null, img: null, across }
         entries.set(img.id, e)

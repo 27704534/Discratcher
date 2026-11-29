@@ -77,13 +77,17 @@ export function createPictureFrame(groupFor: (positionId: string) => Group) {
   const root = new Group()
   root.visible = false
 
+  // Transparent like the pictures: three draws every opaque thing before any transparent one,
+  // whatever `renderOrder` says, so an opaque frame would sit under the other pictures.
   const lineMat = new LineBasicMaterial({
     color: ACCENT_HEX,
+    transparent: true,
     depthTest: false,
     depthWrite: false,
   })
   const fillMat = new MeshBasicMaterial({
     color: FILL_HEX,
+    transparent: true,
     side: DoubleSide,
     depthTest: false,
     depthWrite: false,
@@ -135,6 +139,7 @@ export function createPictureFrame(groupFor: (positionId: string) => Group) {
     const group = new Group()
     const borderMat = new MeshBasicMaterial({
       color: ACCENT_HEX,
+      transparent: true,
       side: DoubleSide,
       depthTest: false,
       depthWrite: false,
