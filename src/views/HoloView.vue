@@ -449,9 +449,20 @@
                 </span>
               </div>
             </div>
-            <div class="add-row">
-              <UiButton variant="ghost" :icon="mdiPlus" :disabled="loadingMesh || !!s.job || position.spin" :data-tooltip="position.spin ? t('holo.spinNoModels') : undefined" @click="addModelFromPicker">{{ t('holo.addModel') }}</UiButton>
-              <UiButton variant="ghost" :icon="mdiImagePlusOutline" :disabled="imagesFull || !!s.job" :data-tooltip="imagesFull ? t('carve.full') : undefined" @click="addImage">{{ t('holo.addImage') }}</UiButton>
+            <!-- Split by a slash through the middle: a model on the left, a picture on the right. Full
+                 height while the position is empty, a strip once it holds something. -->
+            <div class="drop" :class="{ over: dropHover, single: position.spin, compact: position.items.length > 0 }">
+              <button v-if="!position.spin" type="button" class="half model" :disabled="loadingMesh || !!s.job" @click="addModelFromPicker">
+                <UiIcon :path="mdiCubeOutline" :size="24" />
+                <span class="title">{{ t('holo.addModel') }}</span>
+                <span class="formats small muted">OBJ / GLB / glTF</span>
+              </button>
+              <button type="button" class="half picture" :disabled="imagesFull || !!s.job" :data-tooltip="imagesFull ? t('carve.full') : undefined" @click="addImage">
+                <UiIcon :path="mdiImagePlusOutline" :size="24" />
+                <span class="title">{{ t('holo.addImage') }}</span>
+                <span class="formats small muted">PNG / JPG / WebP</span>
+              </button>
+              <svg v-if="!position.spin" class="slash" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><line x1="55" y1="0" x2="45" y2="100" /></svg>
             </div>
 
             <template v-if="selectedImage">
@@ -3245,8 +3256,19 @@ onBeforeUnmount(() => {
 .start .lead.missing, .start .said.missing { color: var(--oc-fg-warning); }
 .start .group { display: flex; flex-direction: column; gap: var(--oc-space-xs); }
 .image-controls { display: flex; flex-direction: column; gap: var(--oc-space-md); }
-.add-row { display: flex; gap: var(--oc-space-2xs); }
-.add-row > * { flex: 1; }
+.drop { position: relative; width: 100%; height: 148px; border: 1px dashed var(--oc-border-strong); border-radius: var(--oc-radius-control); background: var(--oc-bg-base); overflow: hidden; transition: height var(--oc-duration-layout) var(--oc-ease); }
+.drop.compact { height: 72px; }
+.drop.compact .formats { display: none; }
+.half .formats { white-space: nowrap; }
+.drop.over { background-image: linear-gradient(var(--oc-bg-hover), var(--oc-bg-hover)); }
+.slash { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.slash line { stroke: var(--oc-border-strong); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.half { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--oc-space-2xs); border: 0; background: transparent; color: var(--oc-fg-default); }
+.half.model { padding-right: 56%; clip-path: polygon(0 0, 55% 0, 45% 100%, 0 100%); }
+.half.picture { padding-left: 56%; clip-path: polygon(55% 0, 100% 0, 100% 100%, 45% 100%); }
+.single .half.picture { padding-left: 0; clip-path: none; }
+.half:hover:not(:disabled) { background: var(--oc-bg-hover); }
+.half:disabled { opacity: var(--oc-opacity-disabled); }
 .crop-add-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--oc-space-2xs); }
 img.thumb { object-fit: cover; }
 .obj-row { display: flex; align-items: center; gap: var(--oc-space-sm); height: 40px; padding: 0 var(--oc-space-2xs) 0 var(--oc-space-xs); border-radius: var(--oc-radius-control); cursor: pointer; user-select: none; }
