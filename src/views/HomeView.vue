@@ -38,28 +38,20 @@ const s = useStudio()
 .welcome { color: var(--oc-fg-muted); font-size: var(--oc-text-lg); letter-spacing: 0.14em; }
 h1 { display: flex; align-items: baseline; height: calc(var(--big) * 1.24); margin: var(--oc-space-xs) 0 var(--oc-space-md) -0.04em; font-family: 'SF Pro Display', var(--oc-font-sans); font-size: var(--big); font-weight: 600; line-height: 1.24; letter-spacing: -0.035em; color: var(--oc-hero-ink); text-shadow: var(--oc-hero-text-shadow); }
 .mark { width: 0.55em; height: 0.71em; margin-right: 0.02em; }
-.mark :deep(path) { stroke-width: 1.4px; vector-effect: non-scaling-stroke; }
 /* The disc's rainbow, sliding by. A text shadow would paint over its letters; a filter does not. */
 .sc { background: var(--oc-hero-gradient) 0 0 / 220% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: none; filter: var(--oc-hero-press-filter); animation: sc-slide 9s linear infinite; }
 @keyframes sc-slide { to { background-position: -220% 0; } }
-/* "Disc" and "scratcher" share their "sc", so one word gives way to the other around it, drawn
-   hollow while it does. Its outline is always on under the fill (WebKit cannot animate one):
-   emptying the fill is what shows it. */
-.di, .rest { -webkit-text-stroke: 1.4px var(--oc-hero-ink); animation: 8s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+/* "Disc" and "scratcher" share their "sc", so one word gives way to the other around it. */
+.di, .rest { animation: 8s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
 .di { animation-name: grow-first; }
 .rest { animation-name: grow-last; }
-.di .mark :deep(path) { animation: 8s cubic-bezier(0.65, 0, 0.35, 1) infinite mark-hollow; }
 @keyframes grow-first {
-  0%, 42%, 100% { font-size: var(--big); color: var(--oc-hero-ink); text-shadow: var(--oc-hero-text-shadow); }
-  50%, 92% { font-size: var(--small); color: transparent; text-shadow: none; }
+  0%, 42%, 100% { font-size: var(--big); }
+  50%, 92% { font-size: var(--small); }
 }
 @keyframes grow-last {
-  0%, 42%, 100% { font-size: var(--small); color: transparent; text-shadow: none; }
-  50%, 92% { font-size: var(--big); color: var(--oc-hero-ink); text-shadow: var(--oc-hero-text-shadow); }
-}
-@keyframes mark-hollow {
-  0%, 42%, 100% { fill: currentColor; stroke: transparent; }
-  50%, 92% { fill: transparent; stroke: var(--oc-hero-ink); }
+  0%, 42%, 100% { font-size: var(--small); }
+  50%, 92% { font-size: var(--big); }
 }
 .lede { max-width: 26em; color: var(--oc-fg-default); font-size: var(--oc-text-lg); line-height: 1.6; text-shadow: var(--oc-stage-text-shadow); }
 .actions { display: flex; gap: var(--oc-space-sm); margin-top: 28px; }
@@ -69,6 +61,6 @@ h1 { display: flex; align-items: baseline; height: calc(var(--big) * 1.24); marg
 .specs dt { color: var(--oc-fg-subtle); font-size: var(--oc-text-xs); letter-spacing: 0.1em; }
 .specs dd { margin: 0; color: var(--oc-fg-muted); }
 @media (prefers-reduced-motion: reduce) {
-  .di, .rest, .sc, .mark :deep(path) { animation: none !important; }
+  .di, .rest, .sc { animation: none !important; }
 }
 </style>
