@@ -16,7 +16,7 @@
 //! `|g_t| <= 0.48`) and high-frequency bright lines (`1.17..1.25` per µm) without altering
 //! the 12-entry swatch codebook.
 
-use super::efm;
+use super::efm_plus;
 use crate::rng::SplitMix64;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -92,7 +92,7 @@ fn band_power(trans: &[u32], bit_um: f64) -> Vec<f64> {
 
 /// Is the whole run choice free from a SYNC code on?
 pub fn choice_free(bytes: &[u8]) -> bool {
-    efm::encode_after_sync(bytes).choices.is_empty()
+    efm_plus::encode_after_sync(bytes).choices.is_empty()
 }
 
 struct Scored {
@@ -102,12 +102,12 @@ struct Scored {
 }
 
 fn score(bytes: &[u8], f0: f64, bit_um: f64) -> Option<Scored> {
-    let e = efm::encode_after_sync(bytes);
+    let e = efm_plus::encode_after_sync(bytes);
     if !e.choices.is_empty() {
         return None;
     }
     let core = &e.codes[..CORE_BYTES];
-    let p = band_power(&efm::transitions(core), bit_um);
+    let p = band_power(&efm_plus::transitions(core), bit_um);
     let total: f64 = p.iter().sum();
     let inside: f64 = p
         .iter()
@@ -116,7 +116,7 @@ fn score(bytes: &[u8], f0: f64, bit_um: f64) -> Option<Scored> {
         .map(|(_, v)| v)
         .sum();
     let purity = inside / total.max(1e-12);
-    let (_, peak) = efm::dsv(&efm::nrzi(&e.codes));
+    let (_, peak) = efm_plus::dsv(&efm_plus::nrzi(&e.codes));
     let cost = -purity + 0.004 * (peak - DSV_SOFT).max(0) as f64;
     Some(Scored { cost, purity, dsv_peak: peak })
 }
@@ -226,10 +226,10 @@ pub fn periodic_entries(bit_um: f64) -> Vec<Entry> {
         .iter()
         .map(|motif| {
             let bytes: Vec<u8> = (0..ENTRY_BYTES).map(|i| motif[i % motif.len()]).collect();
-            let e = efm::encode_after_sync(&bytes);
+            let e = efm_plus::encode_after_sync(&bytes);
             debug_assert!(e.choices.is_empty(), "periodic motif {motif:02X?} must be choice free");
-            let (_, dsv_peak) = efm::dsv(&efm::nrzi(&e.codes));
-            let p = band_power(&efm::transitions(&e.codes[..CORE_BYTES]), bit_um);
+            let (_, dsv_peak) = efm_plus::dsv(&efm_plus::nrzi(&e.codes));
+            let p = band_power(&efm_plus::transitions(&e.codes[..CORE_BYTES]), bit_um);
             let total: f64 = p.iter().sum();
             let (best_k, _) = p
                 .iter()
@@ -287,17 +287,17 @@ mod tests {
             assert_eq!(e.bytes.len(), ENTRY_BYTES, "entry {i} length");
             assert!(e.bytes.iter().all(|&b| b >= 0x58), "entry {i} byte below 0x58");
             // Verify both 91-byte (first-half) and 81-byte (second-half) sync frames by encoding.
-            let enc91 = efm::encode_after_sync(&e.bytes);
+            let enc91 = efm_plus::encode_after_sync(&e.bytes);
             assert!(enc91.choices.is_empty(), "entry {i} has 91B choices: {:?}", enc91.choices);
-            assert!(efm::rll_ok(&enc91.codes), "entry {i} violates 91B RLL");
-            let (_, dsv91) = efm::dsv(&efm::nrzi(&enc91.codes));
+            assert!(efm_plus::rll_ok(&enc91.codes), "entry {i} violates 91B RLL");
+            let (_, dsv91) = efm_plus::dsv(&efm_plus::nrzi(&enc91.codes));
             assert_eq!(dsv91, e.dsv_peak);
             assert!(dsv91 <= DSV_SOFT, "entry {i} 91B dsv {dsv91} > {DSV_SOFT}");
 
-            let enc81 = efm::encode_after_sync(&e.bytes[..CORE_BYTES]);
+            let enc81 = efm_plus::encode_after_sync(&e.bytes[..CORE_BYTES]);
             assert!(enc81.choices.is_empty(), "entry {i} has 81B choices: {:?}", enc81.choices);
-            assert!(efm::rll_ok(&enc81.codes), "entry {i} violates 81B RLL");
-            let (_, dsv81) = efm::dsv(&efm::nrzi(&enc81.codes));
+            assert!(efm_plus::rll_ok(&enc81.codes), "entry {i} violates 81B RLL");
+            let (_, dsv81) = efm_plus::dsv(&efm_plus::nrzi(&enc81.codes));
             assert!(dsv81 <= DSV_SOFT, "entry {i} 81B dsv {dsv81} > {DSV_SOFT}");
 
             assert!(e.purity > 0.45, "entry {i} f0={} purity={}", e.f0, e.purity);

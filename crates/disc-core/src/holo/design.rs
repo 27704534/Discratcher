@@ -22,7 +22,7 @@
 //! preserves the legacy far-field model with light at `light_deg` and no radial envelope.
 
 use super::codebook::{self, Codebook, CORE_BYTES};
-use super::efm;
+use super::efm_plus;
 use super::frame::{frame_slots, main_byte_bit};
 use super::optics::{self, Spectrum};
 use super::scene;
@@ -274,13 +274,13 @@ impl Responses {
 /// stream, encoded in prescribed States. Close enough for a background.
 pub fn plain_spectrum(bit_um: f64) -> Spectrum {
     let lut = build_scrambler_lut();
-    let e = efm::encode_after_sync(&lut[0][..1024]);
-    optics::spectrum(&efm::transitions(&e.codes), 1024 * 16, bit_um, 0.0)
+    let e = efm_plus::encode_after_sync(&lut[0][..1024]);
+    optics::spectrum(&efm_plus::transitions(&e.codes), 1024 * 16, bit_um, 0.0)
 }
 
 pub fn entry_spectrum(bytes: &[u8], bit_um: f64) -> Spectrum {
-    let e = efm::encode_after_sync(&bytes[..CORE_BYTES]);
-    optics::spectrum(&efm::transitions(&e.codes), CORE_BYTES as u32 * 16, bit_um, 0.0)
+    let e = efm_plus::encode_after_sync(&bytes[..CORE_BYTES]);
+    optics::spectrum(&efm_plus::transitions(&e.codes), CORE_BYTES as u32 * 16, bit_um, 0.0)
 }
 
 /// Build responses for `cb` + plain data, normalising luminance to the peak of the first

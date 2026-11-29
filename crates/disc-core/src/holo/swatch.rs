@@ -225,7 +225,7 @@ pub fn audit(path: &Path, lay: &SwatchLayout) -> Result<u64, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::holo::efm;
+    use crate::holo::efm_plus;
     use crate::holo::frame::main_byte_slot;
     use crate::preset::reference_preset;
 
@@ -262,7 +262,7 @@ mod tests {
         for slot in slots.iter().filter(|s| s.after_sync) {
             let run = &s[slot.first..slot.first + slot.len];
             assert_eq!(run, &bytes[..slot.len]);
-            assert!(efm::encode_after_sync(run).choices.is_empty());
+            assert!(efm_plus::encode_after_sync(run).choices.is_empty());
             assert_eq!(main_byte_slot(slot.first).1, 0);
         }
     }

@@ -230,15 +230,15 @@ mod tests {
 #[cfg(test)]
 mod look {
     use super::*;
-    use crate::holo::{design, efm, swatch};
+    use crate::holo::{design, efm_plus, swatch};
 
     fn naive_spectrum(bytes: &[u8], bit_um: f64) -> Spectrum {
         // The run repeated through main data without regard to frames: inside a frame it
         // starts at some other offset. Take one rotation, encoded from the SYNC state.
         let n = 2 * 91;
         let run: Vec<u8> = (0..n).map(|i| bytes[(i + 37) % bytes.len()]).collect();
-        let e = efm::encode_after_sync(&run);
-        optics::spectrum(&efm::transitions(&e.codes), n as u32 * 16, bit_um, 0.0)
+        let e = efm_plus::encode_after_sync(&run);
+        optics::spectrum(&efm_plus::transitions(&e.codes), n as u32 * 16, bit_um, 0.0)
     }
 
     /// `SWATCH=layout.json HOLO_OUT=out.png SCENE='{json}' W=1080 H=1440 cargo test -p

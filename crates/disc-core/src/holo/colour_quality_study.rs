@@ -9,7 +9,7 @@ use super::design::{
     entry_spectrum, groove_rainbow, plain_spectrum, shared_codebook, solve_simplex_qp,
     swatch_codebook, Responses, DEFAULT_SIGMA_R, DEFAULT_SOURCE_BLUR, G_MAX,
 };
-use super::efm;
+use super::efm_plus;
 use super::frame::{frame_slots, main_byte_bit, FRAMES_PER_SECTOR, FRAME_BITS};
 use super::lightfield::{Illuminant, PLAIN_LEAK};
 use super::model3d::scene_to_disc;
@@ -270,13 +270,13 @@ fn codebook_specs(cb: &Codebook, bit_um: f64, edge_um: f64) -> Vec<Spectrum> {
         .entries
         .iter()
         .map(|e| {
-            let enc = efm::encode_after_sync(&e.bytes[..CORE_BYTES]);
-            optics::spectrum(&efm::transitions(&enc.codes), CORE_BYTES as u32 * 16, bit_um, edge_um)
+            let enc = efm_plus::encode_after_sync(&e.bytes[..CORE_BYTES]);
+            optics::spectrum(&efm_plus::transitions(&enc.codes), CORE_BYTES as u32 * 16, bit_um, edge_um)
         })
         .collect();
     let lut = crate::ecma267::build_scrambler_lut();
-    let enc_p = efm::encode_after_sync(&lut[0][..1024]);
-    specs.push(optics::spectrum(&efm::transitions(&enc_p.codes), 1024 * 16, bit_um, edge_um));
+    let enc_p = efm_plus::encode_after_sync(&lut[0][..1024]);
+    specs.push(optics::spectrum(&efm_plus::transitions(&enc_p.codes), 1024 * 16, bit_um, edge_um));
     specs
 }
 
@@ -575,9 +575,9 @@ fn build_dense_efm_codebook(bit_um: f64) -> Codebook {
         for tz in 0..=10u32 {
             let mut list = Vec::new();
             for b in 88u8..=255u8 {
-                let (c, ns) = efm::main_code(b, s);
+                let (c, ns) = efm_plus::main_code(b, s);
                 if s == 1 || s == 4 {
-                    let alt = efm::main_code(b, 5 - s).0;
+                    let alt = efm_plus::main_code(b, 5 - s).0;
                     let z = tz + alt.leading_zeros();
                     if (2..=10).contains(&z) {
                         continue;
@@ -622,15 +622,15 @@ fn build_dense_efm_codebook(bit_um: f64) -> Codebook {
         .par_iter()
         .filter_map(|m| {
             let bytes: Vec<u8> = (0..ENTRY_BYTES).map(|i| m[i % m.len()]).collect();
-            let enc = efm::encode_after_sync(&bytes);
-            if !enc.choices.is_empty() || !efm::rll_ok(&enc.codes) {
+            let enc = efm_plus::encode_after_sync(&bytes);
+            if !enc.choices.is_empty() || !efm_plus::rll_ok(&enc.codes) {
                 return None;
             }
-            let (_, dsv_peak) = efm::dsv(&efm::nrzi(&enc.codes));
+            let (_, dsv_peak) = efm_plus::dsv(&efm_plus::nrzi(&enc.codes));
             if dsv_peak > 60 {
                 return None;
             }
-            let spec = optics::spectrum(&efm::transitions(&enc.codes[..CORE_BYTES]), CORE_BYTES as u32 * 16, bit_um, 0.0);
+            let spec = optics::spectrum(&efm_plus::transitions(&enc.codes[..CORE_BYTES]), CORE_BYTES as u32 * 16, bit_um, 0.0);
             let mut best_k = 0usize;
             let mut best_p = 0.0f32;
             let mut total = 0.0f64;
@@ -685,8 +685,8 @@ fn build_dense_efm_codebook(bit_um: f64) -> Codebook {
     println!("  | f0 (/um) | purity | dsv | motif (first 6B) | norm_peak_Y (approx) |");
     println!("  |---:|---:|---:|---|---:|");
     for e in &entries {
-        let enc = efm::encode_after_sync(&e.bytes[..CORE_BYTES]);
-        let sp = optics::spectrum(&efm::transitions(&enc.codes), CORE_BYTES as u32 * 16, bit_um, 0.0);
+        let enc = efm_plus::encode_after_sync(&e.bytes[..CORE_BYTES]);
+        let sp = optics::spectrum(&efm_plus::transitions(&enc.codes), CORE_BYTES as u32 * 16, bit_um, 0.0);
         let pk = sp.s.iter().copied().fold(0.0f32, f32::max);
         println!(
             "  | {:.3} | {:.3} | {:2} | {:02X?} | {:.2} (raw S) |",
@@ -724,8 +724,8 @@ fn build_ideal_rll_spectra(bit_um: f64, edge_um: f64) -> Vec<Spectrum> {
     }
     // Append plain spectrum as last option
     let lut = crate::ecma267::build_scrambler_lut();
-    let enc_p = efm::encode_after_sync(&lut[0][..1024]);
-    specs.push(optics::spectrum(&efm::transitions(&enc_p.codes), 1024 * 16, bit_um, edge_um));
+    let enc_p = efm_plus::encode_after_sync(&lut[0][..1024]);
+    specs.push(optics::spectrum(&efm_plus::transitions(&enc_p.codes), 1024 * 16, bit_um, edge_um));
     specs
 }
 
@@ -813,8 +813,8 @@ fn colour_quality_study() {
     println!("|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
     for (j, e) in cb.entries.iter().enumerate() {
         let kind = if j < n_swatch { "SA" } else { "Periodic" };
-        let enc = efm::encode_after_sync(&e.bytes[..CORE_BYTES]);
-        let lv = efm::nrzi(&enc.codes);
+        let enc = efm_plus::encode_after_sync(&e.bytes[..CORE_BYTES]);
+        let lv = efm_plus::nrzi(&enc.codes);
         let duty = lv.iter().filter(|&&b| b).count() as f64 / lv.len() as f64;
         let spec = entry_spectrum(&e.bytes, bit_um);
         let raw_peak = spec.s.iter().copied().fold(0.0f32, f32::max);

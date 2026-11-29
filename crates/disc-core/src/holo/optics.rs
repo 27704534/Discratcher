@@ -154,13 +154,13 @@ pub fn deg(x: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::holo::efm;
+    use crate::holo::efm_plus;
 
     const BIT_UM: f64 = 0.1333;
 
     fn spec_of(bytes: &[u8]) -> Spectrum {
-        let e = efm::encode_after_sync(bytes);
-        spectrum(&efm::transitions(&e.codes), bytes.len() as u32 * 16, BIT_UM, 0.0)
+        let e = efm_plus::encode_after_sync(bytes);
+        spectrum(&efm_plus::transitions(&e.codes), bytes.len() as u32 * 16, BIT_UM, 0.0)
     }
 
     #[test]

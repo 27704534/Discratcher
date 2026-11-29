@@ -8,7 +8,7 @@
 //! to the drive. A run with neither case is "choice free": its marks are fixed by the
 //! bytes alone, up to an overall polarity, which no diffraction spectrum can see.
 
-use super::efm_tables::{MAIN, SUBST};
+use super::efm_plus_tables::{MAIN, SUBST};
 
 /// The State after any SYNC code: every SYNC code ends in a ONE.
 pub const STATE_AFTER_SYNC: u8 = 1;
