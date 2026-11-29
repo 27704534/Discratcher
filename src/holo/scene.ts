@@ -5,6 +5,7 @@ import {
   DEFAULT_DATA_OUTER_MM,
   DEFAULT_OBJECT_DEPTH_MM,
   DEFAULT_OBJECT_SCALE_MM,
+  DEFAULT_DISTANCE_MM,
   LAMP_HELD_MM,
   type Vec3,
 } from './constants'
@@ -194,6 +195,8 @@ export interface HoloScene {
   /** The positions' pictures. */
   images: HoloImage[]
   lampMm?: Vec3
+  /** How far the eye is from the disc, mm. With `lampMm`, the lighting the design is solved for. */
+  distanceMm?: number
   oneEye?: boolean
   /** A line about the design, saved with it; absent when empty. */
   description?: string
@@ -256,6 +259,7 @@ export function cloneScene(scene: HoloScene): HoloScene {
   return {
     version: SCENE_VERSION,
     ...(scene.lampMm ? { lampMm: [...scene.lampMm] as Vec3 } : {}),
+    ...(scene.distanceMm != null ? { distanceMm: scene.distanceMm } : {}),
     ...(scene.oneEye ? { oneEye: true } : {}),
     ...(scene.description ? { description: scene.description } : {}),
     positions: scene.positions.map((p) => ({ ...p, crops: p.crops.map((c) => cloneCrop(c)), order: [...p.order] })),
@@ -540,6 +544,8 @@ export function validateScene(raw: unknown): HoloScene {
   return {
     ...scene,
     ...(Array.isArray(rec.lampMm) ? { lampMm: asVec3(rec.lampMm, LAMP_HELD_MM) } : {}),
+    // A design from before the distance was saved was solved at the usual one.
+    distanceMm: typeof rec.distanceMm === 'number' && Number.isFinite(rec.distanceMm) ? Math.round(Math.min(600, Math.max(150, rec.distanceMm))) : DEFAULT_DISTANCE_MM,
     ...(rec.oneEye === true ? { oneEye: true } : {}),
     ...(typeof rec.description === 'string' && rec.description.trim() ? { description: rec.description.trim() } : {}),
   }

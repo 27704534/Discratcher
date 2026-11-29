@@ -732,6 +732,7 @@
               :max="600"
               :step="10"
               :format="mm"
+              @pointerdown="beginControlEdit"
               @update:model-value="setDistance"
             />
             <UiSwitch :model-value="!!scene.oneEye" @update:model-value="setOneEye">{{ t('holo.oneEye') }}</UiSwitch>
@@ -2322,18 +2323,23 @@ function setDistance(v: number) {
 
 const cm = (x: number) => t('holo.cm', { n: Math.round(Math.abs(x) / 5) / 2 })
 
-// The lamp belongs to the scene, so it is saved, opened and undone with it.
+// The lamp and the eye's distance belong to the scene, so they are saved, opened and undone with
+// it; a preset's name is only read off them.
 watch(() => [...opts.lampMm], (v) => {
   if (String(v) !== String(scene.value.lampMm)) scene.value.lampMm = [...v] as Vec3
 }, { immediate: true })
+watch(() => opts.distanceMm, (v) => {
+  if (scene.value.distanceMm !== v) scene.value.distanceMm = v
+}, { immediate: true })
 watch(() => scene.value, (sc) => {
+  if (sc.distanceMm == null) sc.distanceMm = opts.distanceMm
+  else opts.distanceMm = sc.distanceMm
   if (!sc.lampMm) sc.lampMm = [...opts.lampMm] as Vec3
   else if (String(sc.lampMm) !== String(opts.lampMm)) {
-    const at = sc.lampMm
-    opts.lampMm = [...at]
-    syncCylindricalFromLampMm(at)
-    opts.lampPreset = matchLampPreset(at, opts.distanceMm)
+    opts.lampMm = [...sc.lampMm]
+    syncCylindricalFromLampMm(sc.lampMm)
   }
+  opts.lampPreset = matchLampPreset(opts.lampMm, opts.distanceMm)
 })
 
 // ---- Designs: a folder holding design.json and every file the design uses ----

@@ -661,7 +661,8 @@ fn solve_colour_cell(x: f64, y: f64, rgb: [f32; 3], exposure: f64, poses: &[(V3,
 pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, preset: &DiscGeometryPreset) -> Result<Solution, String> {
     const KEEP: usize = 16;
     static CACHE: Mutex<Vec<(String, Arc<Patch>)>> = Mutex::new(Vec::new());
-    let opts = Options { grid: opts.grid.clamp(64, 1024), ..opts.clone() };
+    // The design says where the lamp and the eye are; the options only fill in what it leaves out.
+    let opts = Options { grid: opts.grid.clamp(64, 1024), distance_mm: scene.distance_mm.filter(|d| d.is_finite() && *d > 0.0).unwrap_or(opts.distance_mm), ..opts.clone() };
     let lamp = scene.lamp_mm.unwrap_or(LAMP_MM);
     let positions = positions(scene);
     let pos_crops: Vec<flat::PositionCrop> = positions
@@ -892,7 +893,7 @@ mod tests {
 
     fn scene(phis: &[f64], objects: Vec<SceneObject>) -> Scene {
         let positions = phis.iter().enumerate().map(|(i, &phi_deg)| pos(&i.to_string(), phi_deg, 30.0)).collect();
-        Scene { version: model3d::SCENE_VERSION, objects, lamp_mm: None, one_eye: false, description: None, positions, images: vec![] }
+        Scene { version: model3d::SCENE_VERSION, objects, lamp_mm: None, distance_mm: None, one_eye: false, description: None, positions, images: vec![] }
     }
 
     #[test]
@@ -959,7 +960,7 @@ mod tests {
         let sc = Scene {
             version: model3d::SCENE_VERSION,
             objects: vec![],
-            lamp_mm: None,
+            lamp_mm: None, distance_mm: None,
             one_eye: false, description: None,
             positions: vec![pos("a", 0.0, 30.0)],
             images: vec![picture("kept", "a"), picture("orphan", "gone")],
@@ -1021,7 +1022,7 @@ mod tests {
             layer: crate::artwork::Layer { path: path.to_string_lossy().into(), x: 0.0, y: -41.0 / across, size: 28.0 / across, ..crate::artwork::Layer::plain() },
         };
         let spinning = Position { spin: true, ..pos("0", 0.0, 90.0) };
-        let sc = Scene { version: model3d::SCENE_VERSION, objects: vec![], lamp_mm: Some(top_lamp), one_eye: false, description: None, positions: vec![spinning], images: vec![picture] };
+        let sc = Scene { version: model3d::SCENE_VERSION, objects: vec![], lamp_mm: Some(top_lamp), distance_mm: None, one_eye: false, description: None, positions: vec![spinning], images: vec![picture] };
         let sol = solve(&sc, &opts, cb, resp, &preset).unwrap();
         let seen = |x: f64, y: f64, hx: f64, angle: f64| -> [f64; 3] {
             let (eye, lamp) = eye_and_lamp(&opts, top_lamp, hx, angle);
@@ -1102,7 +1103,7 @@ mod tests {
         let sc_colour = Scene {
             version: model3d::SCENE_VERSION,
             objects: vec![],
-            lamp_mm: Some(top_lamp),
+            lamp_mm: Some(top_lamp), distance_mm: None,
             one_eye: false, description: None,
             positions: vec![pos("0", 0.0, 90.0)],
             images: vec![make_pic(true)],
@@ -1147,7 +1148,7 @@ mod tests {
         let sc_rgbw = Scene {
             version: model3d::SCENE_VERSION,
             objects: vec![],
-            lamp_mm: Some(top_right),
+            lamp_mm: Some(top_right), distance_mm: None,
             one_eye: false, description: None,
             positions: vec![pos("0", 0.0, 90.0)],
             images: vec![make_rgbw(Some(0.6))],
@@ -1172,7 +1173,7 @@ mod tests {
             let sc = Scene {
                 version: model3d::SCENE_VERSION,
                 objects: vec![],
-                lamp_mm: Some(top_lamp),
+                lamp_mm: Some(top_lamp), distance_mm: None,
                 one_eye: false, description: None,
                 positions: vec![pos("0", 0.0, 90.0)],
                 images: vec![make_rgbw(exposure)],
@@ -1203,7 +1204,7 @@ mod tests {
         let sc_mono = Scene {
             version: model3d::SCENE_VERSION,
             objects: vec![],
-            lamp_mm: None,
+            lamp_mm: None, distance_mm: None,
             one_eye: false, description: None,
             positions: vec![pos("0", 0.0, 90.0)],
             images: vec![make_pic(false)],
@@ -1261,7 +1262,7 @@ mod tests {
         let make_scene = |one_eye: bool| Scene {
             version: model3d::SCENE_VERSION,
             objects: vec![],
-            lamp_mm: Some(LAMP_MM),
+            lamp_mm: Some(LAMP_MM), distance_mm: None,
             one_eye,
             description: None,
             positions: vec![pos("0", 0.0, 90.0)],
@@ -1446,7 +1447,7 @@ mod tests {
                 version: model3d::SCENE_VERSION,
                 images: vec![],
                 objects: vec![obj.clone()],
-                lamp_mm: None,
+                lamp_mm: None, distance_mm: None,
                 one_eye: false, description: None,
                 positions: vec![pos("0", phi_deg, crop_deg)],
             };
@@ -1496,7 +1497,7 @@ mod tests {
                 SceneObject { scale_mm: [24.0; 3], ..star("0", 29.0, 29.0) },
                 SceneObject { scale_mm: [24.0; 3], ..star("1", -29.0, 29.0) },
             ],
-            lamp_mm: None,
+            lamp_mm: None, distance_mm: None,
             one_eye: false, description: None,
             positions: vec![
                 pos("0", 0.0, crop_deg),
@@ -1511,7 +1512,7 @@ mod tests {
             version: model3d::SCENE_VERSION,
             images: vec![],
             objects: vec![star("0", 0.0, 41.0), star("1", 0.0, 41.0)],
-            lamp_mm: None,
+            lamp_mm: None, distance_mm: None,
             one_eye: false, description: None,
             positions: vec![
                 Position {
@@ -1615,7 +1616,7 @@ mod tests {
             version: model3d::SCENE_VERSION,
             images: vec![],
             objects: vec![obj.clone()],
-            lamp_mm: Some(lamp),
+            lamp_mm: Some(lamp), distance_mm: None,
             one_eye: false, description: None,
             positions: vec![p0.clone()],
         };

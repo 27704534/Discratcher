@@ -528,7 +528,7 @@ mod tests {
                 },
             ],
             images: vec![SceneImage { id: "i".into(), name: "p".into(), width: 4, height: 4, position_id: "b".into(), colour: false, exposure: None, layer: Layer { path: picture.into(), ..Layer::plain() } }],
-            lamp_mm: None,
+            lamp_mm: None, distance_mm: None,
             one_eye: false, description: None,
         }
         .with_builtin()

@@ -670,6 +670,9 @@ pub struct Scene {
     /// Where the lamp stands, in scene space; the default when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lamp_mm: Option<[f64; 3]>,
+    /// How far the eye is from the disc, mm; the solve's own when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distance_mm: Option<f64>,
     /// Solve colour pictures for one eye (at the head centre) instead of across both eyes.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub one_eye: bool,
@@ -2540,7 +2543,7 @@ mod tests {
             parallax: 2.0,
             tilt_deg: 0.0,
         };
-        let scene = Scene { version: SCENE_VERSION, lamp_mm: None, one_eye: false, description: None, positions: vec![], images: vec![], objects: vec![
+        let scene = Scene { version: SCENE_VERSION, lamp_mm: None, distance_mm: None, one_eye: false, description: None, positions: vec![], images: vec![], objects: vec![
             obj(&std::env::var("MODEL").unwrap(), [0.0, 40.0, 0.0], [0.0; 3], 34.0),
             obj(BUILTIN_SAMPLE_PATH, [0.0, -41.0, 4.0], [0.0; 3], 26.0),
             obj(BUILTIN_SAMPLE_PATH, [41.0, 0.0, 0.0], [0.0; 3], 22.0),
@@ -2654,7 +2657,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("holo-scene-test-{}", std::process::id()));
         let scene = Scene {
             images: vec![],
-            version: SCENE_VERSION, lamp_mm: None, one_eye: false, description: None, positions: vec![],
+            version: SCENE_VERSION, lamp_mm: None, distance_mm: None, one_eye: false, description: None, positions: vec![],
             objects: vec![
                 SceneObject {
                     id: "star".into(),
