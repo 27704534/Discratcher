@@ -29,7 +29,7 @@
         </section>
       </div>
 
-      <UiButton v-if="update" variant="soft" :disabled="p.status === 'running'" @click="notesOpen = true">{{ t('update.available', { version: update.version }) }}</UiButton>
+      <UiButton v-if="update" class="update" variant="ghost" :icon="mdiArrowUpCircleOutline" :disabled="p.status === 'running'" data-tauri-drag-region="false" @click="notesOpen = true">{{ t('update.available', { version: update.version }) }}</UiButton>
 
       <div class="preset" data-tauri-drag-region="false">
         <UiSelect class="picker" filterable :label="t('presets.label')" :placeholder="t('presets.none')" :model-value="s.preset?.id ?? ''" :options="presetOptions" :disabled="!!s.job" @update:model-value="s.presetId = $event" @preview="preview" />
@@ -75,7 +75,7 @@
 </template>
 
 <script setup lang="ts">
-import { mdiArrowLeft, mdiClose, mdiContentSaveOutline, mdiEject, mdiExportVariant, mdiFire, mdiFolderOpenOutline, mdiGithub, mdiHomeOutline, mdiImageEditOutline, mdiImagePlusOutline, mdiMagnify, mdiMessageAlertOutline, mdiRulerSquareCompass, mdiTrashCanOutline, mdiWindowMaximize, mdiWindowMinimize, mdiWindowRestore } from '@mdi/js'
+import { mdiArrowLeft, mdiArrowUpCircleOutline, mdiClose, mdiContentSaveOutline, mdiEject, mdiExportVariant, mdiFire, mdiFolderOpenOutline, mdiGithub, mdiHomeOutline, mdiImageEditOutline, mdiImagePlusOutline, mdiMagnify, mdiMessageAlertOutline, mdiRulerSquareCompass, mdiTrashCanOutline, mdiWindowMaximize, mdiWindowMinimize, mdiWindowRestore } from '@mdi/js'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { call, isWindowMaximized, openInBrowser, windowControl } from '../api'
 import { labelOf, REPOSITORY_URL } from '../catalog'
@@ -249,6 +249,8 @@ onBeforeUnmount(() => {
 .brand.busy { color: var(--oc-fg-default); cursor: pointer; }
 .brand.busy:hover { background-color: var(--oc-bg-hover); }
 .right { display: flex; justify-content: flex-end; align-items: stretch; align-self: stretch; min-width: 0; gap: var(--oc-space-xs); }
+/* A newer release: centred like the picker beside it, and in the accent so it reads as news. */
+.update { align-self: center; background-color: var(--oc-bg-accent-subtle); color: var(--oc-fg-accent); }
 .preset { display: flex; align-items: center; align-self: center; gap: var(--oc-space-2xs); width: clamp(160px, 22vw, 260px); }
 .picker { flex: 1; min-width: 0; }
 .controls { display: flex; align-items: stretch; }
