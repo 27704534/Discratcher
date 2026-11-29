@@ -46,7 +46,8 @@ button, input, select { font: inherit; color: inherit; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* A list of rows on the stage: the calibration library's and the designer's recent designs alike.
-   Every row is one height; a square at its start, two lines, then its buttons. */
+   Every row is one height; a square at its start, two lines, then its buttons. A row that can be
+   chosen is chosen by clicking it anywhere: it lights on hover and stays lit while chosen. */
 .stage-list { display: flex; flex-direction: column; gap: var(--oc-card-gap); }
 .stage-row { height: var(--oc-row-height); display: flex; align-items: center; gap: var(--oc-space-sm); padding: 0 var(--oc-space-sm); border-radius: var(--oc-radius-control); background: var(--oc-bg-glass); box-shadow: var(--oc-glass-edge); backdrop-filter: blur(var(--oc-glass-blur)); }
 .stage-row[role='button'] { cursor: pointer; }

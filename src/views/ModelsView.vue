@@ -20,7 +20,19 @@
       <section v-for="g in groups" :key="g.key" class="group">
         <div class="small muted">{{ g.title }}</div>
         <div class="stage-list">
-          <div v-for="r in g.rows" :key="r.id" class="stage-row" :class="{ current: inUse(r) }" @pointerenter="s.discPreview = r.look" @pointerleave="s.discPreview = null">
+          <div
+            v-for="r in g.rows"
+            :key="r.id"
+            class="stage-row"
+            :class="{ current: inUse(r) }"
+            :role="r.preset ? 'button' : undefined"
+            :tabindex="r.preset ? 0 : undefined"
+            :aria-pressed="r.preset ? inUse(r) : undefined"
+            @click="r.preset && use(r)"
+            @keydown.enter.self="r.preset && use(r)"
+            @pointerenter="s.discPreview = r.look"
+            @pointerleave="s.discPreview = null"
+          >
             <span class="lead disc" aria-hidden="true">
               <span class="state" :class="r.state" :data-tooltip="stateLabel[r.state]"><UiIcon :path="stateIcon[r.state]" /></span>
             </span>
@@ -36,15 +48,7 @@
             </div>
             <span v-if="r.rating" class="rating small" :data-tooltip="t('models.rated', { n: r.rating.count })"><UiIcon :path="mdiStar" />{{ r.rating.average.toFixed(1) }}</span>
             <UiMenuButton v-if="r.preset" :icon="mdiDotsHorizontal" :label="t('models.more')" :actions="menuOf(r)" />
-            <UiButton
-              icon-only
-              :variant="!r.preset || inUse(r) ? 'solid' : 'soft'"
-              :icon="r.preset ? mdiCheck : mdiDownload"
-              :aria-label="t(!r.preset ? 'models.download' : inUse(r) ? 'models.inUse' : 'models.use')"
-              :aria-pressed="r.preset ? inUse(r) : undefined"
-              :disabled="!!saving"
-              @click="use(r)"
-            />
+            <UiButton v-if="!r.preset" icon-only variant="solid" :icon="mdiDownload" :aria-label="t('models.download')" :disabled="!!saving" @click="use(r)" />
           </div>
         </div>
       </section>
@@ -92,7 +96,7 @@
 </template>
 
 <script setup lang="ts">
-import { mdiAlertOutline, mdiCheck, mdiCheckCircleOutline, mdiDotsHorizontal, mdiCloudOutline, mdiDiscPlayer, mdiDownload, mdiExportVariant, mdiHarddisk, mdiInformationOutline, mdiOpenInNew, mdiPencilOutline, mdiRefresh, mdiShareVariantOutline, mdiStar, mdiTrashCanOutline } from '@mdi/js'
+import { mdiAlertOutline, mdiCheckCircleOutline, mdiDotsHorizontal, mdiCloudOutline, mdiDiscPlayer, mdiDownload, mdiExportVariant, mdiHarddisk, mdiInformationOutline, mdiOpenInNew, mdiPencilOutline, mdiRefresh, mdiShareVariantOutline, mdiStar, mdiTrashCanOutline } from '@mdi/js'
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { call, loadIndex, loadPreset, openInBrowser, pickDataPath } from '../api'
 import { byRating, issueOf, issueUrl, labelOf, matches, normalizeCode, sizeCm, sizeLabel, type CatalogEntry, type Rating } from '../catalog'

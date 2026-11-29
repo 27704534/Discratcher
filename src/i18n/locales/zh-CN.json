@@ -364,7 +364,6 @@
   "models.synced": "标定库已更新",
   "models.syncing": "正在同步标定库…",
   "models.title": "标定库",
-  "models.use": "使用",
   "models.viewShared": "查看贡献",
   "nav.calibrate": "标定",
   "nav.carve": "微雕",
@@ -512,6 +511,5 @@
   "settings.accentName.orange": "橙",
   "settings.accentName.pink": "粉",
   "models.more": "更多操作",
-  "update.previewDone": "开发模式：更新流程预览完成，未安装任何内容",
-  "models.inUse": "正在使用"
+  "update.previewDone": "开发模式：更新流程预览完成，未安装任何内容"
 }
