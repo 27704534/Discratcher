@@ -32,7 +32,7 @@ const s = useStudio()
 </script>
 
 <style scoped>
-.home { --big: clamp(58px, 7.4vw, 104px); --small: calc(var(--big) * 0.34); position: relative; flex: 1; min-width: 0; overflow: hidden; display: flex; align-items: center; }
+.home { --big: clamp(58px, 7.4vw, 104px); --small: calc(var(--big) * var(--oc-hero-small)); position: relative; flex: 1; min-width: 0; overflow: hidden; display: flex; align-items: center; }
 .hero { position: relative; display: flex; flex-direction: column; align-items: flex-start; padding-left: var(--oc-page-gutter); pointer-events: none; }
 .hero > * { pointer-events: auto; }
 .welcome { color: var(--oc-fg-muted); font-size: var(--oc-text-lg); letter-spacing: 0.14em; }
