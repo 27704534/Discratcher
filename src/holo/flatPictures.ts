@@ -6,6 +6,7 @@ import {
   LineBasicMaterial,
   LineLoop,
   LinearFilter,
+  LinearMipmapLinearFilter,
   Matrix4,
   Mesh,
   NearestFilter,
@@ -209,7 +210,10 @@ export function createFlatPictures(groupFor: (positionId: string) => Group, redr
         e.url = url
       }
       if (e.texture) {
+        // Pixelated samples each pixel's centre (the shader), so neighbouring screen pixels can
+        // jump a whole picture pixel: a mipmap would read that jump as minification and blur.
         e.texture.magFilter = img.pixelated ? NearestFilter : LinearFilter
+        e.texture.minFilter = img.pixelated ? NearestFilter : LinearMipmapLinearFilter
         e.texture.needsUpdate = true
       }
       const group = groupFor(img.positionId)
