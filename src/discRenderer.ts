@@ -134,7 +134,8 @@ vec3 backdrop(vec2 p) {
   vec2 q = p - uCenter.xy - vec2(0.05, 0.3);
   float pool = exp(-dot(q, q) * 0.9);
   vec3 dark = mix(vec3(0.010, 0.010, 0.013), vec3(0.042, 0.036, 0.066), pool);
-  vec3 light = mix(vec3(0.84, 0.85, 0.89), vec3(0.96, 0.95, 0.99), pool);
+  // Past 1 on purpose: the tone curve below brings it down to a near-white page.
+  vec3 light = mix(vec3(1.30, 1.31, 1.35), vec3(1.42, 1.42, 1.46), pool);
   vec3 c = mix(dark, light, uLight);
   return c;
 }
@@ -310,7 +311,7 @@ void main() {
 
   float plain = uArtMix * (1.0 - uFx) * shownArt.y * solid * smoothstep(22.7, 23.0, rr) * (1.0 - smoothstep(58.2, 58.5, rr));
 
-  float vignette = 1.0 - mix(0.34, 0.16, uLight) * smoothstep(0.7, 2.3, length(p * vec2(0.8, 1.0)));
+  float vignette = 1.0 - mix(0.34, 0.08, uLight) * smoothstep(0.7, 2.3, length(p * vec2(0.8, 1.0)));
   color = aces(color * vignette * 1.05);
   color = pow(color, vec3(1.0 / 2.2));
   // With the lights off the preview must show the image's own grey levels, untouched.

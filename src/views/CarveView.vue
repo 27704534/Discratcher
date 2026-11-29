@@ -455,7 +455,7 @@ a { color: var(--oc-fg-accent); cursor: pointer; }
 .overlay .frame { fill: none; stroke: var(--oc-accent); stroke-width: 1.5; }
 .overlay .handle { fill: #fff; stroke: var(--oc-accent); stroke-width: 1.5; pointer-events: all; }
 .overlay circle.handle { cursor: grab; }
-.hint { padding: var(--oc-space-2xs) var(--oc-space-md); border-radius: var(--oc-radius-pill); background: var(--oc-bg-glass); backdrop-filter: blur(18px); color: var(--oc-fg-default); }
+.hint { padding: var(--oc-space-2xs) var(--oc-space-md); border-radius: var(--oc-radius-pill); background: var(--oc-bg-glass); box-shadow: var(--oc-glass-edge); backdrop-filter: blur(18px); color: var(--oc-fg-default); }
 .spin { position: absolute; top: var(--oc-space-sm); right: var(--oc-space-md); }
 .float { position: absolute; right: var(--oc-space-md); bottom: var(--oc-space-sm); pointer-events: none; }
 .float.left { right: auto; left: var(--oc-space-md); }

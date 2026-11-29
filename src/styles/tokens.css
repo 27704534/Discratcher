@@ -33,6 +33,8 @@
   --oc-fg-danger: #f85149;
   /* Behind the pages, where the disc is lit. */
   --oc-bg-stage: #060607;
+  /* What sets a glass card off the stage: nothing on the dark one. */
+  --oc-glass-edge: none;
   /* A switch's knob while off. */
   --oc-knob: #cccccc;
   --oc-stage-text-shadow: 0 1px 14px rgba(0, 0, 0, 0.8);
@@ -81,7 +83,8 @@
   --oc-bg-danger-subtle: rgba(209, 67, 67, 0.1);
   --oc-bg-warning-subtle: rgba(183, 126, 24, 0.1);
   --oc-bg-success-subtle: rgba(31, 157, 104, 0.1);
-  --oc-bg-glass: rgba(255, 255, 255, 0.72);
+  --oc-bg-glass: rgba(255, 255, 255, 0.9);
+  --oc-glass-edge: 0 0 0 1px rgba(31, 36, 48, 0.05), 0 1px 2px rgba(31, 36, 48, 0.06);
   --oc-bg-modal-backdrop: rgba(31, 36, 48, 0.38);
   --oc-border-default: #dfe2ee;
   --oc-border-muted: #e8eaf2;
@@ -93,7 +96,7 @@
   --oc-fg-success: #1f9d68;
   --oc-fg-warning: #b77e18;
   --oc-fg-danger: #cf4444;
-  --oc-bg-stage: #e9ebf1;
+  --oc-bg-stage: #eff0f4;
   --oc-stage-text-shadow: 0 1px 14px rgba(255, 255, 255, 0.9);
   --oc-shadow-sm: 0 1px 2px rgba(31, 36, 48, 0.1);
   --oc-shadow-md: 0 4px 12px rgba(31, 36, 48, 0.14);
