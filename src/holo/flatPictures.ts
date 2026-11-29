@@ -43,6 +43,10 @@ uniform float wide, ring;
 uniform vec4 place, grid;
 uniform vec2 ext, box;
 uniform float stagger;
+// A pixelated picture takes each of its own pixels (pixels across and down) whole, as the burn
+// does; the texture is only a thumbnail, so its filter alone cannot.
+uniform float pixelated;
+uniform vec2 pixels;
 varying vec2 vUv;
 varying vec2 vAt;
 ${RING_GLSL}
@@ -68,6 +72,7 @@ void main() {
   }
   vec2 st = ring > 0.5 ? ringUv(local, ext) : local / ext + 0.5;
   if (st.x < 0.0 || st.y < 0.0 || st.x > 1.0 || st.y > 1.0) discard;
+  if (pixelated > 0.5) st = (min(floor(st * pixels), pixels - 1.0) + 0.5) / pixels;
   vec2 uv = vec2(st.x, 1.0 - st.y);
   vec4 t = texture2D(map, uv);
   vec3 base = colour > 0.5 ? t.rgb * 255.0 : vec3(dot(t.rgb, vec3(0.299, 0.587, 0.114)) * 255.0);
@@ -186,6 +191,7 @@ export function createFlatPictures(groupFor: (positionId: string) => Group, redr
             gain: { value: 1 }, shift: { value: 0 }, invert: { value: 0 }, colour: { value: 0 },
             hasCrop: { value: 0 }, inner: { value: 0 }, outer: { value: 0 }, opacity: { value: 1 }, picked: { value: 0 },
             wide: { value: 0 }, ring: { value: 0 }, place: { value: new Vector4() }, grid: { value: new Vector4() }, ext: { value: new Vector2(1, 1) }, box: { value: new Vector2(1, 1) }, stagger: { value: 0 },
+            pixelated: { value: 0 }, pixels: { value: new Vector2(1, 1) },
           },
         })
         const mesh = new Mesh(plane, material)
@@ -224,6 +230,8 @@ export function createFlatPictures(groupFor: (positionId: string) => Group, redr
       u.shift.value = Math.min(100, Math.max(-100, img.brightness)) * 2.55
       u.invert.value = img.invert ? 1 : 0
       u.colour.value = img.colour ? 1 : 0
+      u.pixelated.value = img.pixelated ? 1 : 0
+      ;(u.pixels.value as Vector2).set(Math.max(1, img.width), Math.max(1, img.height))
       u.inner.value = st.innerRadiusMm
       u.outer.value = st.outerRadiusMm
       u.opacity.value = img.positionId === st.positionId ? 1 : 0.4
