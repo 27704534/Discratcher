@@ -38,9 +38,11 @@ const s = useStudio()
 .welcome { color: var(--oc-fg-muted); font-size: var(--oc-text-lg); letter-spacing: 0.14em; }
 h1 { display: flex; align-items: baseline; height: calc(var(--big) * 1.24); margin: var(--oc-space-xs) 0 var(--oc-space-md) -0.04em; font-family: 'SF Pro Display', var(--oc-font-sans); font-size: var(--big); font-weight: 600; line-height: 1.24; letter-spacing: -0.035em; color: var(--oc-hero-ink); text-shadow: var(--oc-hero-text-shadow); }
 .mark { width: 0.55em; height: 0.71em; margin-right: 0.02em; }
-/* The disc's rainbow, sliding by. A text shadow would paint over its letters; a filter does not. */
-.sc { background: var(--oc-hero-gradient) 0 0 / 220% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: none; filter: var(--oc-hero-press-filter); animation: sc-slide 9s linear infinite; }
-@keyframes sc-slide { to { background-position: -220% 0; } }
+/* The disc's rainbow, sliding by. A text shadow would paint over its letters; a filter does not.
+   One loop moves the picture by exactly its own width, in lengths rather than percentages (which
+   move it by a share of the box), and the gradient ends where it starts, so the loop has no seam. */
+.sc { background: var(--oc-hero-gradient) 0 0 / 2.3em 100%; -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: none; filter: var(--oc-hero-press-filter); animation: sc-slide 9s linear infinite; }
+@keyframes sc-slide { to { background-position: 2.3em 0; } }
 /* "Disc" and "scratcher" share their "sc", so one word gives way to the other around it. */
 .di, .rest { animation: 8s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
 .di { animation-name: grow-first; }
