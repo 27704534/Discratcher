@@ -236,13 +236,14 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.titlebar { position: relative; height: var(--oc-shell-titlebar-height); flex: none; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: var(--oc-space-sm); padding: 0 0 0 var(--oc-space-md); background: var(--oc-bg-block); border-bottom: 1px solid var(--oc-border-muted); z-index: 10; }
+.titlebar { position: relative; height: var(--oc-shell-titlebar-height); flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--oc-space-sm); padding: 0 0 0 var(--oc-space-md); background: var(--oc-bg-block); border-bottom: 1px solid var(--oc-border-muted); z-index: 10; }
 .titlebar.mac { padding: 0 var(--oc-space-md) 0 84px; }
 .notes { max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: var(--oc-space-xs); line-height: 1.6; }
 .notes p { margin: 0; }
 .notes .bullet { position: relative; padding-left: var(--oc-space-md); }
 .notes .bullet::before { content: ''; position: absolute; left: 4px; top: 0.75em; width: 4px; height: 4px; border-radius: 50%; background: var(--oc-fg-muted); }
-.left { display: flex; align-items: center; gap: var(--oc-space-2xs); }
+.left { display: flex; align-items: center; gap: var(--oc-space-2xs); min-width: 0; }
+/* The side columns share the width equally whatever they hold, so the name sits at the window's centre. */
 .middle { display: flex; justify-content: center; }
 .brand { position: relative; display: inline-flex; align-items: center; gap: var(--oc-space-xs); height: var(--oc-size-md); padding: 0 var(--oc-space-sm); border-radius: var(--oc-radius-control); color: var(--oc-fg-muted); font-size: var(--oc-text-sm); }
 .mark { width: 11px; height: 14px; color: var(--oc-accent); }
@@ -251,7 +252,7 @@ onBeforeUnmount(() => {
 .right { display: flex; justify-content: flex-end; align-items: stretch; align-self: stretch; min-width: 0; gap: var(--oc-space-xs); }
 /* A newer release: centred like the picker beside it, and in the accent so it reads as news. */
 .update { align-self: center; background-color: var(--oc-bg-accent-subtle); color: var(--oc-fg-accent); }
-.preset { display: flex; align-items: center; align-self: center; gap: var(--oc-space-2xs); width: clamp(160px, 22vw, 260px); }
+.preset { display: flex; align-items: center; align-self: center; gap: var(--oc-space-2xs); flex: 0 1 clamp(160px, 22vw, 260px); min-width: 120px; }
 .picker { flex: 1; min-width: 0; }
 .controls { display: flex; align-items: stretch; }
 .wc { width: 36px; display: grid; place-items: center; border: 0; padding: 0; background: transparent; color: var(--oc-fg-muted); transition: background-color var(--oc-duration) var(--oc-ease), color var(--oc-duration) var(--oc-ease); }
