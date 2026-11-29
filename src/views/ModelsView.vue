@@ -323,14 +323,10 @@ function calibrate() {
 </script>
 
 <style scoped>
-input { width: 100%; min-width: 0; height: var(--oc-size-md); padding: 0 var(--oc-space-sm); border: 0; border-radius: var(--oc-radius-control); background: var(--oc-bg-raised); }
+input { width: 100%; min-width: 0; height: var(--oc-size-md); padding: 0 var(--oc-space-sm); border: 0; border-radius: var(--oc-radius-control); background: var(--oc-field-on-stage); box-shadow: var(--oc-glass-edge); }
+input:focus-visible { box-shadow: var(--oc-focus-ring); }
 input::placeholder { color: var(--oc-fg-muted); }
-/* On the light stage the field is a card like the rows below it. */
-:root[data-theme='light'] input { background: var(--oc-bg-glass); box-shadow: var(--oc-glass-edge); }
-:root[data-theme='light'] input:focus-visible { box-shadow: var(--oc-focus-ring); }
-.list { display: flex; flex-direction: column; gap: 2px; }
-/* Cards that cast a shadow need room between them. */
-:root[data-theme='light'] .list { gap: var(--oc-card-gap, var(--oc-space-xs)); }
+.list { display: flex; flex-direction: column; gap: var(--oc-card-gap); }
 .item { display: flex; align-items: center; gap: var(--oc-space-sm); padding: var(--oc-space-xs) var(--oc-space-sm); border-radius: var(--oc-radius-control); background: var(--oc-bg-glass); box-shadow: var(--oc-glass-edge); backdrop-filter: blur(18px); }
 .group { display: flex; flex-direction: column; gap: var(--oc-space-xs); }
 .mark { flex: none; color: var(--oc-fg-muted); }

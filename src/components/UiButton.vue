@@ -35,7 +35,7 @@ withDefaults(
 .soft { background-color: var(--oc-bg-raised); }
 .danger { background-color: var(--oc-bg-danger-subtle); color: var(--oc-fg-danger); }
 .icon { width: var(--oc-size-md); padding: 0; }
-/* Icons in dark ink weigh too much on a light page until pointed at. */
-:root[data-theme='light'] .ghost.icon:not(:hover) { color: var(--oc-fg-muted); }
+/* A row of icon buttons stays quiet until one is pointed at. */
+.ghost.icon:not(:hover) { color: var(--oc-fg-muted); }
 .lg { height: var(--oc-size-lg); padding: 0 var(--oc-space-lg); }
 </style>

@@ -10,12 +10,10 @@ defineEmits<{ 'update:modelValue': [string] }>()
 </script>
 
 <style scoped>
-.seg { display: flex; padding: 2px; gap: 2px; background: var(--oc-bg-base); border-radius: var(--oc-radius-control); }
+.seg { display: flex; padding: 2px; gap: 2px; background: var(--oc-seg-track); border-radius: var(--oc-radius-control); }
 button { flex: 1; height: 24px; white-space: nowrap; border: 0; border-radius: 4px; background: transparent; color: var(--oc-fg-muted); font-size: var(--oc-text-sm); }
 button:hover:not(:disabled) { background-image: linear-gradient(var(--oc-bg-hover), var(--oc-bg-hover)); }
-.on { background: var(--oc-bg-raised); color: var(--oc-fg-default); }
+.on { background: var(--oc-seg-on); box-shadow: var(--oc-seg-on-shadow); color: var(--oc-fg-default); }
 button:disabled { opacity: var(--oc-opacity-disabled); cursor: default; }
-/* On a light page the choice is lifted out of a grey track. */
-:root[data-theme='light'] .seg { background: var(--oc-bg-raised); }
-:root[data-theme='light'] .on { background: var(--oc-bg-surface); box-shadow: var(--oc-shadow-sm); }
+
 </style>

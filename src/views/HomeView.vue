@@ -38,40 +38,28 @@ const s = useStudio()
 .welcome { color: var(--oc-fg-muted); font-size: var(--oc-text-lg); letter-spacing: 0.14em; }
 h1 { display: flex; align-items: baseline; height: calc(var(--big) * 1.24); margin: var(--oc-space-xs) 0 var(--oc-space-md) -0.04em; font-family: 'SF Pro Display', var(--oc-font-sans); font-size: var(--big); font-weight: 600; line-height: 1.24; letter-spacing: -0.035em; color: var(--oc-hero-ink); text-shadow: var(--oc-hero-text-shadow); }
 .mark { width: 0.55em; height: 0.71em; margin-right: 0.02em; }
-.sc { background: var(--oc-hero-gradient); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.di, .rest { animation: 8s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+.mark :deep(path) { stroke-width: 1.4px; vector-effect: non-scaling-stroke; }
+/* The disc's rainbow, sliding by. A text shadow would paint over its letters; a filter does not. */
+.sc { background: var(--oc-hero-gradient) 0 0 / 220% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: none; filter: var(--oc-hero-press-filter); animation: sc-slide 9s linear infinite; }
+@keyframes sc-slide { to { background-position: -220% 0; } }
+/* "Disc" and "scratcher" share their "sc", so one word gives way to the other around it, drawn
+   hollow while it does. Its outline is always on under the fill (WebKit cannot animate one):
+   emptying the fill is what shows it. */
+.di, .rest { -webkit-text-stroke: 1.4px var(--oc-hero-ink); animation: 8s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
 .di { animation-name: grow-first; }
 .rest { animation-name: grow-last; }
-/* "Disc" and "scratcher" share their "sc", so one word gives way to the other around it. */
+.di .mark :deep(path) { animation: 8s cubic-bezier(0.65, 0, 0.35, 1) infinite mark-hollow; }
 @keyframes grow-first {
-  0%, 42%, 100% { font-size: var(--big); opacity: 1; }
-  50%, 92% { font-size: var(--small); opacity: 0.38; }
-}
-@keyframes grow-last {
-  0%, 42%, 100% { font-size: var(--small); opacity: 0.38; }
-  50%, 92% { font-size: var(--big); opacity: 1; }
-}
-/* On a light page the letters are pressed in, the "sc" is the disc's rainbow sliding by, and the
-   word giving way is drawn hollow rather than faded. Its outline is always there, under the
-   fill (WebKit cannot animate it): emptying the fill is what shows it. */
-:root[data-theme='light'] .sc { background-size: 220% 100%; filter: var(--oc-hero-press-filter); text-shadow: none; animation: sc-slide 9s linear infinite; }
-:root[data-theme='light'] .mark :deep(path) { stroke-width: 1.4px; vector-effect: non-scaling-stroke; }
-:root[data-theme='light'] .di, :root[data-theme='light'] .rest { -webkit-text-stroke: 1.4px var(--oc-hero-hollow); }
-:root[data-theme='light'] .di { animation-name: grow-first-hollow; }
-:root[data-theme='light'] .rest { animation-name: grow-last-hollow; }
-:root[data-theme='light'] .di .mark :deep(path) { animation: 8s cubic-bezier(0.65, 0, 0.35, 1) infinite mark-hollow; }
-@keyframes sc-slide { to { background-position: -220% 0; } }
-@keyframes grow-first-hollow {
   0%, 42%, 100% { font-size: var(--big); color: var(--oc-hero-ink); text-shadow: var(--oc-hero-text-shadow); }
   50%, 92% { font-size: var(--small); color: transparent; text-shadow: none; }
 }
-@keyframes grow-last-hollow {
+@keyframes grow-last {
   0%, 42%, 100% { font-size: var(--small); color: transparent; text-shadow: none; }
   50%, 92% { font-size: var(--big); color: var(--oc-hero-ink); text-shadow: var(--oc-hero-text-shadow); }
 }
 @keyframes mark-hollow {
   0%, 42%, 100% { fill: currentColor; stroke: transparent; }
-  50%, 92% { fill: transparent; stroke: var(--oc-hero-hollow); }
+  50%, 92% { fill: transparent; stroke: var(--oc-hero-ink); }
 }
 .lede { max-width: 26em; color: var(--oc-fg-default); font-size: var(--oc-text-lg); line-height: 1.6; text-shadow: var(--oc-stage-text-shadow); }
 .actions { display: flex; gap: var(--oc-space-sm); margin-top: 28px; }

@@ -37,20 +37,26 @@
   --oc-glass-edge: none;
   /* A switch's knob while off. */
   --oc-knob: #cccccc;
-  /* Text set straight on the stage, and the home page's title. */
   --oc-stage-text-shadow: 0 1px 14px rgba(0, 0, 0, 0.8);
-  --oc-hero-text-shadow: 0 2px 30px rgba(0, 0, 0, 0.75);
-  /* The title's letters outside the gradient. */
-  --oc-hero-ink: var(--oc-fg-strong);
+  /* The home page's title: letters in the accent pressed into the stage, the "sc" the disc's
+     rainbow. Only the colours differ between the schemes. */
+  --oc-hero-ink: var(--oc-fg-accent);
+  --oc-hero-text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.6), 0 1px 0 rgba(255, 255, 255, 0.08), 0 2px 30px rgba(0, 0, 0, 0.75);
+  --oc-hero-press-filter: drop-shadow(0 -1px 0 rgba(0, 0, 0, 0.6)) drop-shadow(0 1px 0 rgba(255, 255, 255, 0.08));
+  --oc-hero-gradient: linear-gradient(100deg, #a98bff, #7fa8ff 25%, #5fd6cf 45%, #f0c75a 62%, #f28fb0 80%, #a98bff);
   /* The word giving way, as a share of the one in front. */
-  --oc-hero-small: 0.34;
-  --oc-hero-press-filter: none;
-  --oc-hero-hollow: transparent;
+  --oc-hero-small: 0.6;
   --oc-glow-blue: #8fb7ff;
   --oc-glow-teal: #8ff0dc;
-  --oc-hero-gradient: linear-gradient(100deg, color-mix(in srgb, var(--oc-accent) 45%, #ffffff), var(--oc-glow-blue) 55%, var(--oc-glow-teal));
   /* White on a filled control: a switch's knob when on, a slider's handle. */
   --oc-knob-on: #ffffff;
+  /* A segmented control: its track, and the choice made. */
+  --oc-seg-track: var(--oc-bg-base);
+  --oc-seg-on: var(--oc-bg-raised);
+  --oc-seg-on-shadow: none;
+  /* A field standing on the stage, and the room between cards there. */
+  --oc-field-on-stage: var(--oc-bg-raised);
+  --oc-card-gap: 2px;
   --oc-scrollbar-thumb: rgba(156, 156, 156, 0.32);
   --oc-scrollbar-thumb-hover: rgba(186, 186, 186, 0.48);
   /* The close button of the window, as the system draws it. */
@@ -147,15 +153,14 @@
   --oc-bg-stage: #eff0f4;
   /* As OpenCard's welcome page: a tight edge of the page colour, not a glow. */
   --oc-stage-text-shadow: 0 1px 3px color-mix(in srgb, var(--oc-bg-base) 82%, transparent);
-  /* On a light page the title is pressed into the stage in the accent: a light edge below, a
-     dark one above. Its "sc" is the disc's rainbow, and the word giving way is drawn hollow. */
   --oc-hero-ink: var(--oc-accent);
-  /* A hollow word reads only when it is not too small. */
-  --oc-hero-small: 0.6;
+  --oc-seg-track: var(--oc-bg-raised);
+  --oc-seg-on: var(--oc-bg-surface);
+  --oc-seg-on-shadow: var(--oc-shadow-sm);
+  --oc-field-on-stage: var(--oc-bg-glass);
+  --oc-card-gap: 6px;
   --oc-hero-text-shadow: 0 1px 0 rgba(255, 255, 255, 0.95), 0 -1px 0 rgba(29, 33, 48, 0.18);
   --oc-hero-press-filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.95)) drop-shadow(0 -1px 0 rgba(29, 33, 48, 0.18));
-  /* The same as the ink: the outline stays on under a filled word, so a lighter one would show. */
-  --oc-hero-hollow: var(--oc-hero-ink);
   --oc-hero-gradient: linear-gradient(100deg, #7b4df5, #3a7bf0 25%, #13a6a0 45%, #d6a21c 62%, #e0567f 80%, #7b4df5);
   --oc-scrollbar-thumb: rgba(96, 108, 138, 0.3);
   --oc-scrollbar-thumb-hover: rgba(72, 84, 116, 0.46);
