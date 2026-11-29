@@ -113,7 +113,7 @@
                 :data-pos="q.id"
                 :aria-selected="pickedIds.includes(q.id)"
                 :variant="pickedIds.includes(q.id) ? 'soft' : 'ghost'"
-                :class="{ clash: overlapping.includes(q.id), lead: manyPicked && q.id === positionId, dragging: positionDragId === q.id }"
+                :class="{ clash: overlapping.includes(q.id), lead: manyPicked && q.id === positionId, dragging: positionDragIds.includes(q.id) }"
                 :data-tooltip="overlapping.includes(q.id) ? t('holo.overlap') : scene.positions.length > 1 ? t('holo.positionTabHint') : t('holo.pickMore')"
                 @pointerdown="positionDragStart($event, q.id)"
                 @pointermove="positionDragMove"
@@ -1542,56 +1542,125 @@ const pickedPositions = computed(() => scene.value.positions.filter((q) => picke
  * drag is one step of history, and only when the order did change.
  */
 const positionsRow = ref<HTMLElement | null>(null)
-const positionDragId = ref<string | null>(null)
-let positionDrag: { id: string; pointer: number; x: number; y: number; before: HoloScene; moved: boolean } | null = null
+const positionDragIds = ref<string[]>([])
+let positionDrag: { id: string; group: string[]; pointer: number; x: number; y: number; grabX: number; grabY: number; before: HoloScene; moved: boolean } | null = null
 let positionDragged = false
 const positionOrder = (sc: HoloScene) => sc.positions.map((q) => q.id).join()
 
-function movePosition(id: string, to: number) {
-  const list = [...scene.value.positions]
-  const from = list.findIndex((q) => q.id === id)
-  to = Math.max(0, Math.min(list.length - 1, to))
-  if (from < 0 || from === to) return
-  const [q] = list.splice(from, 1)
-  list.splice(to, 0, q)
-  scene.value.positions = list
+/** The tabs that move with `id`: the picked ones when it is among them, in their order. */
+const movingWith = (id: string) => (manyPicked.value && pickedIds.value.includes(id) ? scene.value.positions.filter((q) => pickedIds.value.includes(q.id)).map((q) => q.id) : [id])
+
+/** Put `group` together, in its order, so that `id` (one of it) lands at index `to` or as near as fits. */
+function placeGroup(group: string[], id: string, to: number) {
+  const rest = scene.value.positions.filter((q) => !group.includes(q.id))
+  const moving = group.map((g) => scene.value.positions.find((q) => q.id === g)!)
+  const at = Math.max(0, Math.min(rest.length, to - group.indexOf(id)))
+  const list = [...rest.slice(0, at), ...moving, ...rest.slice(at)]
+  if (list.map((q) => q.id).join() !== positionOrder(scene.value)) scene.value.positions = list
+}
+
+// The held tabs follow the pointer; the others glide to their new places as the order changes,
+// and on release the held ones settle into theirs. Places come from layout (offsetLeft/Top),
+// which animations do not move, so the target never jitters. Glides are added on top of the
+// drag's own offset (`composite: 'add'`), so a tab can glide and follow at once.
+const motionMs = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--oc-duration-layout')) || 0)
+const motionEase = () => getComputedStyle(document.documentElement).getPropertyValue('--oc-ease').trim() || 'ease'
+const positionTab = (id: string) => positionsRow.value?.querySelector<HTMLElement>(`[data-pos="${id}"]`) ?? null
+
+/** Run `change` to the order, then glide every tab from where it was seen to where it now is. */
+async function glidePositions(change: () => void, after?: () => void) {
+  const tabs = [...(positionsRow.value?.querySelectorAll<HTMLElement>('[data-pos]') ?? [])]
+  const seen = new Map(tabs.map((el) => [el, el.getBoundingClientRect()]))
+  change()
+  await nextTick()
+  after?.()
+  const ms = motionMs()
+  if (!ms) return
+  for (const el of tabs) {
+    const was = seen.get(el)!
+    const now = el.getBoundingClientRect()
+    const dx = was.left - now.left
+    const dy = was.top - now.top
+    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue
+    el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'translate(0px, 0px)' }], { duration: ms, easing: motionEase(), composite: 'add' })
+  }
 }
 
 function positionDragStart(e: PointerEvent, id: string) {
   positionDragged = false
-  if (e.button !== 0 || scene.value.positions.length < 2) return
-  positionDrag = { id, pointer: e.pointerId, x: e.clientX, y: e.clientY, before: cloneScene(scene.value), moved: false }
+  if (e.button !== 0 || scene.value.positions.length < 2 || e.shiftKey || e.metaKey || e.ctrlKey) return
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  positionDrag = { id, group: [id], pointer: e.pointerId, x: e.clientX, y: e.clientY, grabX: e.clientX - r.left, grabY: e.clientY - r.top, before: cloneScene(scene.value), moved: false }
 }
 
-function positionDragMove(e: PointerEvent) {
+/** Move the held tabs, all by the held one's offset from its slot, so the group keeps together. */
+function followPointer(d: NonNullable<typeof positionDrag>, x: number, y: number) {
+  const el = positionTab(d.id)
+  const row = positionsRow.value
+  if (!el || !row) return
+  const box = row.getBoundingClientRect()
+  const t = `translate(${x - d.grabX - box.left - el.offsetLeft}px, ${y - d.grabY - box.top - el.offsetTop}px)`
+  for (const g of d.group) {
+    const tab = positionTab(g)
+    if (tab) tab.style.transform = t
+  }
+}
+
+async function positionDragMove(e: PointerEvent) {
   const d = positionDrag
   if (!d || e.pointerId !== d.pointer) return
   if (!d.moved) {
     if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4) return
     d.moved = true
-    positionDragId.value = d.id
-    ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+    d.group = movingWith(d.id)
+    positionDragIds.value = d.group
+    try {
+      ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+    } catch {
+      // A pointer that is already gone cannot be held; the drag still follows its moves.
+    }
+    // A picked group closes up around the held tab before it goes anywhere.
+    if (d.group.length > 1) {
+      const at = scene.value.positions.findIndex((q) => q.id === d.id)
+      await glidePositions(() => placeGroup(d.group, d.id, at), () => followPointer(d, e.clientX, e.clientY))
+      return
+    }
   }
-  // The tab whose centre is nearest the pointer is where this one goes; the row may wrap.
+  followPointer(d, e.clientX, e.clientY)
+  // The slot whose centre is nearest the held tab's centre is where it goes; the row may wrap.
+  const row = positionsRow.value
+  const held = positionTab(d.id)
+  if (!row || !held) return
+  const box = row.getBoundingClientRect()
+  const cx = e.clientX - d.grabX + held.offsetWidth / 2
+  const cy = e.clientY - d.grabY + held.offsetHeight / 2
   let to = -1
   let best = Infinity
-  for (const el of positionsRow.value?.querySelectorAll<HTMLElement>('[data-pos]') ?? []) {
-    const r = el.getBoundingClientRect()
-    const dist = Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2))
+  for (const el of row.querySelectorAll<HTMLElement>('[data-pos]')) {
+    const dist = Math.hypot(cx - (box.left + el.offsetLeft + el.offsetWidth / 2), cy - (box.top + el.offsetTop + el.offsetHeight / 2))
     if (dist < best) {
       best = dist
       to = scene.value.positions.findIndex((q) => q.id === el.dataset.pos)
     }
   }
-  if (to >= 0) movePosition(d.id, to)
+  if (to < 0 || to === scene.value.positions.findIndex((q) => q.id === d.id)) return
+  await glidePositions(() => placeGroup(d.group, d.id, to), () => positionDrag === d && followPointer(d, e.clientX, e.clientY))
 }
 
 function positionDragEnd(e: PointerEvent) {
   const d = positionDrag
   if (!d || e.pointerId !== d.pointer) return
   positionDrag = null
-  positionDragId.value = null
+  positionDragIds.value = []
   positionDragged = d.moved
+  const ms = motionMs()
+  for (const g of d.group) {
+    const el = positionTab(g)
+    if (!el || !el.style.transform) continue
+    const held = el.style.transform
+    el.style.transform = ''
+    if (ms) el.animate([{ transform: held }, { transform: 'translate(0px, 0px)' }], { duration: ms, easing: motionEase(), composite: 'add' })
+  }
   if (d.moved && positionOrder(d.before) !== positionOrder(scene.value)) {
     undoStack.value.push(d.before)
     if (undoStack.value.length > MAX_HISTORY) undoStack.value.shift()
@@ -1599,15 +1668,21 @@ function positionDragEnd(e: PointerEvent) {
   }
 }
 
+/** Alt with Left or Right moves the tab, or the picked group it is in, one place. */
 function positionKey(e: KeyboardEvent, id: string) {
   if (!e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return
   e.preventDefault()
-  const at = scene.value.positions.findIndex((q) => q.id === id)
-  const to = at + (e.key === 'ArrowLeft' ? -1 : 1)
-  if (to < 0 || to >= scene.value.positions.length) return
+  const group = movingWith(id)
+  const ids = scene.value.positions.map((q) => q.id)
+  const first = ids.indexOf(group[0])
+  const last = ids.indexOf(group[group.length - 1])
+  const step = e.key === 'ArrowLeft' ? -1 : 1
+  // A scattered group first closes up; a gathered one moves past its neighbour.
+  const gathered = last - first === group.length - 1
+  const to = ids.indexOf(id) + (gathered ? step : 0)
+  if (gathered && (step < 0 ? first === 0 : last === ids.length - 1)) return
   pushHistory()
-  movePosition(id, to)
-  nextTick(() => positionsRow.value?.querySelector<HTMLElement>(`[data-pos="${id}"]`)?.focus())
+  glidePositions(() => placeGroup(group, id, to), () => positionTab(id)?.focus())
 }
 
 /** A click on a position's tab: alone, with Shift a run from the shown one, with Ctrl/Cmd one more or less. */
@@ -3215,13 +3290,13 @@ img.thumb { object-fit: cover; }
 .thumb { width: 30px; height: 30px; flex: none; display: grid; place-items: center; border-radius: 4px; background: var(--oc-bg-base); }
 .obj-tools { display: flex; opacity: 0; }
 .obj-row:hover .obj-tools, .obj-row.on .obj-tools, .obj-row:focus-within .obj-tools { opacity: 1; }
-.positions { display: flex; flex-wrap: wrap; gap: 2px; }
+.positions { position: relative; display: flex; flex-wrap: wrap; gap: 2px; }
 /* Square, like the add button beside them. */
 .positions .pos { width: var(--oc-size-md); padding: 0; }
 /* With several picked, the one shown is ringed. */
 .positions .pos.lead { box-shadow: inset 0 0 0 1px var(--oc-accent); }
 .positions .pos { touch-action: none; }
-.positions .pos.dragging { cursor: grabbing; box-shadow: inset 0 0 0 1px var(--oc-accent); }
+.positions .pos.dragging { position: relative; z-index: 1; cursor: grabbing; box-shadow: inset 0 0 0 1px var(--oc-accent), var(--oc-shadow-md); }
 .positions .clash { color: var(--oc-fg-warning); }
 .field { display: flex; flex-direction: column; gap: var(--oc-space-2xs); }
 .location-row { display: flex; align-items: center; gap: var(--oc-space-sm); min-width: 0; }
