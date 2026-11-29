@@ -245,7 +245,7 @@ export async function call(cmd: string, a: Record<string, any>): Promise<unknown
       return next
     }
     case 'design_templates':
-      return [...templates].map(([name, json]) => ({ name, description: JSON.parse(json).description ?? null })).sort((x, y) => x.name.toLowerCase().localeCompare(y.name.toLowerCase()))
+      return [...templates].map(([name, json]) => ({ name, description: JSON.parse(json).description ?? null, lampMm: JSON.parse(json).lampMm ?? null, distanceMm: JSON.parse(json).distanceMm ?? null })).sort((x, y) => x.name.toLowerCase().localeCompare(y.name.toLowerCase()))
     case 'design_template_save':
       templates.set(String(a.name), JSON.stringify(a.scene))
       return null
@@ -257,6 +257,19 @@ export async function call(cmd: string, a: Record<string, any>): Promise<unknown
       if (!raw) throw '找不到这个模板'
       return { scene: JSON.parse(raw), dir: null }
     }
+    case 'community_index':
+      return { offline: false, templates: [
+        { id: '3', version: 1, rev: 'mock', name: '星空', description: '顶光下的整盘星空', author: { login: 'demo', id: 1, name: '演示' }, lampMm: [0, 150, 400], distanceMm: 350, thumb: 'thumbs/3-1.png', size: 120000, files: [], license: 'CC-BY-4.0', issue: 3 },
+        { id: '5', version: 2, rev: 'mock', name: '旋转立方', description: '', author: { login: 'cube', id: 2, name: null }, lampMm: [150, 0, 400], distanceMm: 350, thumb: 'thumbs/5-2.png', size: 80000, files: [], license: 'CC-BY-4.0', issue: 5 },
+      ] }
+    case 'community_thumb': {
+      const hue = String(a.path).includes('3-') ? 260 : 30
+      return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="hsl(${hue} 60% 40%)"/><circle cx="5" cy="5" r="3" fill="none" stroke="white" stroke-width="0.4"/></svg>`)}`
+    }
+    case 'community_template_open':
+      return { scene: { version: 2, positions: [{ id: 'p1', name: '', phiDeg: 0, crops: [], order: [] }], objects: [], images: [], lampMm: a.template.lampMm, distanceMm: a.template.distanceMm }, dir: null }
+    case 'community_export':
+      return `/Users/demo/Library/Caches/submissions/${a.name}.zip`
     case 'design_open': {
       const rawPath = String(a.path ?? '')
       const isDesignJson = /[\\/]design\.json$/i.test(rawPath)

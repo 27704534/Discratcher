@@ -17,6 +17,7 @@ pub mod ink;
 pub mod turntable;
 pub mod flat;
 pub mod project;
+pub mod community;
 #[cfg(test)]
 mod color_study;
 #[cfg(test)]

@@ -4,6 +4,7 @@ import empty from './templates/empty.json'
 import spin from './templates/spin.json'
 import twelve from './templates/twelve.json'
 import { validateScene, type HoloScene } from './scene'
+import type { Vec3 } from './constants'
 
 export interface DesignTemplate {
   id: string
@@ -31,4 +32,7 @@ export const DESIGN_TEMPLATES: readonly DesignTemplate[] = [
 export interface UserTemplate {
   name: string
   description: string | null
+  /** The lamp it was made for, when it says. */
+  lampMm: Vec3 | null
+  distanceMm: number | null
 }

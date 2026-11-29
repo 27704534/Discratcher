@@ -809,14 +809,19 @@ dependencies = [
  "rayon",
  "serde",
  "serde_json",
+ "sha2",
  "windows-sys 0.59.0",
+ "zip",
 ]
 
 [[package]]
 name = "discratcher"
 version = "0.2.1"
 dependencies = [
+ "base64 0.22.1",
  "disc-core",
+ "reqwest",
+ "rustls",
  "serde",
  "serde_json",
  "tauri",

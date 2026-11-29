@@ -444,9 +444,13 @@ pub fn rename_design(dir: &Path, name: &str) -> Result<PathBuf, String> {
 
 /// A template as the new-design list shows it.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TemplateInfo {
     pub name: String,
     pub description: Option<String>,
+    /// The lamp it was made for, so the new-design list can show it under the lamps it suits.
+    pub lamp_mm: Option<[f64; 3]>,
+    pub distance_mm: Option<f64>,
 }
 
 /// A template is a design folder of its own under `root`, named after the design it came from.
@@ -475,7 +479,9 @@ pub fn list_templates(root: &Path) -> Vec<TemplateInfo> {
             let bytes = std::fs::read(dir.join(DESIGN_FILE)).ok()?;
             let json: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
             let description = json.get("description").and_then(|d| d.as_str()).map(str::trim).filter(|d| !d.is_empty()).map(String::from);
-            Some(TemplateInfo { name: e.file_name().to_string_lossy().into_owned(), description })
+            let lamp_mm = json.get("lampMm").and_then(|v| serde_json::from_value(v.clone()).ok());
+            let distance_mm = json.get("distanceMm").and_then(|d| d.as_f64());
+            Some(TemplateInfo { name: e.file_name().to_string_lossy().into_owned(), description, lamp_mm, distance_mm })
         })
         .collect();
     out.sort_by_key(|t| t.name.to_lowercase());

@@ -1,6 +1,8 @@
 //! Tauri shell: thin commands over disc-core. Long jobs run on blocking threads and report
 //! through events, so the window stays live.
 
+mod community;
+
 use disc_core::artwork::{self, ArtworkAnalysis, Composition, Picture};
 use disc_core::composition;
 use disc_core::calib::disc_check::{self, DiscCheck, DiscKind};
@@ -213,7 +215,7 @@ fn release_then_exit(app: &AppHandle) -> bool {
     true
 }
 
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+pub(crate) async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())?
 }
 
@@ -593,9 +595,9 @@ async fn design_relocate_recent(app: AppHandle, old: String, dir: String) -> Res
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-struct OpenedDesign {
+pub(crate) struct OpenedDesign {
     /// As written, of whatever version; the page brings it up to date.
-    scene: serde_json::Value,
+    pub(crate) scene: serde_json::Value,
     /// The design's folder; none for a scene file from before designs were folders.
     dir: Option<String>,
 }
@@ -760,6 +762,10 @@ pub fn run() {
             design_template_save,
             design_template_delete,
             design_template_open,
+            community::community_index,
+            community::community_thumb,
+            community::community_template_open,
+            community::community_export,
             set_unsaved,
             quit_app,
             cache_iso_path,

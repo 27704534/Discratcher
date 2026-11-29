@@ -775,6 +775,7 @@
           <UiButton icon-only variant="ghost" :icon="mdiFolderOpenOutline" :aria-label="t('holo.openDesign')" :data-tooltip="`${t('holo.openDesign')} (${modKey}O)`" @click="guardUnsaved(openDesign)" />
           <UiButton icon-only variant="ghost" :icon="mdiContentSaveOutline" :aria-label="t('holo.saveDesign')" :data-tooltip="`${t('holo.saveDesign')} (${modKey}S)`" @click="saveDesign()" />
           <UiButton icon-only variant="ghost" :icon="mdiShapePlusOutline" :aria-label="t('holo.saveAsTemplate')" :data-tooltip="t('holo.saveAsTemplate')" @click="saveAsTemplate()" />
+          <UiButton icon-only variant="ghost" :icon="mdiEarthArrowUp" :aria-label="t('holo.submitTemplate')" :data-tooltip="t('holo.submitTemplate')" @click="submitTemplate" />
         </div>
 
         <Transition name="bar" mode="out-in">
@@ -979,7 +980,7 @@
       </div>
       </Transition>
     </div>
-    <NewDesignDialog v-if="wizardOpen" @close="wizardOpen = false" @create="newDesign" @create-mine="newFromTemplate" />
+    <NewDesignDialog v-if="wizardOpen" :create="startDesign" :name-error="designNameError" :join-path="joinFolderPath" @close="wizardOpen = false" />
     <UiDialog v-if="templateOverwrite" :title="t('holo.templateOverwriteTitle')" @close="templateOverwrite = ''">
       <p>{{ t('holo.templateOverwriteBody', { name: templateOverwrite }) }}</p>
       <template #actions>
@@ -1091,12 +1092,13 @@ import {
   mdiRestore,
   mdiRotateOrbit,
   mdiShapePlusOutline,
+  mdiEarthArrowUp,
   mdiTrashCanOutline,
   mdiUndo,
 } from '@mdi/js'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowReactive, shallowRef, watch } from 'vue'
-import { call, on, defaultDesignLocation, pickDesign, pickFolder, pickImage, pickModel, revealPath, type RecentDesign } from '../api'
-import type { DesignTemplate, UserTemplate } from '../holo/templates'
+import { call, on, defaultDesignLocation, pickDesign, pickFolder, pickImage, pickModel, revealPath, openInBrowser, type RecentDesign } from '../api'
+import type { UserTemplate } from '../holo/templates'
 import type { ZoneKind } from '../holo/usability'
 import HoloPreview from '../components/HoloPreview.vue'
 import HoloViewport3D, { type GizmoMode } from '../components/HoloViewport3D.vue'
@@ -1124,7 +1126,6 @@ import {
   LAMP_MIN_UP_MM,
   LAMP_REACH_MM,
   LAMP_RIGHT_MM,
-  LAMP_UP_MM,
   lampMmToCylindrical,
   transformTiltDeg,
   DEFAULT_TRANSFORM_TILT_DEG,
@@ -1193,7 +1194,9 @@ import type { ArtworkAnalysis, DiscGeometryPreset } from '../types'
 import { copyLayer, makeLayer, resetPlacement, restacked } from '../layers'
 import { MAX_LAYERS } from '../discRenderer'
 import { deleteUserLamp, saveUserLamp, userLamps } from '../holo/userLamps'
-import NewDesignDialog from '../components/NewDesignDialog.vue'
+import { lampPresetOf } from '../holo/lampMatch'
+import { submissionUrl } from '../holo/community'
+import NewDesignDialog, { type DesignStart, type DesignTarget } from '../components/NewDesignDialog.vue'
 import UiDialog from '../components/UiDialog.vue'
 
 
@@ -2234,15 +2237,7 @@ function syncCylindricalFromLampMm(at: Vec3) {
 }
 
 function matchLampPreset(lampMm: Vec3, distanceMm: number): string {
-  if (distanceMm === DEFAULT_DISTANCE_MM) {
-    const { radiusMm, azimuthDeg, upMm } = lampMmToCylindrical(lampMm, opts.lampAzimuthDeg)
-    if (radiusMm === LAMP_RIGHT_MM && upMm === LAMP_UP_MM) {
-      if (azimuthDeg === 90) return 'held'
-      if (azimuthDeg === 0) return 'far'
-      if (azimuthDeg === 45) return 'farRight'
-    }
-  }
-  return userLamps.value.find((l) => String(l.lampMm) === String(lampMm) && l.distanceMm === distanceMm)?.id ?? 'custom'
+  return lampPresetOf({ lampMm, distanceMm })
 }
 
 function setLampPreset(preset: string) {
@@ -2587,6 +2582,37 @@ async function saveAsTemplate(overwrite = false) {
   }
 }
 
+/**
+ * A submission to the community library: the app writes the package and opens the form, the user
+ * drops the package in and sends it. Nothing is sent from here.
+ */
+async function submitTemplate() {
+  const name = designName.value.trim()
+  const description = scene.value.description ?? ''
+  // The picture shows the design, not what is selected in it.
+  tab.value = 'edit'
+  selectedId.value = null
+  selectedImageId.value = null
+  selectedCropId.value = null
+  await nextTick()
+  const thumb = viewportRef.value?.snapshot(512) ?? ''
+  if (!thumb) {
+    notifyError(t('holo.submitNoPicture'))
+    return
+  }
+  const sc = cloneScene(scene.value)
+  sc.lampMm = [...opts.lampMm] as Vec3
+  sc.distanceMm = opts.distanceMm
+  try {
+    const file = await call<string>('community_export', { scene: sc, name, description, thumb })
+    await revealPath(file)
+    await openInBrowser(submissionUrl(name, description))
+    notifySuccess(t('holo.submitReady'))
+  } catch (e) {
+    notifyError(String(e))
+  }
+}
+
 const saveDesignDialog = ref(false)
 const saveDesignAsNew = ref(false)
 const saveDesignName = ref('')
@@ -2756,38 +2782,24 @@ async function openDesignAt(path: string) {
 
 const wizardOpen = ref(false)
 
-/** A new, unsaved design from `tpl`, lit by `lamp`. */
-function newDesign(lamp: LampPresetId, tpl: DesignTemplate) {
+/** A new design from the dialog, saved in its folder straight away. A template that cannot be read leaves the dialog open with why. */
+async function startDesign(start: DesignStart, target: DesignTarget) {
+  if (start.kind === 'builtIn') {
+    const fresh = start.template.make()
+    fresh.lampMm = [...start.lamp.lampMm] as Vec3
+    fresh.distanceMm = start.lamp.distanceMm
+    await applyLoadedScene(fresh, null)
+  } else {
+    const opened = start.kind === 'mine'
+      ? await call<{ scene: unknown }>('design_template_open', { name: start.name })
+      : await call<{ scene: unknown }>('community_template_open', { template: start.template })
+    await applyLoadedScene(validateScene(opened.scene), null)
+  }
+  if (target.description) scene.value.description = target.description
   wizardOpen.value = false
   enterDesign()
-  const fresh = tpl.make()
-  fresh.lampMm = [...LAMP_PRESETS[lamp]]
-  applyLampPreset(lamp)
-  scene.value = fresh
-  positionId.value = fresh.positions[0].id
-  pickedRaw.value = []
-  lookTurn.value = fresh.positions[0].phiDeg
-  selectedId.value = null
-  selectedImageId.value = null
-  selectedCropId.value = null
-  designDir.value = null
-  draftName.value = ''
-  missingFiles.value = []
-  undoStack.value = []
-  redoStack.value = []
-  markSaved()
-}
-
-/** A new, unsaved design from a template the user saved; its files stay in the template's folder until saved. */
-async function newFromTemplate(name: string) {
-  wizardOpen.value = false
-  try {
-    const opened = await call<{ scene: unknown }>('design_template_open', { name })
-    await applyLoadedScene(validateScene(opened.scene), null)
-    enterDesign()
-  } catch (e) {
-    notifyError(String(e))
-  }
+  draftName.value = target.name
+  await commitSaveDesign(target.dir, target.location)
 }
 
 async function applyLoadedScene(loaded: HoloScene, dir: string | null) {
@@ -2820,6 +2832,7 @@ async function applyLoadedScene(loaded: HoloScene, dir: string | null) {
     objects: kept,
     images,
     ...(loaded.lampMm ? { lampMm: loaded.lampMm } : {}),
+    ...(loaded.distanceMm != null ? { distanceMm: loaded.distanceMm } : {}),
     ...(loaded.oneEye ? { oneEye: true } : {}),
     ...(loaded.description ? { description: loaded.description } : {}),
   }

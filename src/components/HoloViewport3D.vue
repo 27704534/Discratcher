@@ -1802,7 +1802,26 @@ onBeforeUnmount(() => {
   orbit = null
 })
 
-defineExpose({ resetCamera, focusSelected, faceOn, faceOff })
+/** The view as it stands, cut square from the middle, at most `px` across, as a PNG data URL. */
+function snapshot(px = 512): string {
+  if (!renderer || !scene || !camera) return ''
+  pictureFrame?.updateForCamera(camera)
+  renderer.render(scene, camera)
+  const src = renderer.domElement
+  const side = Math.min(src.width, src.height)
+  if (!side) return ''
+  const out = document.createElement('canvas')
+  out.width = out.height = Math.min(px, side)
+  const g = out.getContext('2d')
+  if (!g) return ''
+  g.fillStyle = getComputedStyle(host.value ?? src).backgroundColor || '#000'
+  g.fillRect(0, 0, out.width, out.height)
+  // Read straight after drawing: the buffer is only kept until the frame is shown.
+  g.drawImage(src, (src.width - side) / 2, (src.height - side) / 2, side, side, 0, 0, out.width, out.height)
+  return out.toDataURL('image/png')
+}
+
+defineExpose({ resetCamera, focusSelected, faceOn, faceOff, snapshot })
 </script>
 
 <style scoped>
