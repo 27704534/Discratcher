@@ -55,7 +55,6 @@ h1 { display: flex; align-items: baseline; height: calc(var(--big) * 1.24); marg
    word giving way is drawn hollow rather than faded. Its outline is always there, under the
    fill (WebKit cannot animate it): emptying the fill is what shows it. */
 :root[data-theme='light'] .sc { background-size: 220% 100%; filter: var(--oc-hero-press-filter); text-shadow: none; animation: sc-slide 9s linear infinite; }
-:root[data-theme='light'] .mark { filter: var(--oc-hero-press-filter); }
 :root[data-theme='light'] .mark :deep(path) { stroke-width: 1.4px; vector-effect: non-scaling-stroke; }
 :root[data-theme='light'] .di, :root[data-theme='light'] .rest { -webkit-text-stroke: 1.4px var(--oc-hero-hollow); }
 :root[data-theme='light'] .di { animation-name: grow-first-hollow; }

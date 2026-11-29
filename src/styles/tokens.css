@@ -154,7 +154,8 @@
   --oc-hero-small: 0.6;
   --oc-hero-text-shadow: 0 1px 0 rgba(255, 255, 255, 0.95), 0 -1px 0 rgba(29, 33, 48, 0.18);
   --oc-hero-press-filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.95)) drop-shadow(0 -1px 0 rgba(29, 33, 48, 0.18));
-  --oc-hero-hollow: color-mix(in srgb, var(--oc-accent) 85%, var(--oc-bg-stage));
+  /* The same as the ink: the outline stays on under a filled word, so a lighter one would show. */
+  --oc-hero-hollow: var(--oc-hero-ink);
   --oc-hero-gradient: linear-gradient(100deg, #7b4df5, #3a7bf0 25%, #13a6a0 45%, #d6a21c 62%, #e0567f 80%, #7b4df5);
   --oc-scrollbar-thumb: rgba(96, 108, 138, 0.3);
   --oc-scrollbar-thumb-hover: rgba(72, 84, 116, 0.46);
