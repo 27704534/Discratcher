@@ -3082,7 +3082,8 @@ onBeforeUnmount(() => {
 <style scoped>
 /* The stage runs to the panel's edge, so the panel keeps its own gap from it. */
 .side { width: calc(var(--oc-page-gutter) + 348px + var(--oc-space-lg)); flex: none; min-height: 0; display: flex; flex-direction: column; gap: var(--oc-space-md); padding: 64px var(--oc-space-lg) var(--oc-space-lg) var(--oc-page-gutter); }
-.fields { width: auto; max-width: none; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+/* A scroller clips sideways too: room for the 2px focus ring of full-width fields, the content stays put. */
+.fields { width: auto; max-width: none; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; margin-inline: -4px; padding-inline: 4px; }
 .fields .section + .section { margin-top: var(--oc-space-sm); }
 .actions { flex: none; display: flex; gap: var(--oc-space-sm); }
 .cd-hint { flex: none; line-height: 1.5; }
