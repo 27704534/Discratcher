@@ -3,6 +3,7 @@
 // with the light and the tilt the way the real thing does.
 
 import { RING_GLSL } from './ringMap'
+import { lightTuning } from './lightTuning'
 import { scheme } from './theme'
 
 const MAX_PIXEL_RATIO = 2
@@ -56,6 +57,9 @@ uniform float uSeed;
 uniform float uDim;
 // 0 for the dark room, 1 for the light one: the backdrop and what the disc mirrors.
 uniform float uLight;
+// TEMPORARY, from lightTuning: stage edge, centre and vignette; room low and high.
+uniform vec3 uStageLight;
+uniform vec2 uRoomLight;
 uniform float uFx;
 uniform float uEtchMix;
 uniform float uArtMix;
@@ -103,7 +107,7 @@ float softbox(vec3 r, vec3 axis, vec3 u, vec3 v, vec2 size, float blur) {
 // only reads as metal when most of what it reflects is black.
 vec3 room(vec3 r, float blur, vec3 pointerDir) {
   float up = smoothstep(-0.6, 1.0, r.y);
-  vec3 c = mix(mix(vec3(0.004, 0.004, 0.006), vec3(0.03, 0.032, 0.042), up), mix(vec3(0.30, 0.31, 0.34), vec3(0.62, 0.63, 0.67), up), uLight);
+  vec3 c = mix(mix(vec3(0.004, 0.004, 0.006), vec3(0.03, 0.032, 0.042), up), mix(vec3(uRoomLight.x) * vec3(1.0, 1.03, 1.13), vec3(uRoomLight.y) * vec3(1.0, 1.016, 1.08), up), uLight);
   c += vec3(1.0, 0.98, 0.95) * 3.2 * softbox(r, normalize(vec3(-0.5, 0.74, 0.46)), normalize(vec3(0.83, 0.56, 0.0)), normalize(vec3(-0.26, 0.38, -0.89)), vec2(0.8, 0.025), blur);
   c += vec3(0.6, 0.72, 1.0) * 0.5 * softbox(r, normalize(vec3(0.75, -0.25, 0.6)), normalize(vec3(0.3, 0.95, 0.0)), normalize(vec3(-0.6, 0.1, 0.8)), vec2(0.5, 0.05), blur);
   c += vec3(1.0, 0.96, 0.98) * 2.5 * pow(max(dot(r, pointerDir), 0.0), mix(2400.0, 200.0, clamp(blur * 6.0, 0.0, 1.0)));
@@ -135,7 +139,7 @@ vec3 backdrop(vec2 p) {
   float pool = exp(-dot(q, q) * 0.9);
   vec3 dark = mix(vec3(0.010, 0.010, 0.013), vec3(0.042, 0.036, 0.066), pool);
   // Past 1 on purpose: the tone curve below brings it down to a near-white page.
-  vec3 light = mix(vec3(1.30, 1.31, 1.35), vec3(1.42, 1.42, 1.46), pool);
+  vec3 light = mix(vec3(uStageLight.x) * vec3(1.0, 1.008, 1.038), vec3(uStageLight.y) * vec3(1.0, 1.0, 1.028), pool);
   vec3 c = mix(dark, light, uLight);
   return c;
 }
@@ -311,7 +315,7 @@ void main() {
 
   float plain = uArtMix * (1.0 - uFx) * shownArt.y * solid * smoothstep(22.7, 23.0, rr) * (1.0 - smoothstep(58.2, 58.5, rr));
 
-  float vignette = 1.0 - mix(0.34, 0.08, uLight) * smoothstep(0.7, 2.3, length(p * vec2(0.8, 1.0)));
+  float vignette = 1.0 - mix(0.34, uStageLight.z, uLight) * smoothstep(0.7, 2.3, length(p * vec2(0.8, 1.0)));
   color = aces(color * vignette * 1.05);
   color = pow(color, vec3(1.0 / 2.2));
   // With the lights off the preview must show the image's own grey levels, untouched.
@@ -491,7 +495,7 @@ export function createDiscRenderer(canvas: HTMLCanvasElement) {
   const at = (name: string) => gl.getUniformLocation(program, name)
   const u = {
     res: at('uRes'), rot: at('uRot'), center: at('uCenter'), pointer: at('uPointer'), spin: at('uSpin'), time: at('uTime'),
-    scale: at('uScale'), light: at('uLight'), win: at('uWin'), pitch: at('uPitch'), seed: at('uSeed'), dim: at('uDim'), fx: at('uFx'), etchMix: at('uEtchMix'), artMix: at('uArtMix'),
+    scale: at('uScale'), light: at('uLight'), stageLight: at('uStageLight'), roomLight: at('uRoomLight'), win: at('uWin'), pitch: at('uPitch'), seed: at('uSeed'), dim: at('uDim'), fx: at('uFx'), etchMix: at('uEtchMix'), artMix: at('uArtMix'),
     artGeo: at('uArtGeo'), artTurn: at('uArtTurn'), layers: at('uLayers'), layerA: at('uLayerA'), layerB: at('uLayerB'), layerC: at('uLayerC'), layerD: at('uLayerD'), codeLight: at('uCodeLight'), dye: at('uDye'), etchA: at('uEtchA'), etchB: at('uEtchB'), art: at('uArt'),
   }
   gl.uniform1i(u.art, 2)
@@ -511,6 +515,8 @@ export function createDiscRenderer(canvas: HTMLCanvasElement) {
     gl!.uniform3f(u.win, ...(s.window ?? [0, 0, 1]))
     gl!.uniform1f(u.dim, s.dim)
     gl!.uniform1f(u.light, scheme.value === 'light' ? 1 : 0)
+    gl!.uniform3f(u.stageLight, lightTuning.stageEdge, lightTuning.stageCentre, lightTuning.vignette)
+    gl!.uniform2f(u.roomLight, lightTuning.roomLow, lightTuning.roomHigh)
     gl!.uniform1f(u.fx, s.fx)
     gl!.uniform3f(u.dye, ...s.dye)
     gl!.uniform1f(u.pitch, s.pitch)

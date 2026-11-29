@@ -14,6 +14,7 @@ import { layerExtent } from '../layers'
 import { useComposition } from '../stores/composition'
 import { useProcess } from '../stores/process'
 import { useStudio } from '../stores/studio'
+import { lightTuning } from '../lightTuning'
 import { scheme } from '../theme'
 
 interface Pose {
@@ -245,6 +246,7 @@ function snap() {
 
 // A still disc is drawn again when the room turns light or dark.
 watch(scheme, snap)
+watch(lightTuning, snap, { deep: true })
 
 watch(() => look.value.code, (code) => {
   if (fading) {
