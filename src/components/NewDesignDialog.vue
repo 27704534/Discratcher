@@ -43,7 +43,7 @@
               @click="picked = c.key"
               @dblclick="create"
             >
-              <span class="figure" :class="{ blank: c.key === 'blank' }">
+              <span class="figure">
                 <img v-if="c.thumb && thumbUrls[c.thumb]" :src="thumbUrls[c.thumb]" alt="" />
                 <UiIcon v-else :path="c.icon" :size="24" />
               </span>
@@ -138,7 +138,7 @@
 </template>
 
 <script setup lang="ts">
-import { mdiAlertCircleOutline, mdiCloudOffOutline, mdiEarth, mdiInformationOutline, mdiOpenInNew, mdiPlus, mdiRefresh, mdiShapeOutline, mdiTrashCanOutline } from '@mdi/js'
+import { mdiAlertCircleOutline, mdiCloudOffOutline, mdiEarth, mdiInformationOutline, mdiCircleOutline, mdiOpenInNew, mdiRefresh, mdiShapeOutline, mdiTrashCanOutline } from '@mdi/js'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { call, defaultDesignLocation, openInBrowser, pickFolder } from '../api'
 import { communityThumb, fetchCommunity, profileOf, TEMPLATES_REPOSITORY_URL, type CommunityTemplate } from '../holo/community'
@@ -194,7 +194,7 @@ interface Card {
 }
 const latest = computed(() => new Map(community.templates.map((c) => [c.id, c])))
 const localCards = computed<Card[]>(() => [
-  { key: 'blank', title: t('template.empty'), tag: t('wizard.blankTag'), icon: mdiPlus },
+  { key: 'blank', title: t('template.empty'), tag: t('wizard.blankTag'), icon: mdiCircleOutline },
   ...local.value.map((u): Card => {
     const base = { key: `local:${u.name}`, description: u.description, local: u }
     if (!u.source) return { ...base, title: u.name, tag: t('wizard.savedHere'), icon: mdiShapeOutline }
@@ -387,8 +387,7 @@ onMounted(async () => {
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) 264px; gap: var(--oc-space-md); height: min(540px, calc(100vh - 180px)); }
 
 /* ---- Templates ---- */
-.pick { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--oc-space-lg); padding: var(--oc-space-md); background: var(--oc-bg-block); border: 1px solid var(--oc-border-muted); border-radius: var(--oc-radius-control); outline: none; }
-.pick:focus-visible { border-color: var(--oc-accent); }
+.pick { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--oc-space-lg); padding: 2px; outline: none; }
 .group { display: flex; flex-direction: column; gap: var(--oc-space-sm); }
 .group-head { display: flex; align-items: center; gap: var(--oc-space-xs); height: var(--oc-size-sm); }
 .group-title { font-size: var(--oc-text-sm); font-weight: 600; color: var(--oc-fg-muted); }
@@ -400,12 +399,10 @@ onMounted(async () => {
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: var(--oc-space-sm); }
 .card { display: flex; flex-direction: column; gap: var(--oc-space-xs); padding: var(--oc-space-xs); border: 1px solid var(--oc-border-muted); border-radius: var(--oc-radius-control); background: var(--oc-bg-surface); color: var(--oc-fg-default); text-align: left; min-width: 0; cursor: pointer; transition: border-color var(--oc-duration-quick) var(--oc-ease), background-color var(--oc-duration-quick) var(--oc-ease); }
 .card:hover { border-color: var(--oc-border-strong); }
-.card.on { border-color: var(--oc-accent); background: var(--oc-bg-selected); }
+.card.on { border-color: var(--oc-accent); }
 .card:focus-visible { outline: none; box-shadow: var(--oc-focus-ring); }
-.figure { display: grid; place-items: center; aspect-ratio: 4 / 3; border-radius: calc(var(--oc-radius-control) - 2px); background: var(--oc-bg-base); color: var(--oc-fg-subtle); overflow: hidden; }
+.figure { display: grid; place-items: center; aspect-ratio: 4 / 3; border-radius: calc(var(--oc-radius-control) - 2px); background: var(--oc-bg-base); color: var(--oc-fg-muted); overflow: hidden; }
 .figure img { width: 100%; height: 100%; object-fit: cover; }
-.figure.blank { background: transparent; border: 1px dashed var(--oc-border-strong); }
-.card.on .figure { color: var(--oc-fg-accent); }
 .card-text { display: flex; flex-direction: column; gap: 1px; padding: 0 2px 2px; min-width: 0; }
 .card-name { font-weight: 600; }
 .card-tag { font-size: var(--oc-text-xs); color: var(--oc-fg-muted); }
@@ -416,10 +413,10 @@ onMounted(async () => {
 @keyframes pulse { 50% { opacity: 0.45; } }
 @media (prefers-reduced-motion: reduce) { .card.skeleton .figure, .bar { animation: none; } }
 
-/* ---- Detail: what was picked above, the new design's name and folder pinned below ---- */
-.detail { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.info { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--oc-space-xs); }
-.preview { flex: none; display: grid; place-items: center; aspect-ratio: 4 / 3; margin-bottom: var(--oc-space-xs); border-radius: var(--oc-radius-control); background: var(--oc-bg-block); border: 1px solid var(--oc-border-muted); color: var(--oc-fg-subtle); overflow: hidden; }
+/* ---- Detail: what was picked, then the new design's name and folder right under it ---- */
+.detail { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow-y: auto; padding: 2px; }
+.info { flex: none; display: flex; flex-direction: column; gap: var(--oc-space-xs); }
+.preview { flex: none; display: grid; place-items: center; aspect-ratio: 4 / 3; margin-bottom: var(--oc-space-xs); border-radius: var(--oc-radius-control); background: var(--oc-bg-base); color: var(--oc-fg-muted); overflow: hidden; }
 .preview img { width: 100%; height: 100%; object-fit: contain; }
 .title-row { display: flex; align-items: center; gap: var(--oc-space-xs); min-height: var(--oc-size-md); }
 .detail-name { font-size: var(--oc-text-lg); font-weight: 600; color: var(--oc-fg-strong); overflow-wrap: anywhere; }

@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/POPCORNBOOM/Discratcher/issues?q=label%3Acalibration"><img src="https://raw.githubusercontent.com/POPCORNBOOM/Discratcher/catalog/library.zh.svg" alt="标定库：标定数量和更新时间" width="420"></a>
+  <a href="https://github.com/POPCORNBOOM/Discratcher/issues?q=label%3Acalibration"><img src="https://raw.githubusercontent.com/POPCORNBOOM/Discratcher/catalog/library.zh.svg" alt="标定库：标定数量、贡献者人数和更新时间" width="420"></a>
 </p>
 
 <p align="center">
