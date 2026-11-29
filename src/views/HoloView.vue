@@ -753,6 +753,7 @@
         >
           {{ t('holo.burn') }}
         </UiButton>
+        <UiButton variant="ghost" size="lg" :disabled="!canBurn" @click="exportDesignIso">{{ t('carve.export') }}</UiButton>
       </div>
 
       <p class="small muted cd-hint">
@@ -1047,7 +1048,7 @@
 <script setup lang="ts">
 import { mdiAlertOctagonOutline, mdiAlertOutline, mdiArrowDown, mdiArrowUp, mdiAxisArrow, mdiCircleOutline, mdiCircleSlice2, mdiClose, mdiCloseBoxOutline, mdiContentCopy, mdiContentCut, mdiContentSaveOutline, mdiCrosshairsGps, mdiCubeOutline, mdiCursorDefaultOutline, mdiCursorMove, mdiDotsHorizontal, mdiEarthArrowUp, mdiEyeOffOutline, mdiEyeOutline, mdiFire, mdiFolderAlertOutline, mdiFolderOpenOutline, mdiFolderOutline, mdiFolderSearchOutline, mdiGrid, mdiImageFilterBlackWhite, mdiImageFilterCenterFocus, mdiImageOutline, mdiImagePlusOutline, mdiLayersOutline, mdiLightbulbOutline, mdiMouse, mdiMouseLeftClickOutline, mdiMouseRightClickOutline, mdiMouseScrollWheel, mdiPencilOutline, mdiPentagonOutline, mdiPlus, mdiRedo, mdiResize, mdiRestore, mdiRotateOrbit, mdiShapePlusOutline, mdiTrashCanOutline, mdiUndo } from '@mdi/js'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowReactive, shallowRef, watch } from 'vue'
-import { call, on, defaultDesignLocation, pickDesign, pickFolder, pickImage, pickModel, revealPath, openInBrowser, type RecentDesign } from '../api'
+import { call, on, defaultDesignLocation, pickDesign, pickFolder, pickImage, pickModel, pickSavePath, revealPath, openInBrowser, type RecentDesign } from '../api'
 import type { LocalTemplate } from '../holo/templates'
 import type { ZoneKind } from '../holo/usability'
 import HoloPreview from '../components/HoloPreview.vue'
@@ -1147,6 +1148,7 @@ import { hasActiveCrop } from '../holo/cropGlsl'
 import { t } from '../i18n'
 import { notifyError, notifySuccess } from '../notices'
 import { useProcess, type StepContext } from '../stores/process'
+import { COMPOSE_SECONDS } from '../etaModel'
 import { useStudio } from '../stores/studio'
 import type { ArtworkAnalysis, DiscGeometryPreset } from '../types'
 import { copyLayer, makeLayer, resetPlacement, restacked } from '../layers'
@@ -2910,24 +2912,31 @@ function sceneChanged() {
   previewTimer = window.setTimeout(() => void solveScene(), tab.value === 'preview' ? 120 : 500)
 }
 
-function burnDesign() {
+/** What the disc is made from, read once when asked: burning and exporting make the same image. */
+function discImage() {
   const preset = s.preset!
   const sceneSnapshot = cloneScene(scene.value)
   const sceneOpts = sceneOptions()
-
+  // Flat pictures show in any light; a disc of nothing else needs no viewing guide.
+  const tone = carveTone()
   const guidePos = positionObjects.value.some((o) => o.visible)
     ? position.value
     : sceneSnapshot.positions.find((q) => q.items.some((o) => isModel(o) && o.visible)) ?? null
-  // Flat pictures show in any light; a disc of nothing else needs no viewing guide.
-  const tone = carveTone()
-
   const baseNote = visibleObjects.value.length
     ? t('holo.burnNoteModels', { n: visibleObjects.value.length })
     : t('holo.burnNoteImages', { n: scenePictures.value.length })
   const note = allPictures(sceneSnapshot).some((img) => img.colour)
     ? `${baseNote}\n${t('holo.burnNoteColour')}`
     : baseNote
+  const build = async (path: string, ctx: StepContext) => {
+    ctx.report(5, t('holo.previewSolve'))
+    await call('holo_build_scene_iso', { preset, scene: sceneSnapshot, options: sceneOpts, tone, outputIsoPath: path })
+  }
+  return { guidePos, note, build }
+}
 
+function burnDesign() {
+  const { guidePos, note, build } = discImage()
   p.openBurn({
     title: t('holo.burnTitle'),
     note,
@@ -2935,10 +2944,21 @@ function burnDesign() {
     prepareLabel: t('holo.compose'),
     viewingGuide: guidePos ? lookOf(guidePos).mode : false,
     viewingTiltDeg: guidePos ? lookOf(guidePos).tiltDeg : DEFAULT_TRANSFORM_TILT_DEG,
-    prepare: async (path: string, ctx: StepContext) => {
-      ctx.report(5, t('holo.previewSolve'))
-      await call('holo_build_scene_iso', { preset, scene: sceneSnapshot, options: sceneOpts, tone, outputIsoPath: path })
-    },
+    prepare: build,
+  })
+}
+
+/** The same image as a burn makes, written to a file the user picks; nothing touches a disc. */
+async function exportDesignIso() {
+  const { build } = discImage()
+  const out = await pickSavePath(`${designName.value}.iso`)
+  if (!out) return
+  p.open({
+    title: t('carve.exportTitle'),
+    note: fileName(out),
+    writes: false,
+    doneMessage: t('carve.exported', { name: fileName(out) }),
+    steps: [{ label: t('holo.compose'), estimate: () => COMPOSE_SECONDS, run: (ctx) => build(out, ctx) }],
   })
 }
 
