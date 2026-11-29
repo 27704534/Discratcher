@@ -28,8 +28,8 @@
               <div class="badges">
                 <span v-if="r.brand" class="badge">{{ r.brand }}</span>
                 <span class="badge">{{ sizeLabel(r.size) }}</span>
-                <span v-if="r.preset && r.state !== 'downloaded'" class="badge" :class="r.state">{{ stateLabel[r.state] }}</span>
-                <span v-if="!r.preset && r.contributor" class="small muted ellipsis">{{ t('models.by', { name: r.contributor }) }}</span>
+                <span v-if="r.preset" class="badge" :class="r.state">{{ stateLabel[r.state] }}</span>
+                <span v-if="r.contributor" class="small muted ellipsis">{{ t('models.by', { name: r.contributor }) }}</span>
               </div>
             </div>
             <span v-if="r.rating" class="rating small" :data-tooltip="t('models.rated', { n: r.rating.count })"><UiIcon :path="mdiStar" />{{ r.rating.average.toFixed(1) }}</span>
@@ -163,20 +163,29 @@ watch(query, (v) => {
 const sharedAs = (p: DiscGeometryPreset) =>
   issueOf(p.id) == null ? index.value.find((e) => normalizeCode(e.stamperCode) === normalizeCode(p.stamperCode) && e.basePitchUm === p.basePitchUm) : undefined
 
+/** The library row a calibration here stands for: the one it was downloaded as, or the one it was shared as. */
+const libraryRowOf = (p: DiscGeometryPreset) => (issueOf(p.id) != null ? index.value.find((e) => e.id === p.id) : sharedAs(p))
+
 function localRow(preset: DiscGeometryPreset): Row {
-  const shared = sharedAs(preset)
-  const state: RowState = issueOf(preset.id) != null ? 'downloaded' : shared ? 'contributed' : preset.burnedAt ? 'tested' : 'unverified'
-  return { id: preset.id, state, shared, look: preset, brand: preset.brand ?? '', size: sizeCm(preset), contributor: '', rating: shared?.rating ?? null, preset }
+  const downloaded = issueOf(preset.id) != null
+  const entry = libraryRowOf(preset)
+  const shared = downloaded ? undefined : entry
+  const state: RowState = downloaded ? 'downloaded' : shared ? 'contributed' : preset.burnedAt ? 'tested' : 'unverified'
+  // Who made one downloaded, as the library says; one made here is the user's own.
+  const contributor = downloaded ? (entry?.contributor ?? '') : ''
+  return { id: preset.id, state, shared, look: preset, brand: preset.brand ?? '', size: sizeCm(preset), contributor, rating: entry?.rating ?? null, preset }
 }
 
 // Local rows and library rows together: an empty query lists both, downloading one moves it up.
+// The library leaves out only what is already here: one downloaded, or the user's own shared.
+// Others' calibrations of the same disc stay listed.
 const split = computed(() => {
   const want = Number(size.value) || 0
   const fits = (cm: number) => !want || cm === want
   const local = s.presets.filter((p) => fits(sizeCm(p)) && matches(p, settled.value))
-  const known = new Set(local.flatMap((p) => [p.id, normalizeCode(p.stamperCode)]))
+  const here = new Set(s.presets.flatMap((p) => libraryRowOf(p)?.id ?? []))
   const remote = index.value
-    .filter((e) => e.verified && fits(e.size) && matches(e, settled.value) && !known.has(e.id) && !known.has(normalizeCode(e.stamperCode)))
+    .filter((e) => e.verified && fits(e.size) && matches(e, settled.value) && !here.has(e.id))
     .sort(order.value === 'rating' ? byRating : (a, b) => b.createdAt.localeCompare(a.createdAt))
   return {
     local: local.map(localRow),

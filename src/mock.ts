@@ -58,6 +58,8 @@ const compositions = new Map<string, unknown>()
 const holoScenes = new Map<string, string>()
 /** The user's saved templates, by name: each a design's scene as JSON. */
 const templates = new Map<string, string>()
+/** A template downloaded from the library keeps the entry it came from. */
+const templateSources = new Map<string, unknown>()
 let lastSavedDesignDir = '/Users/demo/Documents/My design'
 // One that was moved away, to try relocating.
 let recentDesigns: { dir: string; openedMs: number }[] = [{ dir: '/Users/demo/Old/Moved design', openedMs: Date.now() - 86400000 }]
@@ -245,12 +247,14 @@ export async function call(cmd: string, a: Record<string, any>): Promise<unknown
       return next
     }
     case 'design_templates':
-      return [...templates].map(([name, json]) => ({ name, description: JSON.parse(json).description ?? null, lampMm: JSON.parse(json).lampMm ?? null, distanceMm: JSON.parse(json).distanceMm ?? null })).sort((x, y) => x.name.toLowerCase().localeCompare(y.name.toLowerCase()))
+      return [...templates].map(([name, json]) => ({ name, description: JSON.parse(json).description ?? null, lampMm: JSON.parse(json).lampMm ?? null, distanceMm: JSON.parse(json).distanceMm ?? null, source: templateSources.get(name) ?? null })).sort((x, y) => x.name.toLowerCase().localeCompare(y.name.toLowerCase()))
     case 'design_template_save':
+      if (templateSources.has(String(a.name))) throw '已有同名的模板库模板，请换个名称'
       templates.set(String(a.name), JSON.stringify(a.scene))
       return null
     case 'design_template_delete':
       if (!templates.delete(String(a.name))) throw '找不到这个模板'
+      templateSources.delete(String(a.name))
       return null
     case 'design_template_open': {
       const raw = templates.get(String(a.name))
@@ -266,8 +270,15 @@ export async function call(cmd: string, a: Record<string, any>): Promise<unknown
       const hue = String(a.path).includes('3-') ? 260 : 30
       return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="hsl(${hue} 60% 40%)"/><circle cx="5" cy="5" r="3" fill="none" stroke="white" stroke-width="0.4"/></svg>`)}`
     }
-    case 'community_template_open':
-      return { scene: { version: 3, positions: [{ id: 'p1', name: '', phiDeg: 0, crops: [], items: [] }], lampMm: a.template.lampMm, distanceMm: a.template.distanceMm }, dir: null }
+    case 'community_template_open': {
+      const scene = { version: 3, positions: [{ id: 'p1', name: '', phiDeg: 0, crops: [], items: [] }], lampMm: a.template.lampMm, distanceMm: a.template.distanceMm }
+      // Kept beside the user's own, an older version giving way.
+      for (const [k, v] of templateSources) if ((v as { id: string }).id === a.template.id) (templateSources.delete(k), templates.delete(k))
+      const folder = `${a.template.id}-${a.template.version}`
+      templates.set(folder, JSON.stringify(scene))
+      templateSources.set(folder, a.template)
+      return { scene, dir: null }
+    }
     case 'community_export':
       return `/Users/demo/Library/Caches/submissions/${a.name}.zip`
     case 'design_open': {

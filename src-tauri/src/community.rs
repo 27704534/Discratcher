@@ -1,5 +1,6 @@
-//! The community template library: its index, thumbnails and files, read from GitHub through
-//! whichever mirror answers, and kept in the app's data folder so the list works offline.
+//! The template library: its index and thumbnails, read from GitHub through whichever mirror
+//! answers and kept in the app's data folder so the list works offline. A template downloaded
+//! from it is kept with the user's own.
 
 use base64::Engine;
 use disc_core::holo::community::{self, Index, Template};
@@ -110,13 +111,13 @@ pub async fn community_thumb(app: AppHandle, path: String) -> Result<String, Str
     Ok(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
 }
 
-/// A community template as a new design: downloaded and checked once, then opened like the
-/// user's own templates, its files staying in the library folder until the design is saved.
+/// A template from the library as a new design: downloaded and checked once into the templates
+/// folder beside the user's own, then opened like them, its files staying there until the design is saved.
 #[tauri::command]
 pub async fn community_template_open(app: AppHandle, template: Template) -> Result<crate::OpenedDesign, String> {
-    let dir = root(&app)?.join("templates");
-    let installed = community::installed_dir(&dir, &template);
-    if !installed.join(disc_core::holo::project::DESIGN_FILE).is_file() {
+    let root = crate::templates_root(&app)?;
+    let installed = community::installed_dir(&root, &template);
+    if community::source_of(&installed).is_none() {
         let client = client()?;
         let mut files = std::collections::HashMap::new();
         let base = format!("templates/{}", template.id);
@@ -124,8 +125,8 @@ pub async fn community_template_open(app: AppHandle, template: Template) -> Resu
             files.insert(f.path.clone(), fetch(&client, &template.rev, &format!("{base}/{}", f.path)).await?);
         }
         let t = template.clone();
-        let dir = dir.clone();
-        crate::blocking(move || community::install(&dir, &t, &mut |p| files.remove(p).ok_or_else(|| format!("缺少 {p}"))).map(|_| ())).await?;
+        let root = root.clone();
+        crate::blocking(move || community::install(&root, &t, &mut |p| files.remove(p).ok_or_else(|| format!("缺少 {p}"))).map(|_| ())).await?;
     }
     crate::blocking(move || {
         let (scene, _) = disc_core::holo::project::open(&installed)?;

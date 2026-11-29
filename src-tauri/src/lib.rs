@@ -632,11 +632,11 @@ async fn design_rename(app: AppHandle, dir: String, name: String) -> Result<Stri
     .await
 }
 
-fn templates_root(app: &AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn templates_root(app: &AppHandle) -> Result<PathBuf, String> {
     data_file(app, "templates")
 }
 
-/// The templates the user saved, by name.
+/// The templates on this machine, saved here or downloaded from the library, by name.
 #[tauri::command]
 async fn design_templates(app: AppHandle) -> Result<Vec<disc_core::holo::project::TemplateInfo>, String> {
     let root = templates_root(&app)?;

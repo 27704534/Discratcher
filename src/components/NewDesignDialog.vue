@@ -4,32 +4,39 @@
       <div class="pick">
         <UiSelect :model-value="lampId" :label="t('wizard.lamp')" :options="lampOptions" @update:model-value="setLamp" />
         <div class="cards" role="listbox" :aria-label="t('wizard.templates')" tabindex="0" @keydown="onGridKey">
-          <button
-            v-for="c in cards"
-            :key="c.key"
-            :ref="(el) => (cardEls[c.key] = el as HTMLElement | null)"
-            type="button"
-            role="option"
-            class="card"
-            tabindex="-1"
-            :aria-selected="picked === c.key"
-            :class="{ on: picked === c.key }"
-            @click="picked = c.key"
-            @dblclick="create"
-          >
-            <span class="figure">
-              <img v-if="c.thumb && thumbUrls[c.thumb]" :src="thumbUrls[c.thumb]" alt="" />
-              <UiIcon v-else :path="c.icon" :size="28" class="muted" />
-            </span>
-            <span class="name ellipsis" :data-tooltip="c.title" data-tooltip-overflow>{{ c.title }}</span>
-            <span class="small muted ellipsis">{{ c.tag }}</span>
-          </button>
-        </div>
-        <div v-if="community.state === 'loading'" class="small muted">{{ t('wizard.communityLoading') }}</div>
-        <div v-else-if="community.state === 'offline'" class="small muted">{{ t('wizard.communityOffline') }}</div>
-        <div v-else-if="community.state === 'failed'" class="small muted row">
-          <span>{{ t('wizard.communityFailed') }}</span>
-          <a role="button" tabindex="0" @click="loadCommunity" @keydown.enter="loadCommunity">{{ t('wizard.retry') }}</a>
+          <section v-for="g in groups" :key="g.key" class="group" role="group" :aria-label="g.title">
+            <div class="small muted">{{ g.title }}</div>
+            <div class="grid">
+              <button
+                v-for="c in g.cards"
+                :key="c.key"
+                :ref="(el) => (cardEls[c.key] = el as HTMLElement | null)"
+                type="button"
+                role="option"
+                class="card"
+                tabindex="-1"
+                :aria-selected="picked === c.key"
+                :class="{ on: picked === c.key }"
+                @click="picked = c.key"
+                @dblclick="create"
+              >
+                <span class="figure">
+                  <img v-if="c.thumb && thumbUrls[c.thumb]" :src="thumbUrls[c.thumb]" alt="" />
+                  <UiIcon v-else :path="c.icon" :size="28" class="muted" />
+                </span>
+                <span class="name ellipsis" :data-tooltip="c.title" data-tooltip-overflow>{{ c.title }}</span>
+                <span class="small muted ellipsis">{{ c.tag }}</span>
+              </button>
+            </div>
+            <template v-if="g.key === 'library'">
+              <div v-if="community.state === 'loading'" class="small muted">{{ t('wizard.communityLoading') }}</div>
+              <div v-else-if="community.state === 'offline'" class="small muted">{{ t('wizard.communityOffline') }}</div>
+              <div v-else-if="community.state === 'failed'" class="small muted row">
+                <span>{{ t('wizard.communityFailed') }}</span>
+                <a role="button" tabindex="0" @click="loadCommunity" @keydown.enter="loadCommunity">{{ t('wizard.retry') }}</a>
+              </div>
+            </template>
+          </section>
         </div>
         <div v-if="hiddenCount" class="small muted row">
           <span>{{ t('wizard.hiddenOther', { n: hiddenCount }) }}</span>
@@ -48,8 +55,9 @@
           {{ t('wizard.by') }}
           <a role="button" tabindex="0" @click="openInBrowser(profileOf(current.community))" @keydown.enter="openInBrowser(profileOf(current.community))">{{ current.community.author.name || current.community.author.login }}</a>
         </div>
-        <div v-if="current?.mine" class="row">
-          <a role="button" tabindex="0" class="small" @click="removing = current.mine.name" @keydown.enter="removing = current.mine.name">{{ t('wizard.deleteTemplateShort') }}</a>
+        <div v-if="current?.newer" class="small muted">{{ t('wizard.newer') }}</div>
+        <div v-if="current?.local" class="row">
+          <a role="button" tabindex="0" class="small" @click="removing = current.local.name" @keydown.enter="removing = current.local.name">{{ t('wizard.deleteTemplateShort') }}</a>
         </div>
 
         <div class="grow"></div>
@@ -81,7 +89,7 @@
     </div>
 
     <UiDialog v-if="removing" :title="t('wizard.deleteTemplateTitle')" @close="removing = ''">
-      <p>{{ t('wizard.deleteTemplateBody', { name: removing }) }}</p>
+      <p>{{ t('wizard.deleteTemplateBody', { name: removingTitle }) }}</p>
       <template #actions>
         <UiButton variant="ghost" @click="removing = ''">{{ t('common.cancel') }}</UiButton>
         <UiButton variant="danger" @click="removeTemplate">{{ t('common.delete') }}</UiButton>
@@ -96,13 +104,13 @@
 </template>
 
 <script setup lang="ts">
-import { mdiEarth, mdiShapeOutline } from '@mdi/js'
+import { mdiCircleOutline, mdiEarth, mdiShapeOutline } from '@mdi/js'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { call, defaultDesignLocation, openInBrowser, pickFolder } from '../api'
 import { communityThumb, fetchCommunity, profileOf, TEMPLATES_REPOSITORY_URL, type CommunityTemplate } from '../holo/community'
-import { lampPresetOf, lampsNear, namedLamps, SUITS_LAMP, type Lamp } from '../holo/lampMatch'
+import { lampsNear, namedLamps, SUITS_LAMP, type Lamp } from '../holo/lampMatch'
 import { lampPictures } from '../holo/lampPictures'
-import { BLANK_DESIGN, DESIGN_TEMPLATES, type DesignTemplate, type UserTemplate } from '../holo/templates'
+import type { LocalTemplate } from '../holo/templates'
 import { t } from '../i18n'
 import { useStudio } from '../stores/studio'
 import UiAdvanced from './UiAdvanced.vue'
@@ -115,8 +123,9 @@ import UiSwitch from './UiSwitch.vue'
 /** Where a new design starts from. Every template keeps its own lamp; only the blank start takes the chosen one. */
 export type DesignStart =
   | { kind: 'blank'; lamp: Lamp }
-  | { kind: 'builtIn'; template: DesignTemplate }
-  | { kind: 'mine'; name: string }
+  /** A template on this machine, by its folder. */
+  | { kind: 'local'; name: string }
+  /** One from the library, downloaded first unless already here. */
   | { kind: 'community'; template: CommunityTemplate }
 export interface DesignTarget {
   name: string
@@ -134,7 +143,7 @@ const props = defineProps<{
 defineEmits<{ close: [] }>()
 const s = useStudio()
 
-// ---- The lamp: a filter over the templates, and the lamp a built-in template starts with ----
+// ---- The lamp: a filter over the templates, and the lamp a blank design starts with ----
 const LAMP_KEY = 'discratcher.holo.newDesignLamp'
 const lamps = computed(() => namedLamps())
 const lampId = ref(readLamp())
@@ -155,14 +164,9 @@ function setLamp(id: string) {
   }
 }
 const lampLabel = (l: { builtIn: boolean; name: string }) => (l.builtIn ? t(l.name) : l.name)
-const lampNameOf = (l: Lamp) => {
-  const id = lampPresetOf(l)
-  const named = lamps.value.find((x) => x.id === id)
-  return named ? lampLabel(named) : t('holo.lampCustom')
-}
 
-// ---- The templates ----
-const mine = ref<UserTemplate[]>([])
+// ---- The templates: those on this machine, then those in the library not yet here ----
+const local = ref<LocalTemplate[]>([])
 const community = reactive<{ state: 'loading' | 'ready' | 'offline' | 'failed'; templates: CommunityTemplate[] }>({ state: 'loading', templates: [] })
 const showAll = ref(false)
 const thumbUrls = reactive<Record<string, string>>({})
@@ -175,30 +179,48 @@ interface Card {
   description?: string | null
   thumb?: string
   lamp?: Lamp
-  builtIn?: DesignTemplate
-  mine?: UserTemplate
+  /** On this machine, by its folder. */
+  local?: LocalTemplate
+  /** From the library: where it came from, for one already here. */
   community?: CommunityTemplate
+  /** A newer version of one already here, used in its place. */
+  newer?: CommunityTemplate
 }
 const suits = (c: Card) => !c.lamp || lampsNear(c.lamp, lamp.value, SUITS_LAMP)
-const allCards = computed<Card[]>(() => [
-  { key: 'blank', title: t(BLANK_DESIGN.name), tag: t('wizard.blankTag'), icon: BLANK_DESIGN.icon, builtIn: BLANK_DESIGN },
-  ...DESIGN_TEMPLATES.map((tpl) => ({ key: `builtin:${tpl.id}`, title: t(tpl.name), tag: tpl.lamp ? lampNameOf(tpl.lamp) : t('wizard.builtIn'), icon: tpl.icon, lamp: tpl.lamp ?? undefined, builtIn: tpl })),
-  ...mine.value.map((u) => {
+const latest = computed(() => new Map(community.templates.map((c) => [c.id, c])))
+const localCards = computed<Card[]>(() => [
+  { key: 'blank', title: t('template.empty'), tag: t('wizard.blankTag'), icon: mdiCircleOutline },
+  ...local.value.map((u): Card => {
     const l = u.lampMm ? { lampMm: u.lampMm, distanceMm: u.distanceMm ?? 350 } : undefined
-    return { key: `mine:${u.name}`, title: u.name, tag: l ? lampNameOf(l) : t('wizard.myTemplates'), icon: mdiShapeOutline, description: u.description, lamp: l, mine: u }
+    const base = { key: `local:${u.name}`, description: u.description, lamp: l, local: u }
+    if (!u.source) return { ...base, title: u.name, tag: t('wizard.savedHere'), icon: mdiShapeOutline }
+    const now = latest.value.get(u.source.id)
+    return { ...base, title: u.source.name, tag: t('wizard.fromLibrary'), icon: mdiEarth, thumb: u.source.thumb, community: u.source, newer: now && now.version > u.source.version ? now : undefined }
   }),
-  ...community.templates.map((c) => ({
-    key: `community:${c.id}`,
-    title: c.name,
-    tag: c.author.name || c.author.login,
-    icon: mdiEarth,
-    description: c.description,
-    thumb: c.thumb,
-    lamp: { lampMm: c.lampMm, distanceMm: c.distanceMm },
-    community: c,
-  })),
 ])
-const cards = computed(() => (showAll.value ? allCards.value : allCards.value.filter(suits)))
+const libraryCards = computed<Card[]>(() => {
+  const here = new Set(local.value.flatMap((u) => (u.source ? [u.source.id] : [])))
+  return community.templates
+    .filter((c) => !here.has(c.id))
+    .map((c) => ({
+      key: `library:${c.id}`,
+      title: c.name,
+      tag: c.author.name || c.author.login,
+      icon: mdiEarth,
+      description: c.description,
+      thumb: c.thumb,
+      lamp: { lampMm: c.lampMm, distanceMm: c.distanceMm },
+      community: c,
+    }))
+})
+const allCards = computed(() => [...localCards.value, ...libraryCards.value])
+const shown = (list: Card[]) => (showAll.value ? list : list.filter(suits))
+const groups = computed(() => [
+  { key: 'local', title: t('wizard.local'), cards: shown(localCards.value) },
+  { key: 'library', title: t('wizard.library'), cards: shown(libraryCards.value) },
+].filter((g) => g.cards.length || (g.key === 'library' && community.state !== 'ready')))
+/** In the order shown, for the arrow keys. */
+const cards = computed(() => groups.value.flatMap((g) => g.cards))
 const hiddenCount = computed(() => allCards.value.length - cards.value.length)
 const lampOptions = computed(() =>
   lamps.value.map((l) => {
@@ -235,11 +257,11 @@ watch(
   },
 )
 
-async function loadMine() {
+async function loadLocal() {
   try {
-    mine.value = await call('design_templates')
+    local.value = await call('design_templates')
   } catch {
-    mine.value = []
+    local.value = []
   }
 }
 async function loadCommunity() {
@@ -254,6 +276,10 @@ async function loadCommunity() {
 }
 
 const removing = ref('')
+const removingTitle = computed(() => {
+  const u = local.value.find((x) => x.name === removing.value)
+  return u?.source?.name ?? removing.value
+})
 async function removeTemplate() {
   const n = removing.value
   removing.value = ''
@@ -262,7 +288,7 @@ async function removeTemplate() {
   } catch (e) {
     error.value = String(e)
   }
-  await loadMine()
+  await loadLocal()
 }
 
 // ---- The design's name and folder, asked here so creating saves it straight away ----
@@ -316,11 +342,11 @@ async function create() {
     }
     const start: DesignStart = c.key === 'blank'
       ? { kind: 'blank', lamp: { lampMm: [...lamp.value.lampMm], distanceMm: lamp.value.distanceMm } }
-      : c.builtIn
-      ? { kind: 'builtIn', template: c.builtIn }
-      : c.mine
-        ? { kind: 'mine', name: c.mine.name }
-        : { kind: 'community', template: c.community! }
+      : c.newer
+        ? { kind: 'community', template: c.newer }
+        : c.local
+          ? { kind: 'local', name: c.local.name }
+          : { kind: 'community', template: c.community! }
     await props.create(start, target)
   } catch (e) {
     error.value = String(e)
@@ -350,7 +376,7 @@ function onGridKey(e: KeyboardEvent) {
 
 onMounted(async () => {
   if (!lamps.value.some((l) => l.id === lampId.value)) lampId.value = 'held'
-  void loadMine()
+  void loadLocal()
   void loadCommunity()
   location.value = s.designLocation || (await defaultDesignLocation())
 })
@@ -359,7 +385,9 @@ onMounted(async () => {
 <style scoped>
 .layout { display: grid; grid-template-columns: 1fr 240px; gap: var(--oc-space-md); min-height: 400px; }
 .pick { display: flex; flex-direction: column; gap: var(--oc-space-sm); min-width: 0; }
-.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--oc-space-sm); max-height: 420px; overflow-y: auto; align-content: start; padding: 2px; outline: none; }
+.cards { display: flex; flex-direction: column; gap: var(--oc-space-md); max-height: 420px; overflow-y: auto; padding: 2px; outline: none; }
+.group { display: flex; flex-direction: column; gap: var(--oc-space-xs); }
+.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--oc-space-sm); }
 .card { display: flex; flex-direction: column; align-items: stretch; gap: var(--oc-space-2xs); padding: var(--oc-space-xs); border: 1px solid var(--oc-border-muted); border-radius: var(--oc-radius-control); background: var(--oc-bg-base); color: var(--oc-fg-default); text-align: left; min-width: 0; }
 .card:hover { border-color: var(--oc-border-strong); }
 .card.on { border-color: var(--oc-accent); background: var(--oc-bg-accent-subtle); }

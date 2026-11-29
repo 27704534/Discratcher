@@ -13,6 +13,8 @@ use std::path::{Component, Path, PathBuf};
 
 pub const MANIFEST_FILE: &str = "manifest.json";
 pub const THUMB_FILE: &str = "thumb.png";
+/// Kept in a template downloaded from the library: the index entry it came from.
+pub const SOURCE_FILE: &str = "source.json";
 /// What an issue attachment and the library's mirror both take, with room to spare.
 pub const MAX_PACKAGE_BYTES: u64 = 20 << 20;
 pub const FORMAT: u32 = 1;
@@ -166,19 +168,28 @@ pub fn export(scene: &Scene, name: &str, description: &str, thumb_png: &[u8], ap
     result
 }
 
-/// The folder a template's version is kept in under `root`.
+/// The folder a template from the library is kept in, beside the ones the user saved.
 pub fn installed_dir(root: &Path, t: &Template) -> PathBuf {
     let id: String = t.id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
     root.join(format!("{id}-{}", t.version))
 }
 
-/// Make `t` a design folder under `root`, fetching each file with `fetch` (given the file's path
-/// in the template) and keeping it only if its size and SHA-256 match the index. A version
+/// The library entry a kept template came from; none for one the user saved.
+pub fn source_of(dir: &Path) -> Option<Template> {
+    serde_json::from_slice(&std::fs::read(dir.join(SOURCE_FILE)).ok()?).ok()
+}
+
+/// Make `t` a template folder under `root`, fetching each file with `fetch` (given the file's path
+/// in the template) and keeping it only if its size and SHA-256 match the index. The entry itself
+/// is kept with it, saying where it came from; an older version of it gives way, and a version
 /// already kept is not fetched again. Returns the folder.
 pub fn install(root: &Path, t: &Template, fetch: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>) -> Result<PathBuf, String> {
     let dir = installed_dir(root, t);
     if dir.join(DESIGN_FILE).is_file() {
-        return Ok(dir);
+        return match source_of(&dir) {
+            Some(s) if s.id == t.id && s.version == t.version => Ok(dir),
+            _ => Err("已有同名模板".into()),
+        };
     }
     if !t.files.iter().any(|f| f.path == DESIGN_FILE) || !t.files.iter().all(|f| safe_path(&f.path)) {
         return Err("模板的文件列表不完整".into());
@@ -198,11 +209,19 @@ pub fn install(root: &Path, t: &Template, fetch: &mut dyn FnMut(&str) -> Result<
             std::fs::write(&at, bytes).map_err(|e| e.to_string())?;
         }
         std::fs::create_dir_all(tmp.join(ASSETS_DIR)).map_err(|e| e.to_string())?;
+        std::fs::write(tmp.join(SOURCE_FILE), serde_json::to_vec_pretty(t).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
         std::fs::rename(&tmp, &dir).map_err(|e| format!("无法保存模板：{e}"))?;
         Ok(dir.clone())
     })();
     if result.is_err() {
         let _ = std::fs::remove_dir_all(&tmp);
+        return result;
+    }
+    for e in std::fs::read_dir(root).into_iter().flatten().flatten() {
+        let other = e.path();
+        if other != dir && source_of(&other).is_some_and(|s| s.id == t.id) {
+            let _ = std::fs::remove_dir_all(&other);
+        }
     }
     result
 }
@@ -280,8 +299,18 @@ mod tests {
         let mut served = |p: &str| Ok(if p == DESIGN_FILE { design.to_vec() } else { PNG.to_vec() });
         let dir = install(&root, &t, &mut served).unwrap();
         assert_eq!(std::fs::read(dir.join("assets/a.png")).unwrap(), PNG);
+        assert_eq!(source_of(&dir), Some(t.clone()));
         // Kept, so not fetched again.
         assert!(install(&root, &t, &mut |_| Err("offline".into())).is_ok());
+        // A newer version takes the older one's place.
+        let mut newer = t.clone();
+        newer.version = 4;
+        let newer_dir = install(&root, &newer, &mut served).unwrap();
+        assert!(newer_dir.is_dir() && !dir.exists());
+        // A folder the user saved under the same name is never taken for it.
+        std::fs::create_dir_all(installed_dir(&root, &t)).unwrap();
+        std::fs::write(installed_dir(&root, &t).join(DESIGN_FILE), design).unwrap();
+        assert!(install(&root, &t, &mut served).is_err());
 
         let mut tampered = t.clone();
         tampered.version = 3;

@@ -421,6 +421,8 @@ pub struct TemplateInfo {
     /// The lamp it was made for, so the new-design list can show it under the lamps it suits.
     pub lamp_mm: Option<[f64; 3]>,
     pub distance_mm: Option<f64>,
+    /// The library entry it was downloaded from; none for one the user saved.
+    pub source: Option<super::community::Template>,
 }
 
 /// A template is a design folder of its own under `root`, named after the design it came from.
@@ -435,10 +437,13 @@ pub fn save_template(root: &Path, name: &str, scene: &Scene) -> Result<(), Strin
     if folder_state(&dir)? == FolderState::Other {
         return Err("同名文件夹已存在".into());
     }
+    if super::community::source_of(&dir).is_some() {
+        return Err("已有同名的模板库模板，请换个名称".into());
+    }
     save(&dir, scene).map(|_| ())
 }
 
-/// The templates under `root`, by name.
+/// The templates under `root`, the user's and those downloaded from the library alike, by name.
 pub fn list_templates(root: &Path) -> Vec<TemplateInfo> {
     let mut out: Vec<TemplateInfo> = std::fs::read_dir(root)
         .into_iter()
@@ -451,7 +456,7 @@ pub fn list_templates(root: &Path) -> Vec<TemplateInfo> {
             let description = json.get("description").and_then(|d| d.as_str()).map(str::trim).filter(|d| !d.is_empty()).map(String::from);
             let lamp_mm = json.get("lampMm").and_then(|v| serde_json::from_value(v.clone()).ok());
             let distance_mm = json.get("distanceMm").and_then(|d| d.as_f64());
-            Some(TemplateInfo { name: e.file_name().to_string_lossy().into_owned(), description, lamp_mm, distance_mm })
+            Some(TemplateInfo { name: e.file_name().to_string_lossy().into_owned(), description, lamp_mm, distance_mm, source: super::community::source_of(&dir) })
         })
         .collect();
     out.sort_by_key(|t| t.name.to_lowercase());
@@ -734,6 +739,13 @@ mod tests {
         assert_eq!(list_templates(&root).len(), 2);
         assert!(save_template(&root, "stray", &s).is_err());
         assert!(delete_template(&root, "stray").is_err());
+
+        // One downloaded from the library says so, and is not replaced by one saved here.
+        assert_eq!(list_templates(&root)[0].source, None);
+        let entry = r#"{"id":"7","version":1,"rev":"r","name":"星","author":{"login":"x","id":1,"name":null},"lampMm":[0,0,1],"distanceMm":350,"thumb":"thumbs/7-1.png","size":0,"files":[]}"#;
+        std::fs::write(root.join("alpha").join(super::super::community::SOURCE_FILE), entry).unwrap();
+        assert_eq!(list_templates(&root)[0].source.as_ref().map(|t| t.name.as_str()), Some("星"));
+        assert!(save_template(&root, "alpha", &s).is_err());
 
         delete_template(&root, "Zeta").unwrap();
         assert_eq!(list_templates(&root).len(), 1);
