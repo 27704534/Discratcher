@@ -45,7 +45,7 @@
   --oc-hero-press-filter: drop-shadow(0 -1px 0 rgba(0, 0, 0, 0.6)) drop-shadow(0 1px 0 rgba(255, 255, 255, 0.08));
   --oc-hero-gradient: linear-gradient(100deg, #a98bff, #7fa8ff 25%, #5fd6cf 45%, #f0c75a 62%, #f28fb0 80%, #a98bff);
   /* The word giving way, as a share of the one in front. */
-  --oc-hero-small: 0.6;
+  --oc-hero-small: 0.4;
   --oc-glow-blue: #8fb7ff;
   --oc-glow-teal: #8ff0dc;
   /* White on a filled control: a switch's knob when on, a slider's handle. */
