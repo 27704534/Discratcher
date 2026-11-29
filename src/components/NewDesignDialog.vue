@@ -51,13 +51,6 @@
         <div v-if="current?.mine" class="row">
           <a role="button" tabindex="0" class="small" @click="removing = current.mine.name" @keydown.enter="removing = current.mine.name">{{ t('wizard.deleteTemplateShort') }}</a>
         </div>
-        <div v-if="current?.key === 'builtin:spin' && lampId === 'held'" class="notice warn small">
-          <UiIcon :path="mdiAlertOutline" />
-          <div class="grow">
-            {{ t('wizard.spinSideLight') }}
-            <a role="button" tabindex="0" @click="setLamp('far')" @keydown.enter="setLamp('far')">{{ t('wizard.useTopLight') }}</a>
-          </div>
-        </div>
 
         <div class="grow"></div>
         <label class="field">
@@ -103,13 +96,13 @@
 </template>
 
 <script setup lang="ts">
-import { mdiAlertOutline, mdiEarth, mdiShapeOutline } from '@mdi/js'
+import { mdiEarth, mdiShapeOutline } from '@mdi/js'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { call, defaultDesignLocation, openInBrowser, pickFolder } from '../api'
 import { communityThumb, fetchCommunity, profileOf, TEMPLATES_REPOSITORY_URL, type CommunityTemplate } from '../holo/community'
 import { lampPresetOf, lampsNear, namedLamps, SUITS_LAMP, type Lamp } from '../holo/lampMatch'
 import { lampPictures } from '../holo/lampPictures'
-import { DESIGN_TEMPLATES, type DesignTemplate, type UserTemplate } from '../holo/templates'
+import { BLANK_DESIGN, DESIGN_TEMPLATES, type DesignTemplate, type UserTemplate } from '../holo/templates'
 import { t } from '../i18n'
 import { useStudio } from '../stores/studio'
 import UiAdvanced from './UiAdvanced.vue'
@@ -119,9 +112,10 @@ import UiIcon from './UiIcon.vue'
 import UiSelect from './UiSelect.vue'
 import UiSwitch from './UiSwitch.vue'
 
-/** Where a new design starts from. A built-in template takes the chosen lamp; the others keep their own. */
+/** Where a new design starts from. Every template keeps its own lamp; only the blank start takes the chosen one. */
 export type DesignStart =
-  | { kind: 'builtIn'; template: DesignTemplate; lamp: Lamp }
+  | { kind: 'blank'; lamp: Lamp }
+  | { kind: 'builtIn'; template: DesignTemplate }
   | { kind: 'mine'; name: string }
   | { kind: 'community'; template: CommunityTemplate }
 export interface DesignTarget {
@@ -187,7 +181,8 @@ interface Card {
 }
 const suits = (c: Card) => !c.lamp || lampsNear(c.lamp, lamp.value, SUITS_LAMP)
 const allCards = computed<Card[]>(() => [
-  ...DESIGN_TEMPLATES.map((tpl) => ({ key: `builtin:${tpl.id}`, title: t(tpl.name), tag: t('wizard.builtIn'), icon: tpl.icon, builtIn: tpl })),
+  { key: 'blank', title: t(BLANK_DESIGN.name), tag: t('wizard.blankTag'), icon: BLANK_DESIGN.icon, builtIn: BLANK_DESIGN },
+  ...DESIGN_TEMPLATES.map((tpl) => ({ key: `builtin:${tpl.id}`, title: t(tpl.name), tag: tpl.lamp ? lampNameOf(tpl.lamp) : t('wizard.builtIn'), icon: tpl.icon, lamp: tpl.lamp ?? undefined, builtIn: tpl })),
   ...mine.value.map((u) => {
     const l = u.lampMm ? { lampMm: u.lampMm, distanceMm: u.distanceMm ?? 350 } : undefined
     return { key: `mine:${u.name}`, title: u.name, tag: l ? lampNameOf(l) : t('wizard.myTemplates'), icon: mdiShapeOutline, description: u.description, lamp: l, mine: u }
@@ -212,7 +207,7 @@ const lampOptions = computed(() =>
   }),
 )
 
-const picked = ref(`builtin:${DESIGN_TEMPLATES[0].id}`)
+const picked = ref('blank')
 const current = computed(() => allCards.value.find((c) => c.key === picked.value))
 // A template hidden by the lamp is not left picked.
 watch(cards, (list) => {
@@ -282,7 +277,7 @@ const canCreate = computed(() => !busy.value && !!current.value && !nameError.va
 
 /** The template's name, numbered past any folder already there. */
 async function suggestName() {
-  const base = current.value?.builtIn ? t('holo.untitled') : (current.value?.title ?? t('holo.untitled'))
+  const base = current.value?.key === 'blank' ? t('holo.untitled') : (current.value?.title ?? t('holo.untitled'))
   for (let i = 1; i < 50; i++) {
     const candidate = i === 1 ? base : `${base} ${i}`
     try {
@@ -319,8 +314,10 @@ async function create() {
       error.value = t('wizard.folderTaken')
       return
     }
-    const start: DesignStart = c.builtIn
-      ? { kind: 'builtIn', template: c.builtIn, lamp: { lampMm: [...lamp.value.lampMm], distanceMm: lamp.value.distanceMm } }
+    const start: DesignStart = c.key === 'blank'
+      ? { kind: 'blank', lamp: { lampMm: [...lamp.value.lampMm], distanceMm: lamp.value.distanceMm } }
+      : c.builtIn
+      ? { kind: 'builtIn', template: c.builtIn }
       : c.mine
         ? { kind: 'mine', name: c.mine.name }
         : { kind: 'community', template: c.community! }

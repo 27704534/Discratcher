@@ -457,8 +457,6 @@
   "holo.maskInvert": "Cut out",
   "holo.spinNoModels": "An all-angles position holds pictures only",
   "template.spin": "Whole-disc colour picture",
-  "wizard.spinSideLight": "Colour pictures barely work under side light; light from above suits a whole-disc colour picture.",
-  "wizard.useTopLight": "Use light from above",
   "carve.ring": "Ring",
   "holo.cdHint": "Using a CD, which cannot hold complex designs?",
   "holo.cdLink": "Use the classic carve designer",
@@ -499,5 +497,6 @@
   "holo.submitTemplate": "Submit to the community",
   "holo.submitNoPicture": "Couldn't capture a preview; switch to the edit view and try again",
   "holo.submitReady": "Package exported: drop it into the form that just opened, then submit",
-  "wizard.saveFailed": "Couldn't save the design there; pick another location"
+  "wizard.saveFailed": "Couldn't save the design there; pick another location",
+  "wizard.blankTag": "Uses the chosen lamp"
 }

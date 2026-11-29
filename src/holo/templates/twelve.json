@@ -207,5 +207,11 @@
     }
   ],
   "objects": [],
-  "images": []
+  "images": [],
+  "lampMm": [
+    0,
+    150,
+    400
+  ],
+  "distanceMm": 350
 }

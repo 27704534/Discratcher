@@ -457,8 +457,6 @@
   "holo.maskInvert": "反向",
   "holo.spinNoModels": "全角度位置只放图片",
   "template.spin": "整盘彩色图片",
-  "wizard.spinSideLight": "右侧光下彩色图片几乎没有可用区域，整盘彩色图片建议用顶光。",
-  "wizard.useTopLight": "改用顶光",
   "carve.ring": "环形",
   "holo.cdHint": "使用不支持复杂设计的 CD？",
   "holo.cdLink": "使用旧的微雕设计器",
@@ -499,5 +497,6 @@
   "holo.submitTemplate": "投稿到社区",
   "holo.submitNoPicture": "无法截取预览图，请切到编辑视图再试",
   "holo.submitReady": "投稿包已导出：把它拖进刚打开的网页表单，再提交",
-  "wizard.saveFailed": "无法在这个位置保存设计，请换个位置"
+  "wizard.saveFailed": "无法在这个位置保存设计，请换个位置",
+  "wizard.blankTag": "用所选的灯"
 }

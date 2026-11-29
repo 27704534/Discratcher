@@ -1098,7 +1098,7 @@ import {
 } from '@mdi/js'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowReactive, shallowRef, watch } from 'vue'
 import { call, on, defaultDesignLocation, pickDesign, pickFolder, pickImage, pickModel, revealPath, openInBrowser, type RecentDesign } from '../api'
-import type { UserTemplate } from '../holo/templates'
+import { BLANK_DESIGN, type UserTemplate } from '../holo/templates'
 import type { ZoneKind } from '../holo/usability'
 import HoloPreview from '../components/HoloPreview.vue'
 import HoloViewport3D, { type GizmoMode } from '../components/HoloViewport3D.vue'
@@ -2784,11 +2784,13 @@ const wizardOpen = ref(false)
 
 /** A new design from the dialog, saved in its folder straight away. A template that cannot be read leaves the dialog open with why. */
 async function startDesign(start: DesignStart, target: DesignTarget) {
-  if (start.kind === 'builtIn') {
-    const fresh = start.template.make()
+  if (start.kind === 'blank') {
+    const fresh = BLANK_DESIGN.make()
     fresh.lampMm = [...start.lamp.lampMm] as Vec3
     fresh.distanceMm = start.lamp.distanceMm
     await applyLoadedScene(fresh, null)
+  } else if (start.kind === 'builtIn') {
+    await applyLoadedScene(start.template.make(), null)
   } else {
     const opened = start.kind === 'mine'
       ? await call<{ scene: unknown }>('design_template_open', { name: start.name })
