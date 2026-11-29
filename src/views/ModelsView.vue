@@ -20,7 +20,7 @@
       <section v-for="g in groups" :key="g.key" class="group">
         <div class="small muted">{{ g.title }}</div>
         <div class="list">
-          <div v-for="r in g.rows" :key="r.id" class="item" @pointerenter="s.discPreview = r.look" @pointerleave="s.discPreview = null">
+          <div v-for="r in g.rows" :key="r.id" class="item" :class="{ current: inUse(r) }" @pointerenter="s.discPreview = r.look" @pointerleave="s.discPreview = null">
             <span class="disc" aria-hidden="true">
               <span class="state" :class="r.state" :data-tooltip="stateLabel[r.state]"><UiIcon :path="stateIcon[r.state]" /></span>
             </span>
@@ -38,9 +38,10 @@
             <UiMenuButton v-if="r.preset" :icon="mdiDotsHorizontal" :label="t('models.more')" :actions="menuOf(r)" />
             <UiButton
               icon-only
-              :variant="r.preset ? 'soft' : 'solid'"
+              :variant="!r.preset || inUse(r) ? 'solid' : 'soft'"
               :icon="r.preset ? mdiCheck : mdiDownload"
-              :aria-label="t(r.preset ? 'models.use' : 'models.download')"
+              :aria-label="t(!r.preset ? 'models.download' : inUse(r) ? 'models.inUse' : 'models.use')"
+              :aria-pressed="r.preset ? inUse(r) : undefined"
               :disabled="!!saving"
               @click="use(r)"
             />
@@ -252,6 +253,9 @@ watch([() => s.view, () => s.drive?.mediaId], ([view, mid]) => {
 })
 
 /** A download saves the geometry and stays put; the row turns local and can then be used. */
+/** The calibration every page works with now. */
+const inUse = (r: Row) => !!r.preset && r.preset.id === s.preset?.id
+
 async function use(r: Row) {
   saving.value = r.id
   try {
@@ -261,9 +265,8 @@ async function use(r: Row) {
       notifySuccess(t('models.downloaded'))
       return
     }
+    // Chosen here and kept: the page stays, the row shows it is the one in use.
     s.presetId = r.preset.id
-    s.discPreview = null
-    s.view = 'carve'
   } catch (e) {
     notifyError(String(e))
   } finally {
@@ -345,6 +348,7 @@ input:focus-visible { box-shadow: var(--oc-focus-ring); }
 input::placeholder { color: var(--oc-fg-muted); }
 .list { display: flex; flex-direction: column; gap: var(--oc-card-gap); }
 .item { height: var(--oc-row-height); display: flex; align-items: center; gap: var(--oc-space-sm); padding: 0 var(--oc-space-sm); border-radius: var(--oc-radius-control); background: var(--oc-bg-glass); box-shadow: var(--oc-glass-edge); backdrop-filter: blur(18px); }
+.item.current { background-image: linear-gradient(var(--oc-bg-selected), var(--oc-bg-selected)); }
 .group { display: flex; flex-direction: column; gap: var(--oc-space-xs); }
 .text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 /* A small disc for each row; its badge says how far the calibration has come. */
