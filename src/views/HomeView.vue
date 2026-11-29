@@ -36,7 +36,7 @@ const s = useStudio()
 .hero { position: relative; display: flex; flex-direction: column; align-items: flex-start; padding-left: var(--oc-page-gutter); pointer-events: none; }
 .hero > * { pointer-events: auto; }
 .welcome { color: var(--oc-fg-muted); font-size: var(--oc-text-lg); letter-spacing: 0.14em; }
-h1 { display: flex; align-items: baseline; height: calc(var(--big) * 1.24); margin: var(--oc-space-xs) 0 var(--oc-space-md) -0.04em; font-family: 'SF Pro Display', var(--oc-font-sans); font-size: var(--big); font-weight: 600; line-height: 1.24; letter-spacing: -0.035em; color: var(--oc-fg-strong); text-shadow: var(--oc-hero-text-shadow); }
+h1 { display: flex; align-items: baseline; height: calc(var(--big) * 1.24); margin: var(--oc-space-xs) 0 var(--oc-space-md) -0.04em; font-family: 'SF Pro Display', var(--oc-font-sans); font-size: var(--big); font-weight: 600; line-height: 1.24; letter-spacing: -0.035em; color: var(--oc-hero-ink); text-shadow: var(--oc-hero-text-shadow); }
 .mark { width: 0.55em; height: 0.71em; margin-right: 0.02em; }
 .sc { background: var(--oc-hero-gradient); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .di, .rest { animation: 8s cubic-bezier(0.65, 0, 0.35, 1) infinite; }

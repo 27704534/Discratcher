@@ -525,7 +525,9 @@ function applyThemeColors() {
     shadowMat.opacity = 0.42
   }
   retint(scene)
-  ;(usabilityMesh?.material as ShaderMaterial | undefined)?.uniforms.accent?.value.setHex(themeColor('--oc-accent'), LinearSRGBColorSpace)
+  const zones = (usabilityMesh?.material as ShaderMaterial | undefined)?.uniforms
+  zones?.accent?.value.setHex(themeColor('--oc-accent'), LinearSRGBColorSpace)
+  zones?.hatch?.value.setHex(themeColor('--oc-3d-zone-hatch'), LinearSRGBColorSpace)
   paintMarkers()
   updateObjectMaterials()
   updateZones()

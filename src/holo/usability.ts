@@ -101,6 +101,7 @@ export function zonesMaterial(initialCropMap: Texture | null = null): ShaderMate
       lookRad: { value: Math.PI / 2 },
       // The accent, as written (sRGB): the shader's output is not converted.
       accent: { value: new Color().setHex(themeColor('--oc-accent'), LinearSRGBColorSpace) },
+      hatch: { value: new Color().setHex(themeColor('--oc-3d-zone-hatch'), LinearSRGBColorSpace) },
     },
     vertexShader: `
       varying vec2 at;
@@ -113,7 +114,7 @@ export function zonesMaterial(initialCropMap: Texture | null = null): ShaderMate
       uniform float distance, span, phi, hasCrop, kind, inner, outer, hatchMm, spin, lookRad;
       // With nothing selected, how much the places that suit models and colour pictures are shown.
       uniform vec2 suit;
-      uniform vec3 accent;
+      uniform vec3 accent, hatch;
       vec2 gAt(vec3 p, vec2 r, float eyeX) {
         vec3 g = normalize(lamp - p) + normalize(vec3(eyeX, 0.0, distance) - p);
         return vec2(-g.x * r.y + g.y * r.x, dot(g.xy, r));
@@ -202,7 +203,7 @@ export function zonesMaterial(initialCropMap: Texture | null = null): ShaderMate
         }
         if (kind > 1.5 && !dead && strength < 0.12) discard;
         float line = fract((at.x + at.y) / 1.41421 / hatchMm);
-        gl_FragColor = dead ? vec4(vec3(0.92), line < 0.22 ? 0.27 : 0.0) : vec4(violet.rgb, strength * 0.47);
+        gl_FragColor = dead ? vec4(hatch, line < 0.22 ? 0.27 : 0.0) : vec4(violet.rgb, strength * 0.47);
       }
     `,
   })

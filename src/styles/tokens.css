@@ -40,6 +40,8 @@
   /* Text set straight on the stage, and the home page's title. */
   --oc-stage-text-shadow: 0 1px 14px rgba(0, 0, 0, 0.8);
   --oc-hero-text-shadow: 0 2px 30px rgba(0, 0, 0, 0.75);
+  /* The title's letters outside the gradient. */
+  --oc-hero-ink: var(--oc-fg-strong);
   --oc-glow-blue: #8fb7ff;
   --oc-glow-teal: #8ff0dc;
   --oc-hero-gradient: linear-gradient(100deg, color-mix(in srgb, var(--oc-accent) 45%, #ffffff), var(--oc-glow-blue) 55%, var(--oc-glow-teal));
@@ -73,6 +75,7 @@
   --oc-3d-light-ground: #3b3d52;
   --oc-3d-light-rim: #d8c4ff;
   --oc-3d-head: #5a5a5a;
+  --oc-3d-zone-hatch: #ebebeb;
   /* Where depth cannot show: the hatching the zones draw, and the legend's copy of it. */
   --oc-zone-hatch: #8a8a92;
   --oc-zone-ground: #1c1c22;
@@ -140,12 +143,30 @@
   --oc-bg-stage: #eff0f4;
   /* As OpenCard's welcome page: a tight edge of the page colour, not a glow. */
   --oc-stage-text-shadow: 0 1px 3px color-mix(in srgb, var(--oc-bg-base) 82%, transparent);
-  --oc-hero-text-shadow: 0 1px 3px color-mix(in srgb, var(--oc-bg-base) 82%, transparent);
-  --oc-hero-gradient: linear-gradient(100deg, var(--oc-accent), #2f6fe4 55%, #0f9a83);
+  /* On a light page the title is ink, not light: no shadow, and the ink leans to the accent so it
+     belongs with the gradient instead of standing apart in black. */
+  --oc-hero-text-shadow: none;
+  --oc-hero-ink: color-mix(in srgb, var(--oc-fg-strong) 80%, var(--oc-accent));
+  --oc-hero-gradient: linear-gradient(100deg, var(--oc-accent), #3a6ff0 55%, #1495a8);
   --oc-scrollbar-thumb: rgba(96, 108, 138, 0.3);
   --oc-scrollbar-thumb-hover: rgba(72, 84, 116, 0.46);
   --oc-shadow-sm: 0 1px 2px rgba(31, 36, 48, 0.1);
   --oc-shadow-md: 0 4px 12px rgba(31, 36, 48, 0.14);
   --oc-shadow-lg: 0 10px 28px rgba(31, 36, 48, 0.18);
   --oc-drop-shadow: 0 4px 12px rgba(31, 36, 48, 0.14);
+  /* The 3D views on a light page: a pale disc, mid-grey models, darker lines. */
+  --oc-3d-disc-face: #c9cdda;
+  --oc-3d-disc-data: #b9bed0;
+  --oc-3d-disc-edge: #8e94a8;
+  --oc-3d-hole-edge: #9da2b4;
+  --oc-3d-model: #a9aebf;
+  --oc-3d-model-rest: #9ba1b3;
+  --oc-3d-model-selected: #f4f0ff;
+  --oc-3d-marker: #9ca1b2;
+  --oc-3d-marker-hot: #4f5466;
+  --oc-3d-light-ground: #b8bccb;
+  --oc-3d-head: #8a8fa0;
+  --oc-3d-zone-hatch: #4f5466;
+  --oc-zone-hatch: #6d7487;
+  --oc-zone-ground: #dde0e9;
 }
