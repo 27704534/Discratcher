@@ -2794,8 +2794,8 @@ const wizardOpen = ref(false)
 async function startDesign(start: DesignStart, target: DesignTarget) {
   if (start.kind === 'blank') {
     const fresh = emptyScene()
-    fresh.lampMm = [...start.lamp.lampMm] as Vec3
-    fresh.distanceMm = start.lamp.distanceMm
+    fresh.lampMm = [...LAMP_HELD_MM] as Vec3
+    fresh.distanceMm = DEFAULT_DISTANCE_MM
     await applyLoadedScene(fresh, null)
   } else {
     const opened = start.kind === 'local'

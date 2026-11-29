@@ -247,7 +247,7 @@ export async function call(cmd: string, a: Record<string, any>): Promise<unknown
       return next
     }
     case 'design_templates':
-      return [...templates].map(([name, json]) => ({ name, description: JSON.parse(json).description ?? null, lampMm: JSON.parse(json).lampMm ?? null, distanceMm: JSON.parse(json).distanceMm ?? null, source: templateSources.get(name) ?? null })).sort((x, y) => x.name.toLowerCase().localeCompare(y.name.toLowerCase()))
+      return [...templates].map(([name, json]) => ({ name, description: JSON.parse(json).description ?? null, source: templateSources.get(name) ?? null })).sort((x, y) => x.name.toLowerCase().localeCompare(y.name.toLowerCase()))
     case 'design_template_save':
       if (templateSources.has(String(a.name))) throw '已有同名的模板库模板，请换个名称'
       templates.set(String(a.name), JSON.stringify(a.scene))

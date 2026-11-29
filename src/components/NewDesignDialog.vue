@@ -2,7 +2,6 @@
   <UiDialog wide :title="t('wizard.title')" @close="busy || $emit('close')">
     <div class="layout">
       <div class="pick">
-        <UiSelect :model-value="lampId" :label="t('wizard.lamp')" :options="lampOptions" @update:model-value="setLamp" />
         <div class="cards" role="listbox" :aria-label="t('wizard.templates')" tabindex="0" @keydown="onGridKey">
           <section v-for="g in groups" :key="g.key" class="group" role="group" :aria-label="g.title">
             <div class="small muted">{{ g.title }}</div>
@@ -38,16 +37,11 @@
             </template>
           </section>
         </div>
-        <div v-if="hiddenCount" class="small muted row">
-          <span>{{ t('wizard.hiddenOther', { n: hiddenCount }) }}</span>
-          <a role="button" tabindex="0" @click="showAll = true" @keydown.enter="showAll = true">{{ t('wizard.showAll') }}</a>
-        </div>
       </div>
 
       <div class="detail">
         <div class="preview">
           <img v-if="current?.thumb && thumbUrls[current.thumb]" :src="thumbUrls[current.thumb]" alt="" />
-          <img v-else-if="lampPicture" :src="lampPicture" alt="" />
         </div>
         <div class="name">{{ current?.title }}</div>
         <div v-if="current?.description" class="small muted desc">{{ current.description }}</div>
@@ -78,10 +72,6 @@
             <span class="small muted">{{ t('wizard.description') }}</span>
             <textarea v-model="description" class="text-input area" rows="2"></textarea>
           </label>
-          <label class="switch-row">
-            <span class="grow small">{{ t('wizard.showAllLamps') }}</span>
-            <UiSwitch v-model="showAll" :aria-label="t('wizard.showAllLamps')" />
-          </label>
           <a role="button" tabindex="0" class="small" @click="openInBrowser(TEMPLATES_REPOSITORY_URL)" @keydown.enter="openInBrowser(TEMPLATES_REPOSITORY_URL)">{{ t('wizard.libraryPage') }}</a>
         </UiAdvanced>
         <div v-if="error" class="small field-error">{{ error }}</div>
@@ -108,8 +98,6 @@ import { mdiCircleOutline, mdiEarth, mdiShapeOutline } from '@mdi/js'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { call, defaultDesignLocation, openInBrowser, pickFolder } from '../api'
 import { communityThumb, fetchCommunity, profileOf, TEMPLATES_REPOSITORY_URL, type CommunityTemplate } from '../holo/community'
-import { lampsNear, namedLamps, SUITS_LAMP, type Lamp } from '../holo/lampMatch'
-import { lampPictures } from '../holo/lampPictures'
 import type { LocalTemplate } from '../holo/templates'
 import { t } from '../i18n'
 import { useStudio } from '../stores/studio'
@@ -117,12 +105,10 @@ import UiAdvanced from './UiAdvanced.vue'
 import UiButton from './UiButton.vue'
 import UiDialog from './UiDialog.vue'
 import UiIcon from './UiIcon.vue'
-import UiSelect from './UiSelect.vue'
-import UiSwitch from './UiSwitch.vue'
 
-/** Where a new design starts from. Every template keeps its own lamp; only the blank start takes the chosen one. */
+/** Where a new design starts from. A template keeps its own lamp; a blank design starts under the default one. */
 export type DesignStart =
-  | { kind: 'blank'; lamp: Lamp }
+  | { kind: 'blank' }
   /** A template on this machine, by its folder. */
   | { kind: 'local'; name: string }
   /** One from the library, downloaded first unless already here. */
@@ -143,32 +129,9 @@ const props = defineProps<{
 defineEmits<{ close: [] }>()
 const s = useStudio()
 
-// ---- The lamp: a filter over the templates, and the lamp a blank design starts with ----
-const LAMP_KEY = 'discratcher.holo.newDesignLamp'
-const lamps = computed(() => namedLamps())
-const lampId = ref(readLamp())
-function readLamp() {
-  try {
-    return localStorage.getItem(LAMP_KEY) || 'held'
-  } catch {
-    return 'held'
-  }
-}
-const lamp = computed(() => lamps.value.find((l) => l.id === lampId.value) ?? lamps.value[0])
-function setLamp(id: string) {
-  lampId.value = id
-  try {
-    localStorage.setItem(LAMP_KEY, id)
-  } catch {
-    // Remembered for this session only.
-  }
-}
-const lampLabel = (l: { builtIn: boolean; name: string }) => (l.builtIn ? t(l.name) : l.name)
-
 // ---- The templates: those on this machine, then those in the library not yet here ----
 const local = ref<LocalTemplate[]>([])
 const community = reactive<{ state: 'loading' | 'ready' | 'offline' | 'failed'; templates: CommunityTemplate[] }>({ state: 'loading', templates: [] })
-const showAll = ref(false)
 const thumbUrls = reactive<Record<string, string>>({})
 
 interface Card {
@@ -178,7 +141,6 @@ interface Card {
   icon: string
   description?: string | null
   thumb?: string
-  lamp?: Lamp
   /** On this machine, by its folder. */
   local?: LocalTemplate
   /** From the library: where it came from, for one already here. */
@@ -186,13 +148,11 @@ interface Card {
   /** A newer version of one already here, used in its place. */
   newer?: CommunityTemplate
 }
-const suits = (c: Card) => !c.lamp || lampsNear(c.lamp, lamp.value, SUITS_LAMP)
 const latest = computed(() => new Map(community.templates.map((c) => [c.id, c])))
 const localCards = computed<Card[]>(() => [
   { key: 'blank', title: t('template.empty'), tag: t('wizard.blankTag'), icon: mdiCircleOutline },
   ...local.value.map((u): Card => {
-    const l = u.lampMm ? { lampMm: u.lampMm, distanceMm: u.distanceMm ?? 350 } : undefined
-    const base = { key: `local:${u.name}`, description: u.description, lamp: l, local: u }
+    const base = { key: `local:${u.name}`, description: u.description, local: u }
     if (!u.source) return { ...base, title: u.name, tag: t('wizard.savedHere'), icon: mdiShapeOutline }
     const now = latest.value.get(u.source.id)
     return { ...base, title: u.source.name, tag: t('wizard.fromLibrary'), icon: mdiEarth, thumb: u.source.thumb, community: u.source, newer: now && now.version > u.source.version ? now : undefined }
@@ -209,43 +169,23 @@ const libraryCards = computed<Card[]>(() => {
       icon: mdiEarth,
       description: c.description,
       thumb: c.thumb,
-      lamp: { lampMm: c.lampMm, distanceMm: c.distanceMm },
       community: c,
     }))
 })
-const allCards = computed(() => [...localCards.value, ...libraryCards.value])
-const shown = (list: Card[]) => (showAll.value ? list : list.filter(suits))
 const groups = computed(() => [
-  { key: 'local', title: t('wizard.local'), cards: shown(localCards.value) },
-  { key: 'library', title: t('wizard.library'), cards: shown(libraryCards.value) },
+  { key: 'local', title: t('wizard.local'), cards: localCards.value },
+  { key: 'library', title: t('wizard.library'), cards: libraryCards.value },
 ].filter((g) => g.cards.length || (g.key === 'library' && community.state !== 'ready')))
 /** In the order shown, for the arrow keys. */
 const cards = computed(() => groups.value.flatMap((g) => g.cards))
-const hiddenCount = computed(() => allCards.value.length - cards.value.length)
-const lampOptions = computed(() =>
-  lamps.value.map((l) => {
-    const n = allCards.value.filter((c) => c.lamp && lampsNear(c.lamp, l, SUITS_LAMP)).length
-    return { value: l.id, label: n ? `${lampLabel(l)}（${n}）` : lampLabel(l) }
-  }),
-)
 
 const picked = ref('blank')
-const current = computed(() => allCards.value.find((c) => c.key === picked.value))
-// A template hidden by the lamp is not left picked.
+const current = computed(() => cards.value.find((c) => c.key === picked.value))
+// One deleted is not left picked.
 watch(cards, (list) => {
   if (!list.some((c) => c.key === picked.value)) picked.value = list[0]?.key ?? ''
 })
 
-const lampPicture = computed(() => {
-  try {
-    const id = lamp.value.id
-    // Side light suits models, light from above colour pictures (see `usability.ts`).
-    const suit: [number, number] = id === 'held' ? [1, 0] : id === 'far' ? [0, 1] : [1, 1]
-    return lampPictures({ [id]: { at: lamp.value.lampMm, suit } }, Math.round(200 * (window.devicePixelRatio || 1)))[id]
-  } catch {
-    return ''
-  }
-})
 
 watch(
   () => cards.value.map((c) => c.thumb).filter((x): x is string => !!x),
@@ -341,7 +281,7 @@ async function create() {
       return
     }
     const start: DesignStart = c.key === 'blank'
-      ? { kind: 'blank', lamp: { lampMm: [...lamp.value.lampMm], distanceMm: lamp.value.distanceMm } }
+      ? { kind: 'blank' }
       : c.newer
         ? { kind: 'community', template: c.newer }
         : c.local
@@ -375,7 +315,6 @@ function onGridKey(e: KeyboardEvent) {
 }
 
 onMounted(async () => {
-  if (!lamps.value.some((l) => l.id === lampId.value)) lampId.value = 'held'
   void loadLocal()
   void loadCommunity()
   location.value = s.designLocation || (await defaultDesignLocation())
@@ -408,5 +347,4 @@ onMounted(async () => {
 .field-error { color: var(--oc-fg-danger); }
 .text-input { width: 100%; min-width: 0; height: var(--oc-size-md); padding: 0 var(--oc-space-sm); border: 0; border-radius: var(--oc-radius-control); background: var(--oc-bg-input); color: var(--oc-fg-default); }
 .text-input.area { height: auto; padding: var(--oc-space-xs) var(--oc-space-sm); resize: vertical; font: inherit; }
-.switch-row { display: flex; align-items: center; gap: var(--oc-space-sm); }
 </style>
