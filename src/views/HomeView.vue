@@ -51,6 +51,27 @@ h1 { display: flex; align-items: baseline; height: calc(var(--big) * 1.24); marg
   0%, 42%, 100% { font-size: var(--small); opacity: 0.38; }
   50%, 92% { font-size: var(--big); opacity: 1; }
 }
+/* On a light page the letters are pressed in, the "sc" is the disc's rainbow sliding by, and the
+   word giving way is drawn hollow rather than faded. */
+:root[data-theme='light'] .sc { background-size: 220% 100%; filter: var(--oc-hero-press-filter); text-shadow: none; animation: sc-slide 9s linear infinite; }
+:root[data-theme='light'] .mark { filter: var(--oc-hero-press-filter); }
+:root[data-theme='light'] .mark :deep(path) { stroke-width: 1.4px; vector-effect: non-scaling-stroke; }
+:root[data-theme='light'] .di { animation-name: grow-first-hollow; }
+:root[data-theme='light'] .rest { animation-name: grow-last-hollow; }
+:root[data-theme='light'] .di .mark :deep(path) { animation: 8s cubic-bezier(0.65, 0, 0.35, 1) infinite mark-hollow; }
+@keyframes sc-slide { to { background-position: -220% 0; } }
+@keyframes grow-first-hollow {
+  0%, 42%, 100% { font-size: var(--big); color: var(--oc-hero-ink); -webkit-text-stroke: 0 transparent; text-shadow: var(--oc-hero-text-shadow); }
+  50%, 92% { font-size: var(--small); color: transparent; -webkit-text-stroke: 1.4px var(--oc-hero-hollow); text-shadow: none; }
+}
+@keyframes grow-last-hollow {
+  0%, 42%, 100% { font-size: var(--small); color: transparent; -webkit-text-stroke: 1.4px var(--oc-hero-hollow); text-shadow: none; }
+  50%, 92% { font-size: var(--big); color: var(--oc-hero-ink); -webkit-text-stroke: 0 transparent; text-shadow: var(--oc-hero-text-shadow); }
+}
+@keyframes mark-hollow {
+  0%, 42%, 100% { fill: currentColor; stroke: transparent; }
+  50%, 92% { fill: transparent; stroke: var(--oc-hero-hollow); }
+}
 .lede { max-width: 26em; color: var(--oc-fg-default); font-size: var(--oc-text-lg); line-height: 1.6; text-shadow: var(--oc-stage-text-shadow); }
 .actions { display: flex; gap: var(--oc-space-sm); margin-top: 28px; }
 .specs { position: absolute; left: var(--oc-page-gutter); bottom: 28px; display: flex; margin: 0; }
@@ -59,6 +80,6 @@ h1 { display: flex; align-items: baseline; height: calc(var(--big) * 1.24); marg
 .specs dt { color: var(--oc-fg-subtle); font-size: var(--oc-text-xs); letter-spacing: 0.1em; }
 .specs dd { margin: 0; color: var(--oc-fg-muted); }
 @media (prefers-reduced-motion: reduce) {
-  .di, .rest { animation: none; }
+  .di, .rest, .sc, .mark :deep(path) { animation: none !important; }
 }
 </style>
