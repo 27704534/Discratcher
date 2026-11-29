@@ -17,30 +17,32 @@
         </section>
         <section class="group">
           <div class="small muted">{{ t('holo.recent') }}</div>
-          <div v-if="recentDesigns.length" class="list">
+          <div v-if="recentDesigns.length" class="stage-list">
             <div
               v-for="r in recentDesigns"
               :key="r.dir"
-              class="item"
-              :class="{ missing: !r.found }"
+              class="stage-row"
               :role="r.found ? 'button' : undefined"
               :tabindex="r.found ? 0 : undefined"
               @click="r.found && openRecent(r)"
-              @keydown.enter="r.found && openRecent(r)"
+              @keydown.enter.self="r.found && openRecent(r)"
             >
-              <UiIcon class="mark" :path="r.found ? mdiFolderOutline : mdiFolderAlertOutline" />
-              <div class="grow text">
+              <span class="lead" :class="{ missing: !r.found }"><UiIcon :path="r.found ? mdiFolderOutline : mdiFolderAlertOutline" /></span>
+              <div class="lines">
                 <div class="ellipsis">{{ fileName(r.dir) }}</div>
-                <div class="small muted ellipsis selectable" :data-tooltip="r.dir" data-tooltip-overflow>{{ r.dir }}</div>
+                <div class="meta">
+                  <span v-if="!r.found" class="said missing">{{ t('holo.notFound') }}</span>
+                  <span class="selectable" :data-tooltip="r.dir" data-tooltip-overflow>{{ r.dir }}</span>
+                </div>
               </div>
-              <template v-if="r.found">
-                <UiButton icon-only variant="ghost" :icon="mdiFolderSearchOutline" :aria-label="t(mac ? 'holo.revealMac' : 'holo.reveal')" :data-tooltip="t(mac ? 'holo.revealMac' : 'holo.reveal')" @click.stop="revealRecent(r)" />
-              </template>
-              <template v-else>
-                <span class="badge warn">{{ t('holo.notFound') }}</span>
-                <UiButton variant="soft" @click.stop="relocateRecent(r)">{{ t('holo.relocate') }}</UiButton>
-              </template>
-              <UiButton icon-only variant="ghost" :icon="mdiClose" :aria-label="t('holo.forgetRecent')" :data-tooltip="t('holo.forgetRecent')" @click.stop="forgetRecent(r)" />
+              <UiMenuButton :icon="mdiDotsHorizontal" :label="t('models.more')" :actions="recentMenu(r)" />
+              <UiButton
+                icon-only
+                :variant="r.found ? 'soft' : 'solid'"
+                :icon="r.found ? mdiArrowRight : mdiFolderSearchOutline"
+                :aria-label="t(r.found ? 'holo.openDesign' : 'holo.relocate')"
+                @click.stop="r.found ? openRecent(r) : relocateRecent(r)"
+              />
             </div>
           </div>
           <p v-else class="small muted">{{ t('holo.noRecent') }}</p>
@@ -1049,53 +1051,7 @@
 </template>
 
 <script setup lang="ts">
-import {
-  mdiAlertOctagonOutline,
-  mdiAlertOutline,
-  mdiArrowDown,
-  mdiArrowUp,
-  mdiAxisArrow,
-  mdiCircleOutline,
-  mdiCircleSlice2,
-  mdiClose,
-  mdiCloseBoxOutline,
-  mdiContentCopy,
-  mdiContentCut,
-  mdiContentSaveOutline,
-  mdiCrosshairsGps,
-  mdiCubeOutline,
-  mdiCursorDefaultOutline,
-  mdiCursorMove,
-  mdiEyeOffOutline,
-  mdiEyeOutline,
-  mdiFire,
-  mdiFolderAlertOutline,
-  mdiFolderOpenOutline,
-  mdiFolderOutline,
-  mdiFolderSearchOutline,
-  mdiGrid,
-  mdiImageFilterBlackWhite,
-  mdiImageFilterCenterFocus,
-  mdiImageOutline,
-  mdiImagePlusOutline,
-  mdiLayersOutline,
-  mdiLightbulbOutline,
-  mdiMouse,
-  mdiMouseLeftClickOutline,
-  mdiMouseRightClickOutline,
-  mdiMouseScrollWheel,
-  mdiPencilOutline,
-  mdiPentagonOutline,
-  mdiPlus,
-  mdiRedo,
-  mdiResize,
-  mdiRestore,
-  mdiRotateOrbit,
-  mdiShapePlusOutline,
-  mdiEarthArrowUp,
-  mdiTrashCanOutline,
-  mdiUndo,
-} from '@mdi/js'
+import { mdiAlertOctagonOutline, mdiAlertOutline, mdiArrowDown, mdiArrowRight, mdiArrowUp, mdiAxisArrow, mdiCircleOutline, mdiCircleSlice2, mdiClose, mdiCloseBoxOutline, mdiContentCopy, mdiContentCut, mdiContentSaveOutline, mdiCrosshairsGps, mdiCubeOutline, mdiCursorDefaultOutline, mdiCursorMove, mdiDotsHorizontal, mdiEarthArrowUp, mdiEyeOffOutline, mdiEyeOutline, mdiFire, mdiFolderAlertOutline, mdiFolderOpenOutline, mdiFolderOutline, mdiFolderSearchOutline, mdiGrid, mdiImageFilterBlackWhite, mdiImageFilterCenterFocus, mdiImageOutline, mdiImagePlusOutline, mdiLayersOutline, mdiLightbulbOutline, mdiMouse, mdiMouseLeftClickOutline, mdiMouseRightClickOutline, mdiMouseScrollWheel, mdiPencilOutline, mdiPentagonOutline, mdiPlus, mdiRedo, mdiResize, mdiRestore, mdiRotateOrbit, mdiShapePlusOutline, mdiTrashCanOutline, mdiUndo } from '@mdi/js'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowReactive, shallowRef, watch } from 'vue'
 import { call, on, defaultDesignLocation, pickDesign, pickFolder, pickImage, pickModel, revealPath, openInBrowser, type RecentDesign } from '../api'
 import type { LocalTemplate } from '../holo/templates'
@@ -1104,6 +1060,7 @@ import HoloPreview from '../components/HoloPreview.vue'
 import HoloViewport3D, { type GizmoMode } from '../components/HoloViewport3D.vue'
 import UiAdvanced from '../components/UiAdvanced.vue'
 import UiButton from '../components/UiButton.vue'
+import UiMenuButton, { type MenuItem } from '../components/UiMenuButton.vue'
 import UiIcon from '../components/UiIcon.vue'
 import UiAccordion from '../components/UiAccordion.vue'
 import UiSection from '../components/UiSection.vue'
@@ -2363,6 +2320,13 @@ const designName = computed(() => (designDir.value ? fileName(designDir.value) :
 /** The list shows instead of the editor: on first coming to the designer, and once a design is closed. */
 const home = ref(true)
 const recentDesigns = ref<RecentDesign[]>([])
+/** A recent design's lesser actions, behind its "more" button. */
+function recentMenu(r: RecentDesign): MenuItem[] {
+  const items: MenuItem[] = []
+  if (r.found) items.push({ key: 'reveal', title: t(mac ? 'holo.revealMac' : 'holo.reveal'), icon: mdiFolderSearchOutline, run: () => void revealRecent(r) })
+  items.push({ key: 'forget', title: t('holo.forgetRecent'), icon: mdiClose, run: () => void forgetRecent(r) })
+  return items
+}
 async function loadRecents() {
   try {
     recentDesigns.value = await call<RecentDesign[]>('design_recents')
@@ -3116,16 +3080,8 @@ onBeforeUnmount(() => {
 .design-name .placeholder { color: var(--oc-fg-subtle); }
 .design-name .edit-input { flex: 1; height: var(--oc-size-md); }
 .start { flex: 1; min-width: 0; }
+.start .lead.missing, .start .said.missing { color: var(--oc-fg-warning); }
 .start .group { display: flex; flex-direction: column; gap: var(--oc-space-xs); }
-.start .list { display: flex; flex-direction: column; gap: 2px; }
-.start .item { display: flex; align-items: center; gap: var(--oc-space-sm); padding: var(--oc-space-xs) var(--oc-space-sm); border-radius: var(--oc-radius-control); background: var(--oc-bg-glass); box-shadow: var(--oc-glass-edge); backdrop-filter: blur(18px); }
-.start .item[role='button'] { cursor: pointer; }
-.start .item[role='button']:hover { background-image: linear-gradient(var(--oc-bg-hover), var(--oc-bg-hover)); }
-.start .item .mark { flex: none; color: var(--oc-fg-muted); }
-.start .item.missing .mark { color: var(--oc-fg-warning); }
-.start .item .text { min-width: 0; }
-.start .badge { height: 18px; display: inline-flex; align-items: center; padding: 0 var(--oc-space-xs); border-radius: 9px; font-size: var(--oc-text-xs); white-space: nowrap; }
-.start .badge.warn { background: var(--oc-bg-warning-subtle); color: var(--oc-fg-warning); }
 .image-controls { display: flex; flex-direction: column; gap: var(--oc-space-md); }
 .add-row { display: flex; gap: var(--oc-space-2xs); }
 .add-row > * { flex: 1; }

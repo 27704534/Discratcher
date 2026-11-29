@@ -19,14 +19,14 @@
 
       <section v-for="g in groups" :key="g.key" class="group">
         <div class="small muted">{{ g.title }}</div>
-        <div class="list">
-          <div v-for="r in g.rows" :key="r.id" class="item" :class="{ current: inUse(r) }" @pointerenter="s.discPreview = r.look" @pointerleave="s.discPreview = null">
-            <span class="disc" aria-hidden="true">
+        <div class="stage-list">
+          <div v-for="r in g.rows" :key="r.id" class="stage-row" :class="{ current: inUse(r) }" @pointerenter="s.discPreview = r.look" @pointerleave="s.discPreview = null">
+            <span class="lead disc" aria-hidden="true">
               <span class="state" :class="r.state" :data-tooltip="stateLabel[r.state]"><UiIcon :path="stateIcon[r.state]" /></span>
             </span>
-            <div class="grow text">
+            <div class="lines">
               <div class="ellipsis" :data-tooltip="labelOf(r.look)" data-tooltip-overflow>{{ labelOf(r.look) }}</div>
-              <div class="meta small">
+              <div class="meta">
                 <span v-if="r.look.stamperCode && r.look.mediaId" class="selectable">{{ r.look.mediaId }}</span>
                 <span v-if="r.brand">{{ r.brand }}</span>
                 <span>{{ sizeLabel(r.size) }}</span>
@@ -346,23 +346,14 @@ function calibrate() {
 input { width: 100%; min-width: 0; height: var(--oc-size-md); padding: 0 var(--oc-space-sm); border: 0; border-radius: var(--oc-radius-control); background: var(--oc-field-on-stage); box-shadow: var(--oc-glass-edge); }
 input:focus-visible { box-shadow: var(--oc-focus-ring); }
 input::placeholder { color: var(--oc-fg-muted); }
-.list { display: flex; flex-direction: column; gap: var(--oc-card-gap); }
-.item { height: var(--oc-row-height); display: flex; align-items: center; gap: var(--oc-space-sm); padding: 0 var(--oc-space-sm); border-radius: var(--oc-radius-control); background: var(--oc-bg-glass); box-shadow: var(--oc-glass-edge); backdrop-filter: blur(18px); }
-.item.current { background-image: linear-gradient(var(--oc-bg-selected), var(--oc-bg-selected)); }
 .group { display: flex; flex-direction: column; gap: var(--oc-space-xs); }
-.text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 /* A small disc for each row; its badge says how far the calibration has come. */
-.disc { position: relative; width: var(--oc-row-disc); height: var(--oc-row-disc); flex: none; border-radius: 50%; background: radial-gradient(circle, var(--oc-bg-base) 0 18%, transparent 19%), var(--oc-disc-thumb); box-shadow: inset 0 0 0 1px var(--oc-border-default); }
+.lead.disc { border-radius: 50%; background: radial-gradient(circle, var(--oc-bg-base) 0 18%, transparent 19%), var(--oc-disc-thumb); box-shadow: inset 0 0 0 1px var(--oc-border-default); }
 .state { position: absolute; right: -3px; bottom: -3px; width: 16px; height: 16px; display: grid; place-items: center; border-radius: 50%; background: var(--oc-bg-surface); color: var(--oc-fg-muted); }
 .state svg { width: 12px; height: 12px; }
 .state.contributed, .said.contributed { color: var(--oc-fg-success); }
 .state.tested, .said.tested { color: var(--oc-fg-accent); }
 .state.unverified, .said.unverified { color: var(--oc-fg-warning); }
-/* One line of what else is known, split by hairlines. */
-.meta { display: flex; align-items: center; min-width: 0; overflow: hidden; color: var(--oc-fg-muted); white-space: nowrap; }
-.meta > span { flex: none; }
-.meta > span:last-child { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
-.meta > span + span::before { content: ''; display: inline-block; width: 1px; height: 9px; margin: 0 var(--oc-space-xs); background: var(--oc-border-strong); vertical-align: -1px; }
 .fallback { display: flex; align-items: center; gap: var(--oc-space-sm); padding-top: var(--oc-space-md); border-top: 1px solid var(--oc-border-muted); }
 .rating { display: inline-flex; align-items: center; gap: 2px; color: var(--oc-fg-accent); }
 .rating svg { width: 14px; height: 14px; }

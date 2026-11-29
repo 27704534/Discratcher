@@ -71,6 +71,7 @@
   /* A field standing on the stage, and the room between cards there. */
   --oc-field-on-stage: var(--oc-bg-raised);
   --oc-card-gap: 2px;
+  --oc-glass-blur: 18px;
   /* A list row on the stage: one height whatever it holds, and the small disc at its start. */
   --oc-row-height: 52px;
   --oc-row-disc: 36px;

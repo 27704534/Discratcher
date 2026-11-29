@@ -1,5 +1,5 @@
 <template>
-  <UiButton ref="button" icon-only variant="ghost" :icon="icon" :aria-label="label" aria-haspopup="menu" :aria-expanded="open" @click="toggle" />
+  <UiButton ref="button" icon-only variant="ghost" :icon="icon" :aria-label="label" aria-haspopup="menu" :aria-expanded="open" @click.stop="toggle" @keydown.enter.stop />
   <Teleport to="body">
     <div v-if="open" ref="menu" class="menu" role="menu" :aria-label="label" :style="place" @keydown="onKey">
       <button
