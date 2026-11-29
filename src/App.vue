@@ -20,8 +20,6 @@
         <SettingsView v-if="s.view === 'settings'" />
         <ProcessView v-if="s.view === 'process'" />
       </main>
-      <!-- TEMPORARY -->
-      <LightTuning />
     </div>
   </div>
 </template>
@@ -31,7 +29,6 @@ import { mdiBookshelf, mdiCogOutline, mdiHomeOutline, mdiProgressPencil, mdiRule
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { t } from './i18n'
 import DiscStage from './components/DiscStage.vue'
-import LightTuning from './components/LightTuning.vue'
 import TitleBar from './components/TitleBar.vue'
 import UiIcon from './components/UiIcon.vue'
 import { useProcess } from './stores/process'

@@ -511,5 +511,6 @@
   "settings.accentName.amber": "Amber",
   "settings.accentName.orange": "Orange",
   "settings.accentName.pink": "Pink",
-  "models.more": "More actions"
+  "models.more": "More actions",
+  "update.previewDone": "Development: the update preview finished; nothing was installed"
 }

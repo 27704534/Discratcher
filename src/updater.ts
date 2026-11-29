@@ -54,7 +54,35 @@ export async function checkForUpdate(manual = false) {
   }
 }
 
+/**
+ * In development there is no release to find, so one is made up to see the button, the notes and
+ * the steps; it downloads nothing and installs nothing.
+ */
+function previewUpdate() {
+  const notes = (lines: string[]) => lines.map((l) => `- ${l}`).join('\n')
+  update.value = {
+    version: '9.9.9',
+    body: notes(['A sample note.', 'This release is made up for development.']),
+    rawJson: {
+      notesByLocale: {
+        'zh-CN': notes(['示例更新说明。', '这个版本是开发模式下虚构的，用来预览更新流程。']),
+        en: notes(['A sample note.', 'This release is made up for development, to preview updating.']),
+      },
+    },
+    async download(onEvent?: (e: { event: string; data: { contentLength?: number; chunkLength: number } }) => void) {
+      const total = 100
+      onEvent?.({ event: 'Started', data: { contentLength: total, chunkLength: 0 } })
+      for (let got = 0; got < total; got += 10) {
+        await new Promise((r) => setTimeout(r, 200))
+        onEvent?.({ event: 'Progress', data: { chunkLength: 10 } })
+      }
+    },
+    async install() {},
+  } as unknown as Update
+}
+
 export async function startUpdater() {
+  if (import.meta.env.DEV) previewUpdate()
   if (!isTauri()) return
   appVersion.value = await getVersion()
   if (!import.meta.env.DEV) window.setTimeout(() => void checkForUpdate(), STARTUP_DELAY_MS)
@@ -84,6 +112,7 @@ export function installUpdate() {
       { label: t('update.download'), estimate: () => DOWNLOAD_SECONDS, run: (ctx) => download(next, ctx) },
       { label: t('update.install'), estimate: () => INSTALL_SECONDS, run: () => next.install() },
     ],
-    onDone: () => void relaunch(),
+    // The made-up release of development is not restarted into.
+    onDone: () => void (import.meta.env.DEV ? notifySuccess(t('update.previewDone')) : relaunch()),
   })
 }

@@ -511,5 +511,6 @@
   "settings.accentName.amber": "琥珀",
   "settings.accentName.orange": "橙",
   "settings.accentName.pink": "粉",
-  "models.more": "更多操作"
+  "models.more": "更多操作",
+  "update.previewDone": "开发模式：更新流程预览完成，未安装任何内容"
 }
