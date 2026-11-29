@@ -104,8 +104,24 @@
           <!-- Where on the disc this position is, how it is solved, its crops and what it shows. -->
           <UiSection name="positions" :icon="mdiCrosshairsGps" :title="t('holo.positions')">
             <template #actions><a v-if="scene.positions.length > 1 && !manyPicked" class="action-link" role="button" tabindex="0" @click="removePosition" @keydown.enter="removePosition">{{ t('holo.removePosition') }}</a></template>
-            <div class="positions" role="tablist" :aria-label="t('holo.positions')">
-              <UiButton v-for="(q, i) in scene.positions" :key="q.id" role="tab" class="pos" :aria-selected="pickedIds.includes(q.id)" :variant="pickedIds.includes(q.id) ? 'soft' : 'ghost'" :class="{ clash: overlapping.includes(q.id), lead: manyPicked && q.id === positionId }" :data-tooltip="overlapping.includes(q.id) ? t('holo.overlap') : t('holo.pickMore')" @click="pickPosition($event, q.id)">{{ i + 1 }}</UiButton>
+            <div ref="positionsRow" class="positions" role="tablist" :aria-label="t('holo.positions')">
+              <UiButton
+                v-for="(q, i) in scene.positions"
+                :key="q.id"
+                role="tab"
+                class="pos"
+                :data-pos="q.id"
+                :aria-selected="pickedIds.includes(q.id)"
+                :variant="pickedIds.includes(q.id) ? 'soft' : 'ghost'"
+                :class="{ clash: overlapping.includes(q.id), lead: manyPicked && q.id === positionId, dragging: positionDragId === q.id }"
+                :data-tooltip="overlapping.includes(q.id) ? t('holo.overlap') : scene.positions.length > 1 ? t('holo.positionTabHint') : t('holo.pickMore')"
+                @pointerdown="positionDragStart($event, q.id)"
+                @pointermove="positionDragMove"
+                @pointerup="positionDragEnd"
+                @pointercancel="positionDragEnd"
+                @keydown="positionKey($event, q.id)"
+                @click="pickPosition($event, q.id)"
+              >{{ i + 1 }}</UiButton>
               <UiButton icon-only variant="ghost" :icon="mdiPlus" :disabled="scene.positions.length >= MAX_POSITIONS" :aria-label="t('holo.addPosition')" :data-tooltip="t('holo.addPosition')" @click="addPosition" />
             </div>
             <div v-if="manyPicked" class="small muted">{{ t('holo.pickedMany', { n: pickedIds.length }) }}</div>
@@ -1520,8 +1536,87 @@ const pickedIds = computed(() => {
 const manyPicked = computed(() => pickedIds.value.length > 1)
 const pickedPositions = computed(() => scene.value.positions.filter((q) => pickedIds.value.includes(q.id)))
 
+/**
+ * Positions claim the disc in their order: where two want the same cells, the earlier one keeps
+ * them (`turntable::solve`). Dragging a tab, or Alt with an arrow key, changes that order. One
+ * drag is one step of history, and only when the order did change.
+ */
+const positionsRow = ref<HTMLElement | null>(null)
+const positionDragId = ref<string | null>(null)
+let positionDrag: { id: string; pointer: number; x: number; y: number; before: HoloScene; moved: boolean } | null = null
+let positionDragged = false
+const positionOrder = (sc: HoloScene) => sc.positions.map((q) => q.id).join()
+
+function movePosition(id: string, to: number) {
+  const list = [...scene.value.positions]
+  const from = list.findIndex((q) => q.id === id)
+  to = Math.max(0, Math.min(list.length - 1, to))
+  if (from < 0 || from === to) return
+  const [q] = list.splice(from, 1)
+  list.splice(to, 0, q)
+  scene.value.positions = list
+}
+
+function positionDragStart(e: PointerEvent, id: string) {
+  positionDragged = false
+  if (e.button !== 0 || scene.value.positions.length < 2) return
+  positionDrag = { id, pointer: e.pointerId, x: e.clientX, y: e.clientY, before: cloneScene(scene.value), moved: false }
+}
+
+function positionDragMove(e: PointerEvent) {
+  const d = positionDrag
+  if (!d || e.pointerId !== d.pointer) return
+  if (!d.moved) {
+    if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4) return
+    d.moved = true
+    positionDragId.value = d.id
+    ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+  }
+  // The tab whose centre is nearest the pointer is where this one goes; the row may wrap.
+  let to = -1
+  let best = Infinity
+  for (const el of positionsRow.value?.querySelectorAll<HTMLElement>('[data-pos]') ?? []) {
+    const r = el.getBoundingClientRect()
+    const dist = Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2))
+    if (dist < best) {
+      best = dist
+      to = scene.value.positions.findIndex((q) => q.id === el.dataset.pos)
+    }
+  }
+  if (to >= 0) movePosition(d.id, to)
+}
+
+function positionDragEnd(e: PointerEvent) {
+  const d = positionDrag
+  if (!d || e.pointerId !== d.pointer) return
+  positionDrag = null
+  positionDragId.value = null
+  positionDragged = d.moved
+  if (d.moved && positionOrder(d.before) !== positionOrder(scene.value)) {
+    undoStack.value.push(d.before)
+    if (undoStack.value.length > MAX_HISTORY) undoStack.value.shift()
+    redoStack.value = []
+  }
+}
+
+function positionKey(e: KeyboardEvent, id: string) {
+  if (!e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return
+  e.preventDefault()
+  const at = scene.value.positions.findIndex((q) => q.id === id)
+  const to = at + (e.key === 'ArrowLeft' ? -1 : 1)
+  if (to < 0 || to >= scene.value.positions.length) return
+  pushHistory()
+  movePosition(id, to)
+  nextTick(() => positionsRow.value?.querySelector<HTMLElement>(`[data-pos="${id}"]`)?.focus())
+}
+
 /** A click on a position's tab: alone, with Shift a run from the shown one, with Ctrl/Cmd one more or less. */
 function pickPosition(e: MouseEvent, id: string) {
+  // The click that ends a drag picks nothing.
+  if (positionDragged) {
+    positionDragged = false
+    return
+  }
   if (e.shiftKey) {
     const ids = scene.value.positions.map((q) => q.id)
     const [a, b] = [ids.indexOf(positionId.value), ids.indexOf(id)].sort((x, y) => x - y)
@@ -3125,6 +3220,8 @@ img.thumb { object-fit: cover; }
 .positions .pos { width: var(--oc-size-md); padding: 0; }
 /* With several picked, the one shown is ringed. */
 .positions .pos.lead { box-shadow: inset 0 0 0 1px var(--oc-accent); }
+.positions .pos { touch-action: none; }
+.positions .pos.dragging { cursor: grabbing; box-shadow: inset 0 0 0 1px var(--oc-accent); }
 .positions .clash { color: var(--oc-fg-warning); }
 .field { display: flex; flex-direction: column; gap: var(--oc-space-2xs); }
 .location-row { display: flex; align-items: center; gap: var(--oc-space-sm); min-width: 0; }
