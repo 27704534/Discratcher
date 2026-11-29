@@ -236,15 +236,16 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.titlebar { position: relative; height: var(--oc-shell-titlebar-height); flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--oc-space-sm); padding: 0 0 0 var(--oc-space-md); background: var(--oc-bg-block); border-bottom: 1px solid var(--oc-border-muted); z-index: 10; }
+.titlebar { position: relative; height: var(--oc-shell-titlebar-height); flex: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: var(--oc-space-sm); padding: 0 0 0 var(--oc-space-md); background: var(--oc-bg-block); border-bottom: 1px solid var(--oc-border-muted); z-index: 10; }
 .titlebar.mac { padding: 0 var(--oc-space-md) 0 84px; }
 .notes { max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: var(--oc-space-xs); line-height: 1.6; }
 .notes p { margin: 0; }
 .notes .bullet { position: relative; padding-left: var(--oc-space-md); }
 .notes .bullet::before { content: ''; position: absolute; left: 4px; top: 0.75em; width: 4px; height: 4px; border-radius: 50%; background: var(--oc-fg-muted); }
 .left { display: flex; align-items: center; gap: var(--oc-space-2xs); min-width: 0; }
-/* The side columns share the width equally whatever they hold, so the name sits at the window's centre. */
-.middle { display: flex; justify-content: center; }
+/* The name sits at the window's centre: placed on the bar itself, so neither side's content nor the
+   room kept for the window buttons (wider on the left on macOS) moves it. */
+.middle { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; justify-content: center; }
 .brand { position: relative; display: inline-flex; align-items: center; gap: var(--oc-space-xs); height: var(--oc-size-md); padding: 0 var(--oc-space-sm); border-radius: var(--oc-radius-control); color: var(--oc-fg-muted); font-size: var(--oc-text-sm); }
 .mark { width: 11px; height: 14px; color: var(--oc-accent); }
 .brand.busy { color: var(--oc-fg-default); cursor: pointer; }
