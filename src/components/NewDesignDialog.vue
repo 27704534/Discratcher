@@ -322,9 +322,10 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.layout { display: grid; grid-template-columns: 1fr 240px; gap: var(--oc-space-md); min-height: 400px; }
-.pick { display: flex; flex-direction: column; gap: var(--oc-space-sm); min-width: 0; }
-.cards { display: flex; flex-direction: column; gap: var(--oc-space-md); max-height: 420px; overflow-y: auto; padding: 2px; outline: none; }
+/* The same height whatever is listed or opened: each side scrolls inside it. */
+.layout { display: grid; grid-template-columns: 1fr 240px; gap: var(--oc-space-md); height: min(520px, calc(100vh - 200px)); }
+.pick { display: flex; flex-direction: column; gap: var(--oc-space-sm); min-width: 0; min-height: 0; }
+.cards { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--oc-space-md); overflow-y: auto; padding: 2px; outline: none; }
 .group { display: flex; flex-direction: column; gap: var(--oc-space-xs); }
 .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--oc-space-sm); }
 .card { display: flex; flex-direction: column; align-items: stretch; gap: var(--oc-space-2xs); padding: var(--oc-space-xs); border: 1px solid var(--oc-border-muted); border-radius: var(--oc-radius-control); background: var(--oc-bg-base); color: var(--oc-fg-default); text-align: left; min-width: 0; }
@@ -335,8 +336,8 @@ onMounted(async () => {
 .figure img { width: 100%; height: 100%; object-fit: cover; }
 .name { font-weight: 600; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.detail { display: flex; flex-direction: column; gap: var(--oc-space-sm); min-width: 0; }
-.preview { display: grid; place-items: center; aspect-ratio: 1; border-radius: var(--oc-radius-control); background: var(--oc-bg-base); overflow: hidden; }
+.detail { display: flex; flex-direction: column; gap: var(--oc-space-sm); min-width: 0; min-height: 0; overflow-y: auto; padding: 2px; }
+.preview { flex: none; display: grid; place-items: center; aspect-ratio: 1; border-radius: var(--oc-radius-control); background: var(--oc-bg-base); overflow: hidden; }
 .preview img { width: 100%; height: 100%; object-fit: contain; }
 .desc { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .row { display: flex; gap: var(--oc-space-xs); align-items: center; }
