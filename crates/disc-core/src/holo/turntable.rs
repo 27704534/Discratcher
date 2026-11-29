@@ -27,8 +27,6 @@ pub const TRANSFORM_VIEWS: usize = 40;
 pub const MAX_TILT_DEG: f64 = 30.0;
 /// Tilt either way used when the position does not choose one, degrees.
 pub const DEFAULT_TRANSFORM_TILT_DEG: f64 = 3.5;
-/// Where a spinning position is looked at when it does not say: 3 o'clock, clockwise from 12.
-pub const SPIN_LOOK_DEG: f64 = 90.0;
 /// Fixed target exposure for transform animation (Winner A).
 pub const TRANSFORM_EXPOSURE: f64 = 0.6;
 /// Half the width of the head's sweep, mm.
@@ -260,7 +258,7 @@ pub(crate) fn positions(scene: &Scene) -> Vec<Position> {
     if !scene.positions.is_empty() {
         return scene.positions.clone();
     }
-    vec![Position { id: String::new(), name: String::new(), phi_deg: 0.0, crops: model3d::default_crops(), neutral: None, spin: false, look_deg: None, order: vec![] }]
+    vec![Position { id: String::new(), name: String::new(), phi_deg: 0.0, crops: model3d::default_crops(), neutral: None, spin: false, order: vec![] }]
 }
 
 /// Position `at`'s models and pictures, top first: as its `order` lists them, then any it leaves
@@ -550,6 +548,55 @@ fn colour_poses(opts: &Options, lamp: V3, angle: f64, one_eye: bool) -> Vec<(V3,
     (0..COLOUR_VIEWS).map(|i| eye_and_lamp(opts, lamp, EYE_HALF_MM * (2.0 * i as f64 / (COLOUR_VIEWS - 1) as f64 - 1.0), angle)).collect()
 }
 
+/// How well a colour picture shows at `at` (mm, viewer's frame: right, up) under `lamp_mm`, 0 to
+/// 1: the eyes across `EYE_HALF_MM` must see the same colour, within reach of the codebook,
+/// with little light along the radius. The same sum as `colourAt` in `usability.ts`.
+pub fn colour_suit(opts: &Options, lamp_mm: V3, at: [f64; 2]) -> f64 {
+    let smooth = |e0: f64, e1: f64, x: f64| {
+        let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    let unit = |v: V3| {
+        let n = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        [v[0] / n, v[1] / n, v[2] / n]
+    };
+    let len = at[0].hypot(at[1]);
+    let r = [at[0] / len, at[1] / len];
+    let g = |eye_x: f64| {
+        let (l, e) = (unit([lamp_mm[0] - at[0], lamp_mm[1] - at[1], lamp_mm[2]]), unit([eye_x - at[0], -at[1], opts.distance_mm]));
+        let g = [l[0] + e[0], l[1] + e[1]];
+        (-g[0] * r[1] + g[1] * r[0], g[0] * r[0] + g[1] * r[1])
+    };
+    let (gl, gc, gr) = (g(-EYE_HALF_MM), g(0.0), g(EYE_HALF_MM));
+    if gl.0 * gr.0 <= 0.0 {
+        return 0.0;
+    }
+    let lo = gl.0.abs().min(gc.0.abs()).min(gr.0.abs());
+    let hi = gl.0.abs().max(gc.0.abs()).max(gr.0.abs());
+    let radial = gl.1.abs().max(gc.1.abs()).max(gr.1.abs()) / 0.46;
+    let agree = 1.0 - smooth(0.02, 0.085, (gl.0 - gr.0).abs());
+    let reach = smooth(0.19, 0.25, lo) * (1.0 - smooth(0.48, 0.60, hi));
+    let along = (0.33 / gc.0.abs().max(0.24)).powf(1.5).min(1.0);
+    agree * reach * along * (-0.5 * radial * radial).exp()
+}
+
+/// Where a spinning position is looked at, radians clockwise from 12 o'clock: the place where
+/// colour pictures show best under `lamp_mm`, across the written ring. `usability.ts`
+/// `spinLookDeg` is the same.
+pub fn spin_look(opts: &Options, lamp_mm: V3) -> f64 {
+    let ring = |deg: i32| -> f64 {
+        let a = (deg as f64).to_radians();
+        (0..5).map(|i| 27.0 + 7.0 * i as f64).map(|r| colour_suit(opts, lamp_mm, [r * a.sin(), r * a.cos()])).sum()
+    };
+    let suits: Vec<f64> = (0..360).map(ring).collect();
+    // Summed over 11 degrees, so a flat top takes its middle rather than its first edge.
+    let around = |deg: i32| (-5..=5).map(|d| suits[(deg + d).rem_euclid(360) as usize]).sum::<f64>();
+    // The first best, so a lamp straight above or below takes 3 o'clock over its mirror at 9.
+    let best = (0..360).fold(0, |best, a| if around(a) > around(best) + 1e-9 { a } else { best });
+    // Where no place shows colour, 3 o'clock.
+    (if around(best) > 0.0 { best as f64 } else { 90.0 }).to_radians()
+}
+
 /// How far the disc is turned when its solve-grid point (`x`, `y`) (mm, y down) is seen at
 /// `look` radians, clockwise from 12 o'clock: `turn` moves a point clockwise as seen by its angle.
 pub fn spin_angle(x: f64, y: f64, look: f64) -> f64 {
@@ -722,7 +769,7 @@ pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, pre
                     }
                     let pos = &positions[pic.at];
                     let fixed = colour_poses(&opts, lamp, pos.phi_deg.to_radians(), scene.one_eye);
-                    let look = pos.look_deg.unwrap_or(SPIN_LOOK_DEG).to_radians();
+                    let look = spin_look(&opts, lamp);
                     let exposure = pic.exposure.unwrap_or(DEFAULT_PICTURE_EXPOSURE).max(0.0);
                     let solved_cells: Vec<(usize, Vec<f32>)> = cells
                         .par_iter()
@@ -838,7 +885,7 @@ mod tests {
             name: String::new(),
             phi_deg,
             crops: vec![model3d::Crop::sector(crop_deg, model3d::CropSide::Both, 0.0)],
-            neutral: None, spin: false, look_deg: None,
+            neutral: None, spin: false,
             order: vec![],
         }
     }
@@ -925,6 +972,20 @@ mod tests {
     }
 
     #[test]
+    fn spin_look_follows_the_lamp() {
+        let opts = Options::default();
+        let look = |l: V3| spin_look(&opts, l).to_degrees().round();
+        // From above (`constants.ts` LAMP_FAR_MM): either side is as good, 3 o'clock is taken.
+        assert!((80.0..=100.0).contains(&look([0.0, 150.0, 400.0])));
+        // Above right: the right side is the better one.
+        let a = look([106.1, 106.1, 400.0]);
+        assert!((80.0..=110.0).contains(&a), "{a}");
+        assert!(colour_suit(&opts, [106.1, 106.1, 400.0], [41.0 * a.to_radians().sin(), 41.0 * a.to_radians().cos()]) > 0.8);
+        // Held to the right shows no colour anywhere and keeps 3 o'clock.
+        assert_eq!(look([150.0, 0.0, 400.0]), 90.0);
+    }
+
+    #[test]
     fn spin_angle_brings_the_point_to_the_look() {
         for (x, y) in [(0.0, -41.0), (30.0, 12.0), (-20.0, 35.0)] {
             for look_deg in [0.0f64, 90.0, 250.0] {
@@ -948,7 +1009,7 @@ mod tests {
         let opts = Options { grid: 128, ..Default::default() };
         let (k, plain) = (resp.options, resp.options - 1);
         let top_lamp = [0.0, 150.0, 400.0];
-        // The picture sits at 12 o'clock; the position is looked at at 3 o'clock.
+        // The picture sits at 12 o'clock; the position is looked at where colour shows best.
         let picture = SceneImage {
             id: "pic".into(),
             name: "rb".into(),
@@ -976,11 +1037,11 @@ mod tests {
             }
             rgb.map(|v| v * (1.0 - PLAIN_LEAK)).iter().zip(pl).map(|(v, p)| v + PLAIN_LEAK * p as f64).collect::<Vec<_>>().try_into().unwrap()
         };
-        let look = SPIN_LOOK_DEG.to_radians();
+        let look = spin_look(&opts, top_lamp);
         for &hx in &[-EYE_HALF_MM, 0.0, EYE_HALF_MM] {
             let (red, blue) = (seen(-7.0, -41.0, hx, spin_angle(-7.0, -41.0, look)), seen(7.0, -41.0, hx, spin_angle(7.0, -41.0, look)));
-            assert!(red[0] > red[1] && red[0] > red[2], "hx={hx}: red half turned to 3 o'clock should be red: {red:?}");
-            assert!(blue[2] > blue[0] && blue[2] > blue[1], "hx={hx}: blue half turned to 3 o'clock should be blue: {blue:?}");
+            assert!(red[0] > red[1] && red[0] > red[2], "hx={hx}: red half turned to the look should be red: {red:?}");
+            assert!(blue[2] > blue[0] && blue[2] > blue[1], "hx={hx}: blue half turned to the look should be blue: {blue:?}");
         }
     }
 
@@ -2096,7 +2157,7 @@ mod frames_study {
             name: String::new(),
             phi_deg: 0.0,
             crops: vec![],
-            neutral: None, spin: false, look_deg: None,
+            neutral: None, spin: false,
             order: vec![],
         };
         let opts = Options { grid, ..Default::default() };

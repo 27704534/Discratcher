@@ -114,9 +114,6 @@
             </div>
             <div v-if="manyPicked" class="small muted">{{ t('holo.pickedMany', { n: pickedIds.length }) }}</div>
             <UiSwitch :model-value="!!position.spin" :disabled="manyPicked" @update:model-value="setPositionSpin">{{ t('holo.positionSpin') }}</UiSwitch>
-            <UiAdvanced v-if="position.spin" :label="t('common.advanced')">
-              <UiSlider :model-value="position.lookDeg ?? SPIN_LOOK_DEG" :label="t('holo.spinLook')" :min="0" :max="359" :step="1" :format="clockWords" @pointerdown="beginControlEdit" @update:model-value="setLookDeg" />
-            </UiAdvanced>
             <UiSlider v-if="scene.positions.length > 1 && !position.spin" :model-value="position.phiDeg" :label="t('holo.phi')" :min="0" :max="359" :step="1" :format="degInt" :disabled="manyPicked" @pointerdown="beginControlEdit" @update:model-value="setPhi" />
             <div v-if="overlapping.length" class="notice warn">
               <UiIcon :path="mdiAlertOutline" />
@@ -1105,7 +1102,6 @@ import {
   DEFAULT_DATA_OUTER_MM,
   DEFAULT_DISTANCE_MM,
   DEFAULT_PICTURE_EXPOSURE,
-  SPIN_LOOK_DEG,
   LAMP_HELD_MM,
   LAMP_PRESETS,
   LAMP_ID,
@@ -1598,12 +1594,6 @@ function removePosition() {
   goToPosition(scene.value.positions[Math.max(0, at - 1)].id)
 }
 
-/** Degrees clockwise from 12 o'clock, as a clock hour where it falls on one. */
-const clockWords = (deg: number) => {
-  const d = Math.round(deg)
-  return d % 30 === 0 ? t('holo.oclock', { n: d === 0 ? 12 : d / 30 }) : `${d}°`
-}
-
 /** A spinning position is solved whatever the turn, so it holds pictures only and stays unturned. */
 function setPositionSpin(spin: boolean) {
   const q = position.value
@@ -1622,14 +1612,7 @@ function setPositionSpin(spin: boolean) {
     if (q.crops.length === 1 && only.kind === 'sector' && only.deg === DEFAULT_CROP_DEG && only.side === 'both' && only.offsetDeg === 0) q.crops = []
   } else {
     delete q.spin
-    delete q.lookDeg
   }
-}
-
-function setLookDeg(deg: number) {
-  const v = wrapDeg(Math.round(deg))
-  if (v === SPIN_LOOK_DEG) delete position.value.lookDeg
-  else position.value.lookDeg = v
 }
 
 function setPhi(deg: number) {

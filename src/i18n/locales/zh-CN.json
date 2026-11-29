@@ -456,8 +456,6 @@
   "holo.pictureExposureHigh": "更亮",
   "holo.burnNoteColour": "彩色图片：暗室，小光源，光盘不要前后倾斜。",
   "holo.positionSpin": "全角度",
-  "holo.spinLook": "观察方位",
-  "holo.oclock": "{n} 点",
   "holo.spinNoModels": "全角度位置只放图片",
   "template.spin": "整盘彩色图片",
   "wizard.spinSideLight": "右侧光下彩色图片几乎没有可用区域，整盘彩色图片建议用顶光。",

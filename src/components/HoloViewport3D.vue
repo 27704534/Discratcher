@@ -70,7 +70,6 @@ import {
   LAMP_MAX_UP_MM,
   LAMP_MIN_UP_MM,
   LAMP_REACH_MM,
-  SPIN_LOOK_DEG,
   type Vec3,
 } from '../holo/constants'
 import { createAxesGizmo } from '../holo/axesGizmo'
@@ -86,7 +85,7 @@ import {
 import type { DisplayMeshData } from '../holo/sampleMesh'
 import { round1, type HoloImage, type HoloPosition, type HoloSceneObject, type HoloShapeCrop } from '../holo/scene'
 import { createPositionCropMasks, inPositionCrop, inSingleCrop } from '../holo/cropGlsl'
-import { ZONE_KIND_VALUE, zonesMaterial, type ZoneKind } from '../holo/usability'
+import { spinLookDeg, ZONE_KIND_VALUE, zonesMaterial, type ZoneKind } from '../holo/usability'
 import { layerBox, layerExtent } from '../layers'
 
 export type GizmoMode = 'all' | 'translate' | 'rotate' | 'scale'
@@ -446,7 +445,7 @@ function updateZones() {
   u.outer.value = props.outerRadiusMm
   const here = currentPosition()
   u.spin.value = here?.spin ? 1 : 0
-  u.lookRad.value = MathUtils.degToRad(here?.lookDeg ?? SPIN_LOOK_DEG)
+  u.lookRad.value = MathUtils.degToRad(spinLookDeg(props.lampMm, props.distanceMm))
   if (usabilityMesh) usabilityMesh.visible = true
   const left = turnLeft()
   u.phi.value = Math.abs(left) < 0.05 ? 0 : MathUtils.degToRad(left)

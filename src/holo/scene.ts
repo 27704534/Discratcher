@@ -172,12 +172,10 @@ export interface HoloPosition {
   /** How hard every view is held white rather than sharper and in colour; absent takes each model's mode's default. */
   neutral?: number
   /**
-   * Solved for a disc that keeps turning: every cell as it passes `lookDeg`, so the turn does not
+   * Solved for a disc that keeps turning: every cell as it passes `spinLookDeg` of the lamp, so the turn does not
    * matter and `phiDeg` stays 0. Holds pictures only.
    */
   spin?: boolean
-  /** Where a spinning position is looked at, clockwise from 12 o'clock; absent takes `SPIN_LOOK_DEG`. */
-  lookDeg?: number
   /** Its models' and pictures' ids, top first: where two want the same disc, the higher wins. */
   order: string[]
 }
@@ -494,7 +492,6 @@ export function validateScene(raw: unknown): HoloScene {
         crops,
         ...(typeof q.neutral === 'number' && Number.isFinite(q.neutral) ? { neutral: Math.min(3, Math.max(0, q.neutral)) } : {}),
         ...(q.spin === true ? { spin: true } : {}),
-        ...(typeof q.lookDeg === 'number' && Number.isFinite(q.lookDeg) ? { lookDeg: wrapDeg(q.lookDeg) } : {}),
         order: Array.isArray(q.order) ? q.order.filter((x): x is string => typeof x === 'string') : [],
       })
     }

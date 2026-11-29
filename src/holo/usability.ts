@@ -1,10 +1,71 @@
 import { DoubleSide, ShaderMaterial, Vector2, Vector3, type Texture } from 'three'
-import { DEFAULT_DISTANCE_MM, DEFAULT_HEAD_SPAN_MM, LAMP_HELD_MM } from './constants'
+import { DEFAULT_DISTANCE_MM, DEFAULT_HEAD_SPAN_MM, LAMP_HELD_MM, type Vec3 } from './constants'
 
 /** What the zones show: depth for models, colour for colour pictures, none for dead-only, crop for rim/sector only. */
 export type ZoneKind = 'depth' | 'colour' | 'none' | 'crop'
 
 export const ZONE_KIND_VALUE: Record<ZoneKind, number> = { depth: 0, colour: 1, none: 2, crop: 3 }
+
+/** The eyes either side of the head that a colour picture is solved for, mm (`turntable::EYE_HALF_MM`). */
+const EYE_HALF_MM = 32
+
+const smooth = (e0: number, e1: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)))
+  return t * t * (3 - 2 * t)
+}
+
+/** How well a colour picture shows at `[x, y]` (mm, right and up) under `lamp`, 0 to 1: `colourAt` below, and `turntable::colour_suit`. */
+export function colourSuit(lamp: Vec3, distanceMm: number, x: number, y: number): number {
+  const len = Math.hypot(x, y)
+  const [rx, ry] = [x / len, y / len]
+  const g = (eyeX: number): [number, number] => {
+    const l = [lamp[0] - x, lamp[1] - y, lamp[2]]
+    const e = [eyeX - x, -y, distanceMm]
+    const ln = Math.hypot(l[0], l[1], l[2])
+    const en = Math.hypot(e[0], e[1], e[2])
+    const gx = l[0] / ln + e[0] / en
+    const gy = l[1] / ln + e[1] / en
+    return [-gx * ry + gy * rx, gx * rx + gy * ry]
+  }
+  const [gl, gc, gr] = [g(-EYE_HALF_MM), g(0), g(EYE_HALF_MM)]
+  if (gl[0] * gr[0] <= 0) return 0
+  const lo = Math.min(Math.abs(gl[0]), Math.abs(gc[0]), Math.abs(gr[0]))
+  const hi = Math.max(Math.abs(gl[0]), Math.abs(gc[0]), Math.abs(gr[0]))
+  const radial = Math.max(Math.abs(gl[1]), Math.abs(gc[1]), Math.abs(gr[1])) / 0.46
+  const agree = 1 - smooth(0.02, 0.085, Math.abs(gl[0] - gr[0]))
+  const reach = smooth(0.19, 0.25, lo) * (1 - smooth(0.48, 0.6, hi))
+  const along = Math.min(1, Math.pow(0.33 / Math.max(Math.abs(gc[0]), 0.24), 1.5))
+  return agree * reach * along * Math.exp(-0.5 * radial * radial)
+}
+
+const looks = new Map<string, number>()
+
+/**
+ * Where a spinning position is looked at, degrees clockwise from 12 o'clock: where colour pictures
+ * show best under `lamp` across the written ring, 3 o'clock where none can. `turntable::spin_look`.
+ */
+export function spinLookDeg(lamp: Vec3, distanceMm: number): number {
+  const key = `${lamp}:${distanceMm}`
+  const known = looks.get(key)
+  if (known != null) return known
+  const suits = Array.from({ length: 360 }, (_, deg) => {
+    const a = (deg * Math.PI) / 180
+    let sum = 0
+    for (let i = 0; i < 5; i++) sum += colourSuit(lamp, distanceMm, (27 + 7 * i) * Math.sin(a), (27 + 7 * i) * Math.cos(a))
+    return sum
+  })
+  // Summed over 11 degrees, so a flat top takes its middle; the first best, so 3 o'clock beats its mirror at 9.
+  const around = (deg: number) => {
+    let sum = 0
+    for (let d = -5; d <= 5; d++) sum += suits[(((deg + d) % 360) + 360) % 360]
+    return sum
+  }
+  let best = 0
+  for (let a = 0; a < 360; a++) if (around(a) > around(best) + 1e-9) best = a
+  const look = around(best) > 0 ? best : 90
+  looks.set(key, look)
+  return look
+}
 
 /**
  * Colours the disc by how well each place suits what is selected, more violet the better; where the
@@ -12,7 +73,7 @@ export const ZONE_KIND_VALUE: Record<ZoneKind, number> = { depth: 0, colour: 1, 
  * hatched: where some eye in the head span sees the track part of the light flip sign or come within
  * 0.05 of it, the rainbow streak of the grooves covers everything. Depth and colour both read 0
  * there, so the hatching only grows when something is selected. A spinning position (`spin`) is
- * judged as each place passes `lookRad`, clockwise from 12 o'clock, so its zones are rings. When a
+ * judged as each place passes `lookRad` (`spinLookDeg`), clockwise from 12 o'clock, so its zones are rings. When a
  * grey carved picture is selected (`crop`), only the crop border is shown. The current position's
  * crop (`cropMap`, in its frame turned by `phi`) is marked by a violet outline while the optical
  * zones remain visible across the whole ring. `g_t` and `g_r` are the parts of light and view
