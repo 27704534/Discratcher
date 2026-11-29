@@ -347,7 +347,7 @@
                   :options="maskChannelOptions"
                   @update:model-value="setMaskChannel($event as MaskChannel)"
                 />
-                <UiSwitch :model-value="selectedCrop.invert" @update:model-value="setMaskInvert">{{ t('carve.invert') }}</UiSwitch>
+                <UiSwitch :model-value="selectedCrop.invert" @update:model-value="setMaskInvert">{{ t('holo.maskInvert') }}</UiSwitch>
                 <UiSlider
                   :model-value="selectedCrop.x * 100"
                   :label="t('carve.x')"

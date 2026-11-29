@@ -145,7 +145,6 @@ fn kept_mask(
     stretch_y: f64,
     rotation_deg: f64,
     channel: MaskChannel,
-    invert: bool,
 ) -> bool {
     let long = width.max(height).max(1) as f64;
     let w = (size * stretch_x.max(1e-4) * width.max(1) as f64 / long).max(1e-6);
@@ -157,7 +156,7 @@ fn kept_mask(
     if !(0.0..=1.0).contains(&u) || !(0.0..=1.0).contains(&v) {
         return false;
     }
-    pic.sample_mask(u, v, channel == MaskChannel::Alpha, invert) >= 127.5
+    pic.sample_mask(u, v, channel == MaskChannel::Alpha, false) >= 127.5
 }
 
 fn mask_picture(path: &str, max_edge: Option<u32>) -> Result<Arc<ArtworkPicture>, String> {
@@ -204,17 +203,18 @@ impl<'a> PositionCrop<'a> {
         })
     }
 
-    /// Whether the disc point (`x`, `y`), in mm on the solve grid, is kept by `pos`.
+    /// Whether the disc point (`x`, `y`), in mm on the solve grid, is kept by `pos`: inside one
+    /// of its shapes (anywhere when it has none), and outside every inverted mask's shape, which
+    /// cuts its white or opaque part out of what the others keep.
     #[inline]
     pub fn kept(&self, x: f64, y: f64) -> bool {
         let at = turn([x, y, 0.0], -self.phi_rad);
-        let mut any_visible = false;
+        let (mut shapes, mut inside) = (false, false);
         let (nx, ny) = (at[0] / self.across, at[1] / self.across);
         for (i, c) in self.pos.crops.iter().enumerate() {
             if !c.visible() {
                 continue;
             }
-            any_visible = true;
             let hit = match c {
                 Crop::Sector { deg, side, offset_deg, .. } => kept_sector(nx, ny, *deg, *side, *offset_deg),
                 Crop::Circle { x, y, size, stretch_x, stretch_y, rotation_deg, .. } => {
@@ -224,16 +224,22 @@ impl<'a> PositionCrop<'a> {
                     kept_polygon(nx, ny, *sides, *x, *y, *size, *stretch_x, *stretch_y, *rotation_deg)
                 }
                 Crop::Mask { width, height, x, y, size, stretch_x, stretch_y, rotation_deg, channel, invert, .. } => {
-                    self.masks.get(i).and_then(|m| m.as_ref()).is_some_and(|pic| {
-                        kept_mask(nx, ny, pic, *width, *height, *x, *y, *size, *stretch_x, *stretch_y, *rotation_deg, *channel, *invert)
-                    })
+                    let shape = self.masks.get(i).and_then(|m| m.as_ref()).is_some_and(|pic| {
+                        kept_mask(nx, ny, pic, *width, *height, *x, *y, *size, *stretch_x, *stretch_y, *rotation_deg, *channel)
+                    });
+                    if *invert {
+                        if shape {
+                            return false;
+                        }
+                        continue;
+                    }
+                    shape
                 }
             };
-            if hit {
-                return true;
-            }
+            shapes = true;
+            inside |= hit;
         }
-        !any_visible
+        inside || !shapes
     }
 }
 
@@ -596,6 +602,21 @@ mod tests {
         let luma_inv_pc = PositionCrop::load(&luma_inv_pos, 58.0, None).unwrap();
         assert!(!luma_inv_pc.kept(-0.25 * across, 0.0));
         assert!(luma_inv_pc.kept(0.25 * across, 0.0));
+
+        // An inverted mask cuts its white out: outside its box it keeps everything, and with
+        // another shape it keeps only what that shape keeps.
+        let mut small = make_mask_pos(&luma_path, MaskChannel::Luma, true);
+        if let Crop::Mask { size, .. } = &mut small.crops[0] {
+            *size = 0.2;
+        }
+        let small_pc = PositionCrop::load(&small, 58.0, None).unwrap();
+        assert!(!small_pc.kept(-0.05 * across, 0.0), "the white half is cut");
+        assert!(small_pc.kept(0.05 * across, 0.0), "the black half stays");
+        assert!(small_pc.kept(0.3 * across, 0.0) && small_pc.kept(-0.3 * across, 0.0), "outside the box stays");
+        small.crops.push(Crop::Circle { id: "c".into(), name: "c".into(), visible: true, x: 0.0, y: 0.0, size: 0.4, stretch_x: 1.0, stretch_y: 1.0, rotation_deg: 0.0 });
+        let both = PositionCrop::load(&small, 58.0, None).unwrap();
+        assert!(!both.kept(-0.05 * across, 0.0) && both.kept(0.05 * across, 0.0) && both.kept(0.15 * across, 0.0));
+        assert!(!both.kept(0.3 * across, 0.0), "outside the circle");
 
         std::fs::remove_dir_all(&d).unwrap();
     }

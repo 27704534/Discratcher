@@ -20,10 +20,14 @@ export interface DecodedMaskData {
 
 export type MaskPixelLookup = Readonly<Record<string, DecodedMaskData>>
 
-/** Whether `pos` has at least one visible crop that does not already cover 360°. */
+/** An inverted mask cuts its shape out of what the other crops keep (`flat::PositionCrop::kept`). */
+const cuts = (c: HoloCrop) => c.kind === 'mask' && c.invert
+
+/** Whether `pos` has a visible inverted mask, or visible shapes none of which already covers 360°. */
 export function hasActiveCrop(pos: HoloPosition | undefined): boolean {
   if (!pos) return false
   const visible = pos.crops.filter((c) => c.visible)
+  if (visible.some(cuts)) return true
   if (!visible.length) return false
   return !visible.some((c) => c.kind === 'sector' && ((c.side === 'both' && c.deg >= 90) || c.deg >= 180))
 }
@@ -76,7 +80,7 @@ function inPolygon(nx: number, ny: number, sides: number, cx: number, cy: number
   return r * Math.cos(ang) <= Math.cos(0.5 * sector)
 }
 
-function sampleMaskScalar(d: DecodedMaskData, u: number, v: number, channel: MaskChannel, invert: boolean): number {
+function sampleMaskScalar(d: DecodedMaskData, u: number, v: number, channel: MaskChannel): number {
   const { width: w, height: h, data } = d
   const x = Math.min(Math.max(u * w - 0.5, 0), w - 1)
   const y = Math.min(Math.max(v * h - 0.5, 0), h - 1)
@@ -90,12 +94,10 @@ function sampleMaskScalar(d: DecodedMaskData, u: number, v: number, channel: Mas
   const val = (off: number): number => {
     const a = data[off + 3]
     if (channel === 'alpha') {
-      return invert ? 255 - a : a
+      return a
     }
     if (a <= 0) return 0
-    const luma = 0.299 * data[off] + 0.587 * data[off + 1] + 0.114 * data[off + 2]
-    const base = invert ? 255 - luma : luma
-    return base * (a / 255)
+    return (0.299 * data[off] + 0.587 * data[off + 1] + 0.114 * data[off + 2]) * (a / 255)
   }
   const a = val(i)
   const b = val(i + dx)
@@ -118,11 +120,12 @@ function inMask(nx: number, ny: number, crop: HoloMaskCrop, masks?: MaskPixelLoo
   const v = (-sin * dx + cos * dy) / h + 0.5
   if (u < 0 || u > 1 || v < 0 || v > 1) return false
   const decoded = masks?.[crop.path]
-  if (!decoded) return true
-  return sampleMaskScalar(decoded, u, v, crop.channel, crop.invert) >= 127.5
+  // Still loading: the whole box, or for a cut nothing yet.
+  if (!decoded) return !crop.invert
+  return sampleMaskScalar(decoded, u, v, crop.channel) >= 127.5
 }
 
-/** Whether normalized position-frame point `(nx, ny)` (`-0.5..0.5`, `+y` down) lies inside `crop`. */
+/** Whether normalized position-frame point `(nx, ny)` (`-0.5..0.5`, `+y` down) lies inside `crop`'s shape (for an inverted mask, the part it cuts). */
 export function inSingleCrop(nx: number, ny: number, crop: HoloCrop, masks?: MaskPixelLookup): boolean {
   if (crop.kind === 'sector') return inSector(nx, ny, crop.deg, crop.side, crop.offsetDeg)
   if (crop.kind === 'circle') return inCircle(nx, ny, crop.x, crop.y, crop.size, crop.stretchX, crop.stretchY, crop.rotationDeg)
@@ -142,10 +145,19 @@ export function inPositionCrop(
   const across = Math.max(2 * outerRadiusMm, 1e-6)
   const nx = xMm / across
   const ny = -yMm / across
+  let shapes = false
+  let inside = false
   for (const crop of pos.crops) {
-    if (crop.visible && inSingleCrop(nx, ny, crop, masks)) return true
+    if (!crop.visible) continue
+    const hit = inSingleCrop(nx, ny, crop, masks)
+    if (cuts(crop)) {
+      if (hit) return false
+      continue
+    }
+    shapes = true
+    inside ||= hit
   }
-  return false
+  return inside || !shapes
 }
 
 interface CachedBitmap {
@@ -197,11 +209,11 @@ export function createPositionCropMasks(redraw: () => void) {
     img.src = url
   }
 
-  function binaryMaskCanvas(path: string, channel: MaskChannel, invert: boolean): HTMLCanvasElement | null {
+  function binaryMaskCanvas(path: string, channel: MaskChannel): HTMLCanvasElement | null {
     const bm = bitmaps.get(path)
     const d = bm?.decoded
     if (!bm || !d) return null
-    const key = `${channel}:${invert ? 1 : 0}`
+    const key = channel
     const cached = bm.variants.get(key)
     if (cached) return cached
     const c = document.createElement('canvas')
@@ -215,10 +227,9 @@ export function createPositionCropMasks(redraw: () => void) {
       const a = src[i + 3]
       let val = 0
       if (channel === 'alpha') {
-        val = invert ? 255 - a : a
+        val = a
       } else if (a > 0) {
-        const luma = 0.299 * src[i] + 0.587 * src[i + 1] + 0.114 * src[i + 2]
-        val = (invert ? 255 - luma : luma) * (a / 255)
+        val = (0.299 * src[i] + 0.587 * src[i + 1] + 0.114 * src[i + 2]) * (a / 255)
       }
       const on = val >= 127.5 ? 255 : 0
       dst[i] = 255
@@ -296,7 +307,7 @@ export function createPositionCropMasks(redraw: () => void) {
       return
     }
 
-    const maskCanvas = binaryMaskCanvas(crop.path, crop.channel, crop.invert)
+    const maskCanvas = binaryMaskCanvas(crop.path, crop.channel)
     if (!maskCanvas) return
     const long = Math.max(crop.width, crop.height, 1)
     const wPx = ((crop.size * Math.max(crop.stretchX, 1e-4) * Math.max(crop.width, 1)) / long) * S
@@ -360,11 +371,15 @@ export function createPositionCropMasks(redraw: () => void) {
         e.hasCrop = hasCrop
         if (hasCrop) {
           const ctx = e.canvas.getContext('2d')!
-          ctx.fillStyle = '#000000'
+          const shapes = visibleCrops.filter((c) => !cuts(c))
+          ctx.globalCompositeOperation = 'source-over'
+          ctx.fillStyle = shapes.length ? '#000000' : '#ffffff'
           ctx.fillRect(0, 0, MASK_TEX_SIZE, MASK_TEX_SIZE)
-          for (const crop of visibleCrops) {
-            drawShape(ctx, crop)
-          }
+          for (const crop of shapes) drawShape(ctx, crop)
+          // Cuts erase what the shapes kept: a cleared texel reads 0, like the black.
+          ctx.globalCompositeOperation = 'destination-out'
+          for (const crop of visibleCrops.filter(cuts)) drawShape(ctx, crop)
+          ctx.globalCompositeOperation = 'source-over'
           e.texture.needsUpdate = true
         }
       }
