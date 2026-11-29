@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <strong>把 3D 模型和彩色图片刻进 DVD｜无需拍照，一张光盘全自动标定｜使用/贡献社区标定数据</strong>
+  <strong>一张光盘，全自动标定，无需拍照｜把 3D 模型和彩色图片刻进 DVD｜使用/贡献社区标定数据</strong>
 </p>
 
 <p align="center">
@@ -37,45 +37,31 @@
 <table>
   <tr>
     <td width="40%" valign="top">
-      <h3>3D 模型与彩色图片（实验）</h3>
-      <p>在「设计器（实验）」里把 3D 模型（OBJ / glTF / GLB）和图片刻进 DVD 数据面。用灯照亮并转动光盘，模型会呈现立体感，彩色图片靠衍射显出颜色。目前只支持 DVD。</p>
-    </td>
-    <td width="60%"><img src="docs/hologram.gif" alt="设计器预览与刻录效果" width="100%"></td>
-  </tr>
-  <tr>
-    <td width="40%" valign="top">
-      <h3>多观察位置与盘面编辑</h3>
-      <p>新建时通过向导选定灯位与模板，一张盘可布置多个观察位置、裁切区域与模型动画。盘面会标出灯的高光带和适合放置的区域，设计以文件夹保存。</p>
-    </td>
-    <td width="60%"><img src="docs/feature-designer.zh.gif" alt="设计器里的光源向导、多观察位置编辑与预览" width="100%"></td>
-  </tr>
-  <tr>
-    <td width="40%" valign="top">
-      <h3>彩色图片与环形效果</h3>
-      <p>图片支持彩色和彩虹两种模式，彩色图片可开启全角度显示。任意图片都能绕自身中心弯成环形，弯成后仍可移动、缩放和旋转（在「微雕」页也可用）。</p>
-    </td>
-    <td width="60%"><img src="docs/feature-pictures.zh.gif" alt="全角度彩色图片与环形效果预览" width="100%"></td>
-  </tr>
-  <tr>
-    <td width="40%" valign="top">
-      <h3>自动标定</h3>
-      <p>无需手工测量，基于光驱的读取时序测定光盘的螺旋几何。</p>
+      <h3>一张光盘，全自动标定</h3>
+      <p>放入一张空白盘，刻录、测量、求解全部自动完成，无需拍照或额外设备。全程约 30 分钟，结果适用于同型号全部盘片。</p>
     </td>
     <td width="60%"><img src="docs/feature-calibrate.zh.webp" alt="标定页" width="100%"></td>
   </tr>
   <tr>
     <td width="40%" valign="top">
-      <h3>社区标定库</h3>
-      <p>输入光盘内圈印制的编号即可下载社区标定数据，也可以把自己的标定结果分享给使用同型号光盘的用户。</p>
+      <h3>同型号免标定</h3>
+      <p>社区已标定的型号，按盘片内圈的压印编号检索即可下载使用，无需消耗盘片。设计器模板同样可从社区模板库获取与投稿。</p>
     </td>
     <td width="60%"><img src="docs/feature-library.zh.webp" alt="标定库页" width="100%"></td>
   </tr>
   <tr>
     <td width="40%" valign="top">
-      <h3>保护光驱</h3>
-      <p>限制暗字节占比并打散连续的暗字节，避免刻录过程中丢失寻迹。</p>
+      <h3>普通 DVD 上的 3D 与彩色（实验）</h3>
+      <p>普通刻录光驱、普通 DVD，即可在数据面刻出 3D 模型与彩色图像。转动盘片时，模型呈现立体效果，图像经衍射显色。</p>
     </td>
-    <td width="60%"><img src="docs/feature-protect.zh.webp" alt="微雕页的高级设置" width="100%"></td>
+    <td width="60%"><img src="docs/hologram.gif" alt="设计器预览与刻录效果" width="100%"></td>
+  </tr>
+  <tr>
+    <td width="40%" valign="top">
+      <h3>刻得深，也刻得稳</h3>
+      <p>自动限制暗字节占比并打散连续暗字节，在保留图案对比度的同时防止循迹失锁。强度可在「设置 &gt; 刻录保护」中调整。</p>
+    </td>
+    <td width="60%"><img src="docs/feature-protect.zh.webp" alt="设置页的刻录保护" width="100%"></td>
   </tr>
 </table>
 

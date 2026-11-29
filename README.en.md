@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <strong>Burn 3D models and colour pictures into a DVD | Fully automatic calibration with a single disc, no photos needed | Use and contribute community calibration data</strong>
+  <strong>Fully automatic calibration with a single disc, no photos needed | Burn 3D models and colour pictures into a DVD | Use and contribute community calibration data</strong>
 </p>
 
 <p align="center">
@@ -37,45 +37,31 @@
 <table>
   <tr>
     <td width="40%" valign="top">
-      <h3>3D models and colour pictures (experimental)</h3>
-      <p>Burn 3D models (OBJ / glTF / GLB) and pictures into the data side of a DVD in Designer (experimental). Lit by a lamp and turned, models look three-dimensional and colour pictures show colour by diffraction. DVD only for now.</p>
-    </td>
-    <td width="60%"><img src="docs/hologram.gif" alt="Designer preview and burned disc" width="100%"></td>
-  </tr>
-  <tr>
-    <td width="40%" valign="top">
-      <h3>Viewing positions and disc layout</h3>
-      <p>Start with a wizard to pick a lamp position and template, then arrange multiple viewing positions, crops and model animations on one disc. The editor marks the lamp's glare band and best areas, and saves each design as a folder.</p>
-    </td>
-    <td width="60%"><img src="docs/feature-designer.en.gif" alt="Lighting wizard, multi-position editing and preview in Designer" width="100%"></td>
-  </tr>
-  <tr>
-    <td width="40%" valign="top">
-      <h3>Colour pictures and ring effect</h3>
-      <p>Pictures can be colour or rainbow, and colour pictures can show at all angles. Any picture can be bent into a ring round its centre and still be moved, sized and turned (also on the Carve page).</p>
-    </td>
-    <td width="60%"><img src="docs/feature-pictures.en.gif" alt="All-angles colour picture bent into a ring in Designer" width="100%"></td>
-  </tr>
-  <tr>
-    <td width="40%" valign="top">
-      <h3>Automatic calibration</h3>
-      <p>No manual measuring. The drive's own read timing reveals the disc's spiral geometry.</p>
+      <h3>One disc, fully automatic calibration</h3>
+      <p>Insert one blank disc and the rest is automatic: burning, measuring and solving, with no photos or extra hardware. It takes about 30 minutes, and the result covers every disc of the same model.</p>
     </td>
     <td width="60%"><img src="docs/feature-calibrate.en.webp" alt="Calibration page" width="100%"></td>
   </tr>
   <tr>
     <td width="40%" valign="top">
-      <h3>Community calibration library</h3>
-      <p>Enter the code printed on the disc's inner ring to download someone else's measurements, or share your own with people using the same disc.</p>
+      <h3>Skip calibration entirely</h3>
+      <p>If the community has calibrated your disc model, look it up by the code stamped on the inner ring and use it without spending a disc. Designer templates can be fetched from or submitted to the community too.</p>
     </td>
     <td width="60%"><img src="docs/feature-library.en.webp" alt="Library page" width="100%"></td>
   </tr>
   <tr>
     <td width="40%" valign="top">
-      <h3>Drive protection</h3>
-      <p>Caps the share of dark bytes and breaks up runs of them, so the drive does not lose tracking mid-burn.</p>
+      <h3>3D and colour on an ordinary DVD (experimental)</h3>
+      <p>An ordinary burner and an ordinary DVD are enough to carve 3D models and colour images into the data side. Turn the disc and models show depth while images show colour through diffraction.</p>
     </td>
-    <td width="60%"><img src="docs/feature-protect.en.webp" alt="Advanced settings on the carve page" width="100%"></td>
+    <td width="60%"><img src="docs/hologram.gif" alt="Designer preview and burned disc" width="100%"></td>
+  </tr>
+  <tr>
+    <td width="40%" valign="top">
+      <h3>Deep patterns, steady burns</h3>
+      <p>Dark bytes are capped and their runs broken up, keeping the pattern's contrast while preventing loss of tracking. Adjust the strength under Settings &gt; Burn protection.</p>
+    </td>
+    <td width="60%"><img src="docs/feature-protect.en.webp" alt="Burn protection in Settings" width="100%"></td>
   </tr>
 </table>
 
