@@ -44,6 +44,6 @@ withDefaults(
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spin { animation-duration: calc(var(--oc-duration-spin) * 3); } }
 /* A row of icon buttons stays quiet until one is pointed at. */
-.ghost.icon:not(:hover) { color: var(--oc-fg-muted); }
+.ghost.icon:not(:hover:not(:disabled)) { color: var(--oc-fg-muted); }
 .lg { height: var(--oc-size-lg); padding: 0 var(--oc-space-lg); }
 </style>

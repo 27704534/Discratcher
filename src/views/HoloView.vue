@@ -457,7 +457,7 @@
                 <span class="title">{{ t('holo.addModel') }}</span>
                 <span class="formats small muted">OBJ / GLB / glTF</span>
               </button>
-              <button type="button" class="half picture" :disabled="imagesFull || !!s.job" :data-tooltip="imagesFull ? t('carve.full') : undefined" @click="addImage">
+              <button type="button" class="half picture" :disabled="imagesFull || !!s.job" :data-tooltip-disabled="imagesFull ? t('carve.full') : undefined" @click="addImage">
                 <UiIcon :path="mdiImagePlusOutline" :size="24" />
                 <span class="title">{{ t('holo.addImage') }}</span>
                 <span class="formats small muted">PNG / JPG / WebP</span>

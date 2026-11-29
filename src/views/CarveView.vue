@@ -24,7 +24,7 @@
               </span>
             </div>
           </div>
-          <UiButton v-if="comp.layers.length" variant="ghost" :icon="mdiPlus" :disabled="comp.full" :data-tooltip="comp.full ? t('carve.full') : undefined" @click="choose">{{ t('carve.add') }}</UiButton>
+          <UiButton v-if="comp.layers.length" variant="ghost" :icon="mdiPlus" :disabled="comp.full" :data-tooltip-disabled="comp.full ? t('carve.full') : undefined" @click="choose">{{ t('carve.add') }}</UiButton>
           <div v-if="sel && comp.pictures[sel.path]?.suggestInvert && !sel.invert" class="notice warn">
             <UiIcon :path="mdiAlertOutline" />
             <div class="grow">

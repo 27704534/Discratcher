@@ -72,6 +72,8 @@ function resolveTooltipHit(target: EventTarget | null): TooltipHit {
   const declared = candidate !== null;
   while (candidate) {
     if (getTooltipText(candidate)) return { target: candidate, declared };
+    // A disabled control with nothing to say keeps its surroundings quiet too.
+    if (isDisabled(candidate)) return { target: null, declared };
     candidate = candidate.parentElement?.closest<HTMLElement>(TOOLTIP_SELECTOR) ?? null;
   }
 
@@ -158,7 +160,12 @@ function isTextClipped(target: HTMLElement): boolean {
   return false;
 }
 
+/** A control that cannot be used says only why, when `data-tooltip-disabled` gives the reason. */
+const DISABLED_TOOLTIP_ATTRIBUTE = 'data-tooltip-disabled';
+const isDisabled = (target: HTMLElement) => target.matches(':disabled, [aria-disabled="true"]');
+
 function getTooltipText(target: HTMLElement): string {
+  if (isDisabled(target)) return target.getAttribute(DISABLED_TOOLTIP_ATTRIBUTE)?.trim() ?? '';
   if (target.hasAttribute('data-tooltip-overflow') && !isTextClipped(target)) return '';
   return target.getAttribute('data-tooltip')?.trim() ?? '';
 }
