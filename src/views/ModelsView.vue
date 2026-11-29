@@ -329,6 +329,8 @@ input::placeholder { color: var(--oc-fg-muted); }
 :global([data-theme='light']) input { background: var(--oc-bg-glass); box-shadow: var(--oc-glass-edge); }
 :global([data-theme='light']) input:focus-visible { box-shadow: var(--oc-focus-ring); }
 .list { display: flex; flex-direction: column; gap: 2px; }
+/* Cards that cast a shadow need room between them. */
+:global([data-theme='light']) .list { gap: var(--oc-space-xs); }
 .item { display: flex; align-items: center; gap: var(--oc-space-sm); padding: var(--oc-space-xs) var(--oc-space-sm); border-radius: var(--oc-radius-control); background: var(--oc-bg-glass); box-shadow: var(--oc-glass-edge); backdrop-filter: blur(18px); }
 .group { display: flex; flex-direction: column; gap: var(--oc-space-xs); }
 .mark { flex: none; color: var(--oc-fg-muted); }

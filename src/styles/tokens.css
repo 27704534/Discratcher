@@ -83,8 +83,9 @@
   --oc-bg-danger-subtle: rgba(209, 67, 67, 0.1);
   --oc-bg-warning-subtle: rgba(183, 126, 24, 0.1);
   --oc-bg-success-subtle: rgba(31, 157, 104, 0.1);
-  --oc-bg-glass: rgba(255, 255, 255, 0.9);
-  --oc-glass-edge: 0 0 0 1px rgba(31, 36, 48, 0.05), 0 1px 2px rgba(31, 36, 48, 0.06);
+  /* On the light stage a card is plain white, lifted by its shadow rather than outlined. */
+  --oc-bg-glass: #ffffff;
+  --oc-glass-edge: 0 1px 2px rgba(31, 36, 48, 0.05), 0 4px 16px rgba(31, 36, 48, 0.08);
   --oc-bg-modal-backdrop: rgba(31, 36, 48, 0.38);
   --oc-border-default: #dfe2ee;
   --oc-border-muted: #e8eaf2;
