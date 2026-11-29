@@ -188,7 +188,7 @@ pub fn install(root: &Path, t: &Template, fetch: &mut dyn FnMut(&str) -> Result<
     if dir.join(DESIGN_FILE).is_file() {
         return match source_of(&dir) {
             Some(s) if s.id == t.id && s.version == t.version => Ok(dir),
-            _ => Err("已有同名模板".into()),
+            _ => Err("已存在同名模板".into()),
         };
     }
     if !t.files.iter().any(|f| f.path == DESIGN_FILE) || !t.files.iter().all(|f| safe_path(&f.path)) {
@@ -200,7 +200,7 @@ pub fn install(root: &Path, t: &Template, fetch: &mut dyn FnMut(&str) -> Result<
         for f in &t.files {
             let bytes = fetch(&f.path)?;
             if bytes.len() as u64 != f.size || sha256_hex(&bytes) != f.sha256.to_ascii_lowercase() {
-                return Err(format!("下载的 {} 和索引不符，已丢弃", f.path));
+                return Err(format!("文件 {} 校验失败，已丢弃", f.path));
             }
             let at = tmp.join(&f.path);
             if let Some(parent) = at.parent() {

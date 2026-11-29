@@ -435,7 +435,7 @@ pub fn save_template(root: &Path, name: &str, scene: &Scene) -> Result<(), Strin
         return Err("同名文件夹已存在".into());
     }
     if super::community::source_of(&dir).is_some() {
-        return Err("已有同名的模板库模板，请换个名称".into());
+        return Err("该名称已被模板库中的模板使用".into());
     }
     save(&dir, scene).map(|_| ())
 }

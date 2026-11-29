@@ -126,7 +126,7 @@ pub async fn community_template_open(app: AppHandle, template: Template) -> Resu
         }
         let t = template.clone();
         let root = root.clone();
-        crate::blocking(move || community::install(&root, &t, &mut |p| files.remove(p).ok_or_else(|| format!("缺少 {p}"))).map(|_| ())).await?;
+        crate::blocking(move || community::install(&root, &t, &mut |p| files.remove(p).ok_or_else(|| format!("模板文件缺失：{p}"))).map(|_| ())).await?;
     }
     crate::blocking(move || {
         let (scene, _) = disc_core::holo::project::open(&installed)?;
