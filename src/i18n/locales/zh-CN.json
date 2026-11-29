@@ -510,5 +510,6 @@
   "settings.accentName.green": "绿",
   "settings.accentName.amber": "琥珀",
   "settings.accentName.orange": "橙",
-  "settings.accentName.pink": "粉"
+  "settings.accentName.pink": "粉",
+  "models.more": "更多操作"
 }

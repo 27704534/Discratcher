@@ -510,5 +510,6 @@
   "settings.accentName.green": "Green",
   "settings.accentName.amber": "Amber",
   "settings.accentName.orange": "Orange",
-  "settings.accentName.pink": "Pink"
+  "settings.accentName.pink": "Pink",
+  "models.more": "More actions"
 }

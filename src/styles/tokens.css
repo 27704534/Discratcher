@@ -57,6 +57,10 @@
   /* A field standing on the stage, and the room between cards there. */
   --oc-field-on-stage: var(--oc-bg-raised);
   --oc-card-gap: 2px;
+  /* A list row on the stage: one height whatever it holds, and the small disc at its start. */
+  --oc-row-height: 52px;
+  --oc-row-disc: 36px;
+  --oc-disc-thumb: conic-gradient(from 30deg, #3a3a44, #6d6a80, #4b5a70, #7a6b55, #3a3a44);
   --oc-scrollbar-thumb: rgba(156, 156, 156, 0.32);
   --oc-scrollbar-thumb-hover: rgba(186, 186, 186, 0.48);
   /* The close button of the window, as the system draws it. */
@@ -159,6 +163,7 @@
   --oc-seg-on-shadow: var(--oc-shadow-sm);
   --oc-field-on-stage: var(--oc-bg-glass);
   --oc-card-gap: 6px;
+  --oc-disc-thumb: conic-gradient(from 30deg, #d9dbe4, #f3f1fb, #dfe6f0, #f1ebdf, #d9dbe4);
   --oc-hero-text-shadow: 0 1px 0 rgba(255, 255, 255, 0.95), 0 -1px 0 rgba(29, 33, 48, 0.18);
   --oc-hero-press-filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.95)) drop-shadow(0 -1px 0 rgba(29, 33, 48, 0.18));
   --oc-hero-gradient: linear-gradient(100deg, #7b4df5, #3a7bf0 25%, #13a6a0 45%, #d6a21c 62%, #e0567f 80%, #7b4df5);

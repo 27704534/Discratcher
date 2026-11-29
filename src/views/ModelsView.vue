@@ -21,26 +21,29 @@
         <div class="small muted">{{ g.title }}</div>
         <div class="list">
           <div v-for="r in g.rows" :key="r.id" class="item" @pointerenter="s.discPreview = r.look" @pointerleave="s.discPreview = null">
-            <UiIcon class="mark" :class="r.state" :path="stateIcon[r.state]" :data-tooltip="stateLabel[r.state]" />
+            <span class="disc" aria-hidden="true">
+              <span class="state" :class="r.state" :data-tooltip="stateLabel[r.state]"><UiIcon :path="stateIcon[r.state]" /></span>
+            </span>
             <div class="grow text">
               <div class="ellipsis" :data-tooltip="labelOf(r.look)" data-tooltip-overflow>{{ labelOf(r.look) }}</div>
-              <div v-if="r.look.stamperCode && r.look.mediaId" class="small muted ellipsis selectable" :data-tooltip="r.look.mediaId" data-tooltip-overflow>{{ r.look.mediaId }}</div>
-              <div class="badges">
-                <span v-if="r.brand" class="badge">{{ r.brand }}</span>
-                <span class="badge">{{ sizeLabel(r.size) }}</span>
-                <span v-if="r.preset" class="badge" :class="r.state">{{ stateLabel[r.state] }}</span>
-                <span v-if="r.contributor" class="small muted ellipsis">{{ t('models.by', { name: r.contributor }) }}</span>
+              <div class="meta small">
+                <span v-if="r.look.stamperCode && r.look.mediaId" class="selectable">{{ r.look.mediaId }}</span>
+                <span v-if="r.brand">{{ r.brand }}</span>
+                <span>{{ sizeLabel(r.size) }}</span>
+                <span v-if="r.contributor">{{ t('models.by', { name: r.contributor }) }}</span>
+                <span v-else-if="r.preset" class="said" :class="r.state">{{ stateLabel[r.state] }}</span>
               </div>
             </div>
             <span v-if="r.rating" class="rating small" :data-tooltip="t('models.rated', { n: r.rating.count })"><UiIcon :path="mdiStar" />{{ r.rating.average.toFixed(1) }}</span>
-            <template v-if="r.preset">
-              <UiButton v-if="r.shared" icon-only variant="ghost" :icon="mdiOpenInNew" :aria-label="t('models.viewShared')" @click="viewShared(r.shared)" />
-              <UiButton v-else-if="r.state !== 'downloaded'" icon-only variant="ghost" :icon="mdiShareVariantOutline" :aria-label="t('models.share')" :disabled="!r.preset.burnedAt" :data-tooltip="r.preset.burnedAt ? t('models.share') : t('models.shareTip')" @click="shareTarget = r.preset" />
-              <UiButton v-if="r.state === 'unverified' || r.state === 'tested'" icon-only variant="ghost" :icon="mdiPencilOutline" :aria-label="t('models.edit')" @click="startEdit(r.preset)" />
-              <UiButton icon-only variant="ghost" :icon="mdiExportVariant" :aria-label="t('models.export')" @click="exportPreset(r.preset)" />
-              <UiButton icon-only variant="ghost" :icon="mdiTrashCanOutline" :aria-label="t('presets.delete', { name: labelOf(r.look) })" :disabled="!!s.job" @click="deleteTarget = r.preset" />
-            </template>
-            <UiButton :variant="r.preset ? 'soft' : 'solid'" :icon="r.preset ? undefined : mdiDownload" :disabled="!!saving" @click="use(r)">{{ t(r.preset ? 'models.use' : 'models.download') }}</UiButton>
+            <UiMenuButton v-if="r.preset" :icon="mdiDotsHorizontal" :label="t('models.more')" :actions="menuOf(r)" />
+            <UiButton
+              icon-only
+              :variant="r.preset ? 'soft' : 'solid'"
+              :icon="r.preset ? mdiCheck : mdiDownload"
+              :aria-label="t(r.preset ? 'models.use' : 'models.download')"
+              :disabled="!!saving"
+              @click="use(r)"
+            />
           </div>
         </div>
       </section>
@@ -88,7 +91,7 @@
 </template>
 
 <script setup lang="ts">
-import { mdiAlertOutline, mdiCheckCircleOutline, mdiCloudOutline, mdiDiscPlayer, mdiDownload, mdiExportVariant, mdiHarddisk, mdiInformationOutline, mdiOpenInNew, mdiPencilOutline, mdiRefresh, mdiShareVariantOutline, mdiStar, mdiTrashCanOutline } from '@mdi/js'
+import { mdiAlertOutline, mdiCheck, mdiCheckCircleOutline, mdiDotsHorizontal, mdiCloudOutline, mdiDiscPlayer, mdiDownload, mdiExportVariant, mdiHarddisk, mdiInformationOutline, mdiOpenInNew, mdiPencilOutline, mdiRefresh, mdiShareVariantOutline, mdiStar, mdiTrashCanOutline } from '@mdi/js'
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { call, loadIndex, loadPreset, openInBrowser, pickDataPath } from '../api'
 import { byRating, issueOf, issueUrl, labelOf, matches, normalizeCode, sizeCm, sizeLabel, type CatalogEntry, type Rating } from '../catalog'
@@ -97,6 +100,7 @@ import UiDialog from '../components/UiDialog.vue'
 import UiButton from '../components/UiButton.vue'
 import UiAdvanced from '../components/UiAdvanced.vue'
 import UiIcon from '../components/UiIcon.vue'
+import UiMenuButton, { type MenuItem } from '../components/UiMenuButton.vue'
 import UiSegmented from '../components/UiSegmented.vue'
 import { t } from '../i18n'
 import { notifyError, notifySuccess } from '../notices'
@@ -132,6 +136,19 @@ const stateLabel = computed<Record<RowState, string>>(() => ({
   online: t('models.inCloud'),
 }))
 const stateIcon: Record<RowState, string> = { unverified: mdiAlertOutline, tested: mdiInformationOutline, contributed: mdiCheckCircleOutline, downloaded: mdiHarddisk, online: mdiCloudOutline }
+
+/** A row's lesser actions, behind its "more" button; using or downloading stays a button of its own. */
+function menuOf(r: Row): MenuItem[] {
+  const p = r.preset
+  if (!p) return []
+  const items: MenuItem[] = []
+  if (r.shared) items.push({ key: 'shared', title: t('models.viewShared'), icon: mdiOpenInNew, run: () => viewShared(r.shared!) })
+  else if (r.state !== 'downloaded') items.push({ key: 'share', title: t('models.share'), icon: mdiShareVariantOutline, disabled: !p.burnedAt, tooltip: p.burnedAt ? undefined : t('models.shareTip'), run: () => (shareTarget.value = p) })
+  if (r.state === 'unverified' || r.state === 'tested') items.push({ key: 'edit', title: t('models.edit'), icon: mdiPencilOutline, run: () => startEdit(p) })
+  items.push({ key: 'export', title: t('models.export'), icon: mdiExportVariant, run: () => exportPreset(p) })
+  items.push({ key: 'delete', title: t('presets.delete', { name: labelOf(r.look) }), icon: mdiTrashCanOutline, danger: true, disabled: !!s.job, run: () => (deleteTarget.value = p) })
+  return items
+}
 
 const sizes = computed(() => [{ value: '', label: t('models.sizeAll') }, { value: '12', label: '12 cm' }, { value: '8', label: '8 cm' }])
 const orders = computed(() => [{ value: 'rating', label: t('models.sortRating') }, { value: 'new', label: t('models.sortNew') }])
@@ -327,19 +344,24 @@ input { width: 100%; min-width: 0; height: var(--oc-size-md); padding: 0 var(--o
 input:focus-visible { box-shadow: var(--oc-focus-ring); }
 input::placeholder { color: var(--oc-fg-muted); }
 .list { display: flex; flex-direction: column; gap: var(--oc-card-gap); }
-.item { display: flex; align-items: center; gap: var(--oc-space-sm); padding: var(--oc-space-xs) var(--oc-space-sm); border-radius: var(--oc-radius-control); background: var(--oc-bg-glass); box-shadow: var(--oc-glass-edge); backdrop-filter: blur(18px); }
+.item { height: var(--oc-row-height); display: flex; align-items: center; gap: var(--oc-space-sm); padding: 0 var(--oc-space-sm); border-radius: var(--oc-radius-control); background: var(--oc-bg-glass); box-shadow: var(--oc-glass-edge); backdrop-filter: blur(18px); }
 .group { display: flex; flex-direction: column; gap: var(--oc-space-xs); }
-.mark { flex: none; color: var(--oc-fg-muted); }
-.mark.contributed { color: var(--oc-fg-success); }
-.mark.tested { color: var(--oc-fg-accent); }
-.mark.unverified { color: var(--oc-fg-warning); }
-.badge.unverified { background: var(--oc-bg-warning-subtle); color: var(--oc-fg-warning); }
-.text { min-width: 0; }
+.text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+/* A small disc for each row; its badge says how far the calibration has come. */
+.disc { position: relative; width: var(--oc-row-disc); height: var(--oc-row-disc); flex: none; border-radius: 50%; background: radial-gradient(circle, var(--oc-bg-base) 0 18%, transparent 19%), var(--oc-disc-thumb); box-shadow: inset 0 0 0 1px var(--oc-border-default); }
+.state { position: absolute; right: -3px; bottom: -3px; width: 16px; height: 16px; display: grid; place-items: center; border-radius: 50%; background: var(--oc-bg-surface); color: var(--oc-fg-muted); }
+.state svg { width: 12px; height: 12px; }
+.state.contributed, .said.contributed { color: var(--oc-fg-success); }
+.state.tested, .said.tested { color: var(--oc-fg-accent); }
+.state.unverified, .said.unverified { color: var(--oc-fg-warning); }
+/* One line of what else is known, split by hairlines. */
+.meta { display: flex; align-items: center; min-width: 0; overflow: hidden; color: var(--oc-fg-muted); white-space: nowrap; }
+.meta > span { flex: none; }
+.meta > span:last-child { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.meta > span + span::before { content: ''; display: inline-block; width: 1px; height: 9px; margin: 0 var(--oc-space-xs); background: var(--oc-border-strong); vertical-align: -1px; }
 .fallback { display: flex; align-items: center; gap: var(--oc-space-sm); padding-top: var(--oc-space-md); border-top: 1px solid var(--oc-border-muted); }
 .rating { display: inline-flex; align-items: center; gap: 2px; color: var(--oc-fg-accent); }
 .rating svg { width: 14px; height: 14px; }
 .field { display: flex; flex-direction: column; gap: var(--oc-space-2xs); }
 .retry { flex: none; align-self: center; }
-.badges { display: flex; align-items: center; flex-wrap: wrap; gap: var(--oc-space-2xs); margin-top: 2px; }
-.badge { height: 18px; display: inline-flex; align-items: center; padding: 0 var(--oc-space-xs); border-radius: 9px; background: var(--oc-bg-raised); color: var(--oc-fg-muted); font-size: var(--oc-text-xs); white-space: nowrap; }
 </style>
