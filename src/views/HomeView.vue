@@ -52,21 +52,23 @@ h1 { display: flex; align-items: baseline; height: calc(var(--big) * 1.24); marg
   50%, 92% { font-size: var(--big); opacity: 1; }
 }
 /* On a light page the letters are pressed in, the "sc" is the disc's rainbow sliding by, and the
-   word giving way is drawn hollow rather than faded. */
+   word giving way is drawn hollow rather than faded. Its outline is always there, under the
+   fill (WebKit cannot animate it): emptying the fill is what shows it. */
 :root[data-theme='light'] .sc { background-size: 220% 100%; filter: var(--oc-hero-press-filter); text-shadow: none; animation: sc-slide 9s linear infinite; }
 :root[data-theme='light'] .mark { filter: var(--oc-hero-press-filter); }
 :root[data-theme='light'] .mark :deep(path) { stroke-width: 1.4px; vector-effect: non-scaling-stroke; }
+:root[data-theme='light'] .di, :root[data-theme='light'] .rest { -webkit-text-stroke: 1.4px var(--oc-hero-hollow); }
 :root[data-theme='light'] .di { animation-name: grow-first-hollow; }
 :root[data-theme='light'] .rest { animation-name: grow-last-hollow; }
 :root[data-theme='light'] .di .mark :deep(path) { animation: 8s cubic-bezier(0.65, 0, 0.35, 1) infinite mark-hollow; }
 @keyframes sc-slide { to { background-position: -220% 0; } }
 @keyframes grow-first-hollow {
-  0%, 42%, 100% { font-size: var(--big); color: var(--oc-hero-ink); -webkit-text-stroke: 0 transparent; text-shadow: var(--oc-hero-text-shadow); }
-  50%, 92% { font-size: var(--small); color: transparent; -webkit-text-stroke: 1.4px var(--oc-hero-hollow); text-shadow: none; }
+  0%, 42%, 100% { font-size: var(--big); color: var(--oc-hero-ink); text-shadow: var(--oc-hero-text-shadow); }
+  50%, 92% { font-size: var(--small); color: transparent; text-shadow: none; }
 }
 @keyframes grow-last-hollow {
-  0%, 42%, 100% { font-size: var(--small); color: transparent; -webkit-text-stroke: 1.4px var(--oc-hero-hollow); text-shadow: none; }
-  50%, 92% { font-size: var(--big); color: var(--oc-hero-ink); -webkit-text-stroke: 0 transparent; text-shadow: var(--oc-hero-text-shadow); }
+  0%, 42%, 100% { font-size: var(--small); color: transparent; text-shadow: none; }
+  50%, 92% { font-size: var(--big); color: var(--oc-hero-ink); text-shadow: var(--oc-hero-text-shadow); }
 }
 @keyframes mark-hollow {
   0%, 42%, 100% { fill: currentColor; stroke: transparent; }
