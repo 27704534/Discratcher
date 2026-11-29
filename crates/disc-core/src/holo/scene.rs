@@ -10,7 +10,7 @@
 //! Split into the track direction (g_t) and the radial one (g_r):
 //!
 //! - marks: power S(g_t / lambda) from the ring's spectrum, times a radial envelope
-//!   exp(-(g_r / lambda)^2 / 2 sigma_r^2). Tracks add incoherently, so radially each mark
+//!   exp(-(g_r / lambda)^2 / 2 sigma_r^2), per solid angle (`optics::per_solid_angle`). Tracks add incoherently, so radially each mark
 //!   row scatters like one narrow strip; sigma_r is set by the mark width and is fitted.
 //! - groove: orders m = +-1 at g_r = m lambda / pitch, g_t = 0 (the plain disc rainbow).
 //! - mirror: g = 0, the lamp's own reflection.
@@ -116,7 +116,7 @@ pub fn shade(scene: &Scene, disc: &Disc, cmf: &[[f64; 3]], x: f64, y: f64) -> [f
     for (i, w) in cmf.iter().enumerate().take(NM_COUNT) {
         let lam = (NM_FIRST + i as f64 * NM_STEP) * 1e-3;
         let fr = gr / lam;
-        let marks = scene.marks_gain * spec.at(gt / lam) as f64 * (-fr * fr / (2.0 * scene.sigma_r * scene.sigma_r)).exp();
+        let marks = scene.marks_gain * spec.at(gt / lam) as f64 * optics::per_solid_angle(lam) * (-fr * fr / (2.0 * scene.sigma_r * scene.sigma_r)).exp();
         let d = gr.abs() - lam / disc.pitch_um;
         let groove = scene.groove_gain * (-(gt * gt + d * d) / s2).exp();
         let p = marks + groove;
@@ -124,7 +124,7 @@ pub fn shade(scene: &Scene, disc: &Disc, cmf: &[[f64; 3]], x: f64, y: f64) -> [f
             out[k] += p * w[k];
         }
     }
-    let rgb = optics::xyz_to_linear_srgb(out);
+    let rgb = optics::seen_rgb(out, optics::white_of(cmf));
     [rgb[0] * scene.exposure, rgb[1] * scene.exposure, rgb[2] * scene.exposure]
 }
 

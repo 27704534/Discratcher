@@ -284,7 +284,7 @@ pub fn entry_spectrum(bytes: &[u8], bit_um: f64) -> Spectrum {
 }
 
 /// Build responses for `cb` + plain data, normalising luminance to the peak of the first
-/// `ref_entries` codebook entries (plus plain data).
+/// `ref_entries` codebook entries (plus plain data). Flat white light.
 pub fn responses_with_ref_peak(
     cb: &Codebook,
     ref_entries: usize,
@@ -292,10 +292,20 @@ pub fn responses_with_ref_peak(
     source_blur: f64,
     sigma_r: f64,
 ) -> Responses {
-    let cmf = optics::cmf_table();
     let mut specs: Vec<Spectrum> = cb.entries.iter().map(|e| entry_spectrum(&e.bytes, bit_um)).collect();
     specs.push(plain_spectrum(bit_um));
+    let cmf = optics::cmf_table();
     let lams: Vec<f64> = (0..cmf.len()).map(|i| (optics::NM_FIRST + i as f64 * optics::NM_STEP) * 1e-3).collect();
+    responses_seen(&specs, ref_entries, source_blur, sigma_r, &lams, &cmf)
+}
+
+/// What `specs` (the last one plain data) look like from every (g_t, g_r) bin: power per solid
+/// angle at each wavelength of `lams` (µm), weighed by `cmf` (matching functions times the
+/// lamp, Y summing to 1) and seen by an eye used to that lamp. `source_blur` is the lamp's
+/// blur at `optics::REF_UM`. Luminance is scaled to the brightest of the first `ref_entries`
+/// entries plus plain data.
+pub fn responses_seen(specs: &[Spectrum], ref_entries: usize, source_blur: f64, sigma_r: f64, lams: &[f64], cmf: &[[f64; 3]]) -> Responses {
+    let white = optics::white_of(cmf);
     let inv_2s2 = 1.0 / (2.0 * sigma_r * sigma_r);
     let env: Vec<Vec<f64>> = (0..GR_BINS)
         .map(|ir| {
@@ -311,13 +321,13 @@ pub fn responses_with_ref_peak(
     let raw: Vec<Vec<[f64; 3]>> = specs
         .par_iter()
         .map(|s| {
-            let s = s.blurred(source_blur);
+            let per_lam: Vec<Spectrum> = lams.iter().map(|&lam| s.blurred(optics::blur_at(source_blur, lam))).collect();
             let mut table = Vec::with_capacity(G_BINS * GR_BINS);
             let mut p_lam = vec![0.0f64; lams.len()];
             for it in 0..G_BINS {
                 let gt = it as f64 / (G_BINS - 1) as f64 * G_MAX;
                 for (il, &lam) in lams.iter().enumerate() {
-                    p_lam[il] = s.at(gt / lam) as f64;
+                    p_lam[il] = per_lam[il].at(gt / lam) as f64 * optics::per_solid_angle(lam);
                 }
                 for e_row in &env {
                     let mut xyz = [0.0f64; 3];
@@ -327,15 +337,15 @@ pub fn responses_with_ref_peak(
                         xyz[1] += p * c[1];
                         xyz[2] += p * c[2];
                     }
-                    table.push(optics::xyz_to_linear_srgb(xyz));
+                    table.push(optics::seen_rgb(xyz, white));
                 }
             }
             table
         })
         .collect();
     // Normalise to the brightest reference entry (first `ref_entries` entries plus plain).
-    let n_ref = ref_entries.min(cb.entries.len());
-    let plain_idx = cb.entries.len();
+    let plain_idx = specs.len() - 1;
+    let n_ref = ref_entries.min(plain_idx);
     let peak = raw[..n_ref]
         .iter()
         .chain(std::iter::once(&raw[plain_idx]))
@@ -812,8 +822,9 @@ pub fn uniform_background(solved: &mut Solved, input: &DesignInput, cb: &Codeboo
 /// from zero it falls off as `exp(-g_t^2 / (2 GROOVE_SOURCE^2))`.
 pub fn groove_rainbow(gr: f64, pitch_um: f64) -> [f32; 3] {
     let s2 = 2.0 * GROOVE_SOURCE * GROOVE_SOURCE;
+    let cmf = optics::cmf_table();
     let mut xyz = [0.0f64; 3];
-    for (i, w) in optics::cmf_table().iter().enumerate() {
+    for (i, w) in cmf.iter().enumerate() {
         let lam = (optics::NM_FIRST + i as f64 * optics::NM_STEP) * 1e-3;
         let d = gr.abs() - lam / pitch_um;
         let p = (-(d * d) / s2).exp();
@@ -821,7 +832,7 @@ pub fn groove_rainbow(gr: f64, pitch_um: f64) -> [f32; 3] {
             xyz[c] += p * w[c];
         }
     }
-    optics::xyz_to_linear_srgb(xyz).map(|v| v.max(0.0) as f32)
+    optics::seen_rgb(xyz, optics::white_of(&cmf)).map(|v| v.max(0.0) as f32)
 }
 
 /// What the disc looks like from one view, as RGBA, `size` square. The groove's own
@@ -843,7 +854,7 @@ pub fn render(solved: &Solved, resp: &Responses, preset: &DiscGeometryPreset, vi
             if !(380.0..=720.0).contains(&nm) {
                 return [0.0; 3];
             }
-            let x = optics::xyz_to_linear_srgb(optics::cie_xyz(nm));
+            let x = optics::seen_rgb(optics::cie_xyz(nm), optics::white_of(&cmf));
             return [x[0].max(0.0) as f32 * 0.3, x[1].max(0.0) as f32 * 0.3, x[2].max(0.0) as f32 * 0.3];
         }
         // Near-field groove first-order rainbow: |g_r| = lambda / pitch and g_t ≈ 0.
@@ -859,7 +870,7 @@ pub fn render(solved: &Solved, resp: &Responses, preset: &DiscGeometryPreset, vi
             xyz[1] += p * w[1];
             xyz[2] += p * w[2];
         }
-        let x = optics::xyz_to_linear_srgb(xyz);
+        let x = optics::seen_rgb(xyz, optics::white_of(&cmf));
         [x[0].max(0.0) as f32, x[1].max(0.0) as f32, x[2].max(0.0) as f32]
     };
     let enc = |l: f32| -> u8 {
@@ -1036,11 +1047,13 @@ mod tests {
         }
         let looks = carve_looks(0.1333);
         assert_eq!(looks.len(), CARVE_LEVELS);
-        let luma = |v: &Vec<[f32; 3]>| v.iter().map(|c| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]).sum::<f32>();
-        let all: Vec<f32> = looks.iter().map(luma).collect();
+        let luma = |c: &[f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        let all: Vec<f32> = looks.iter().map(|v| v.iter().map(luma).sum::<f32>()).collect();
         assert!(all.iter().all(|v| v.is_finite() && *v > 0.0), "{all:?}");
         // Dark and light bytes are different marks, so they diffract differently.
-        assert!((all[0] - all[CARVE_LEVELS - 1]).abs() > 0.05 * all[0].max(all[CARVE_LEVELS - 1]), "{all:?}");
+        let (dark, light) = (&looks[0], &looks[CARVE_LEVELS - 1]);
+        let apart: f32 = dark.iter().zip(light).map(|(a, b)| (luma(a) - luma(b)).abs()).sum();
+        assert!(apart > 0.05 * all[0].max(all[CARVE_LEVELS - 1]), "{apart} apart of {all:?}");
     }
 
     #[test]

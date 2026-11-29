@@ -75,69 +75,18 @@ impl Illuminant {
 /// Luminance is scaled to the brightest of the first `ref_entries` entries plus plain data,
 /// as `design::responses_with_ref_peak` does for white light.
 pub fn responses_for(cb: &Codebook, ref_entries: usize, illum: Illuminant) -> Responses {
-    let bit_um = cb.bit_um;
-    let (source_blur, sigma_r) = (design::DEFAULT_SOURCE_BLUR, design::DEFAULT_SIGMA_R);
-    let (gt_bins, gr_bins, g_max) = (400usize, 64usize, 2.0f64);
     let lams: Vec<f64> = (0..NM_N).map(|i| (NM0 + i as f64 * NM_DX) * 1e-3).collect();
-    let mut cmf: Vec<[f64; 3]> = (0..NM_N).map(|i| {
-        let nm = NM0 + i as f64 * NM_DX;
-        let c = optics::cie_xyz(nm);
-        let p = illum.power(nm);
-        [c[0] * p, c[1] * p, c[2] * p]
-    }).collect();
+    let mut cmf: Vec<[f64; 3]> = (0..NM_N)
+        .map(|i| {
+            let nm = NM0 + i as f64 * NM_DX;
+            optics::cie_xyz(nm).map(|c| c * illum.power(nm))
+        })
+        .collect();
     let y_sum: f64 = cmf.iter().map(|c| c[1]).sum();
-    for c in cmf.iter_mut() {
-        for v in c.iter_mut() {
-            *v /= y_sum;
-        }
-    }
-    let mut specs: Vec<Spectrum> = cb.entries.iter().map(|e| design::entry_spectrum(&e.bytes, bit_um)).collect();
-    specs.push(design::plain_spectrum(bit_um));
-    let inv_2s2 = 1.0 / (2.0 * sigma_r * sigma_r);
-    let env: Vec<Vec<f64>> = (0..gr_bins)
-        .map(|ir| {
-            let gr = ir as f64 / (gr_bins - 1) as f64 * g_max;
-            lams.iter().map(|&lam| (-(gr / lam).powi(2) * inv_2s2).exp()).collect()
-        })
-        .collect();
-    let raw: Vec<Vec<[f64; 3]>> = specs
-        .par_iter()
-        .map(|s| {
-            let s = s.blurred(source_blur);
-            let mut table = Vec::with_capacity(gt_bins * gr_bins);
-            let mut p_lam = vec![0.0f64; NM_N];
-            for it in 0..gt_bins {
-                let gt = it as f64 / (gt_bins - 1) as f64 * g_max;
-                for (il, &lam) in lams.iter().enumerate() {
-                    p_lam[il] = s.at(gt / lam) as f64;
-                }
-                for e_row in &env {
-                    let mut xyz = [0.0f64; 3];
-                    for (il, c) in cmf.iter().enumerate() {
-                        let p = p_lam[il] * e_row[il];
-                        xyz[0] += p * c[0];
-                        xyz[1] += p * c[1];
-                        xyz[2] += p * c[2];
-                    }
-                    table.push(optics::xyz_to_linear_srgb(xyz));
-                }
-            }
-            table
-        })
-        .collect();
-    let n_ref = ref_entries.min(cb.entries.len());
-    let plain_idx = cb.entries.len();
-    let peak = raw[..n_ref]
-        .iter()
-        .chain(std::iter::once(&raw[plain_idx]))
-        .flatten()
-        .map(|c| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2])
-        .fold(1e-12, f64::max);
-    let rgb = raw
-        .into_iter()
-        .map(|v| v.into_iter().map(|c| [(c[0] / peak).max(0.0) as f32, (c[1] / peak).max(0.0) as f32, (c[2] / peak).max(0.0) as f32]).collect())
-        .collect();
-    Responses { options: specs.len(), gt_bins, gr_bins, rgb }
+    cmf.iter_mut().for_each(|c| c.iter_mut().for_each(|v| *v /= y_sum));
+    let mut specs: Vec<Spectrum> = cb.entries.iter().map(|e| design::entry_spectrum(&e.bytes, cb.bit_um)).collect();
+    specs.push(design::plain_spectrum(cb.bit_um));
+    design::responses_seen(&specs, ref_entries, design::DEFAULT_SOURCE_BLUR, design::DEFAULT_SIGMA_R, &lams, &cmf)
 }
 
 /// Rec. 709 luminance of a linear RGB response.

@@ -9,6 +9,11 @@
 //! (the derivative of a step waveform is a train of +-1 impulses). Light arriving from
 //! direction l and leaving towards v picks f = (v + l)_parallel . t / lambda, t the track
 //! direction; the radial part only meets the groove's own rainbow.
+//!
+//! Fourier optics fixes two more things. A patch scatters power |A(f)|^2 per unit area of
+//! frequency, and df_t df_r = cos(theta) dOmega / lambda^2: the eye, which takes a fixed solid
+//! angle, gets 1 / lambda^2 of it (`per_solid_angle`). And the lamp's size spreads the
+//! directions g, an angle, so in frequency the blur is that angle over lambda (`blur_at`).
 
 use std::f64::consts::{PI, TAU};
 
@@ -107,6 +112,46 @@ pub fn cie_xyz(nm: f64) -> [f64; 3] {
     ]
 }
 
+/// Wavelength the lamp's blur is quoted at (`Spectrum::blurred` sigma in /µm at this), µm.
+pub const REF_UM: f64 = 0.55;
+
+/// Share of a patch's scattered power that one solid angle takes at `lam_um`, 1 at `REF_UM`.
+#[inline]
+pub fn per_solid_angle(lam_um: f64) -> f64 {
+    (REF_UM / lam_um).powi(2)
+}
+
+/// The frequency blur at `lam_um` of a lamp that blurs `sigma_ref` /µm at `REF_UM`.
+#[inline]
+pub fn blur_at(sigma_ref: f64, lam_um: f64) -> f64 {
+    sigma_ref * REF_UM / lam_um
+}
+
+const BRADFORD: [[f64; 3]; 3] = [[0.8951, 0.2664, -0.1614], [-0.7502, 1.7135, 0.0367], [0.0389, -0.0685, 1.0296]];
+const BRADFORD_INV: [[f64; 3]; 3] = [[0.9869929, -0.1470543, 0.1599627], [0.4323053, 0.5183603, 0.0492912], [-0.0085287, 0.0400428, 0.9684867]];
+const D65: [f64; 3] = [0.95047, 1.0, 1.08883];
+
+fn mat(m: &[[f64; 3]; 3], v: [f64; 3]) -> [f64; 3] {
+    [0, 1, 2].map(|i| m[i][0] * v[0] + m[i][1] * v[1] + m[i][2] * v[2])
+}
+
+/// The lamp's own white: what `cmf` adds up to for its light reflected whole.
+pub fn white_of(cmf: &[[f64; 3]]) -> [f64; 3] {
+    let mut w = [0.0; 3];
+    for c in cmf {
+        (0..3).for_each(|k| w[k] += c[k]);
+    }
+    w
+}
+
+/// Linear sRGB of `xyz` to an eye used to the lamp, whose white is `white`: Bradford from
+/// that white to the display's D65, so the lamp itself shows as grey.
+pub fn seen_rgb(xyz: [f64; 3], white: [f64; 3]) -> [f64; 3] {
+    let (s, d) = (mat(&BRADFORD, white), mat(&BRADFORD, D65));
+    let lms = mat(&BRADFORD, xyz);
+    xyz_to_linear_srgb(mat(&BRADFORD_INV, [0, 1, 2].map(|i| lms[i] * d[i] / s[i])))
+}
+
 pub fn xyz_to_linear_srgb(c: [f64; 3]) -> [f64; 3] {
     [
         3.2406 * c[0] - 1.5372 * c[1] - 0.4986 * c[2],
@@ -197,6 +242,13 @@ mod tests {
         assert!((19..=25).contains(&b), "blue peak {b}");
         assert!((24..=31).contains(&g), "green peak {g}");
         assert!((29..=37).contains(&r), "red peak {r}");
+    }
+
+    #[test]
+    fn the_lamp_looks_grey() {
+        let cmf = cmf_table();
+        let w = seen_rgb(white_of(&cmf), white_of(&cmf));
+        assert!(w.iter().all(|&v| (v - 1.0).abs() < 2e-3), "{w:?}");
     }
 
     #[test]

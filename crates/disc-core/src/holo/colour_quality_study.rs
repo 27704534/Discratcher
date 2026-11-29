@@ -1962,3 +1962,144 @@ fn study_a3_robust_solve() {
         );
     }
 }
+
+/// What Fourier optics adds to the far-field tables, each switchable so its share shows alone.
+#[derive(Clone, Copy)]
+struct Physics {
+    /// Power per solid angle goes as `lambda^-power`: 2 from `df_t df_r = cos(theta) dOmega /
+    /// lambda^2` alone, 4 for shallow phase marks (their phase is itself `~ 1 / lambda`).
+    power: i32,
+    /// The lamp's angular size blurs `g` (an angle), so in frequency it is `sigma_g / lambda`.
+    angular_blur: bool,
+    /// The eye adapts to the lamp: Bradford from the flat spectrum's white to D65.
+    adapted: bool,
+}
+
+fn build_responses_physics(specs: &[Spectrum], ref_count: usize, sigma_r: f64, ph: Physics) -> Responses {
+    let lams: Vec<f64> = (0..NM_N).map(|i| (NM0 + i as f64 * NM_DX) * 1e-3).collect();
+    let mut cmf: Vec<[f64; 3]> = (0..NM_N).map(|i| optics::cie_xyz(NM0 + i as f64 * NM_DX)).collect();
+    let y_sum: f64 = cmf.iter().map(|c| c[1]).sum();
+    cmf.iter_mut().for_each(|c| c.iter_mut().for_each(|v| *v /= y_sum));
+    let white = [cmf.iter().map(|c| c[0]).sum::<f64>(), 1.0, cmf.iter().map(|c| c[2]).sum::<f64>()];
+    // The default blur is 0.03 /um at 550 nm: the same lamp as an angle.
+    let sigma_g = DEFAULT_SOURCE_BLUR * 0.55;
+    let lam_w: Vec<f64> = lams.iter().map(|&l| (0.55 / l).powi(ph.power)).collect();
+    let inv_2s2 = 1.0 / (2.0 * sigma_r * sigma_r);
+    let env: Vec<Vec<f64>> = (0..GR_BINS)
+        .map(|ir| {
+            let gr = ir as f64 / (GR_BINS - 1) as f64 * G_MAX;
+            lams.iter().map(|&lam| (-(gr / lam).powi(2) * inv_2s2).exp()).collect()
+        })
+        .collect();
+    let raw: Vec<Vec<[f64; 3]>> = specs
+        .par_iter()
+        .map(|s| {
+            let per_lam: Vec<Spectrum> = if ph.angular_blur {
+                lams.iter().map(|&l| s.blurred(sigma_g / l)).collect()
+            } else {
+                vec![s.blurred(DEFAULT_SOURCE_BLUR)]
+            };
+            let mut table = Vec::with_capacity(G_BINS * GR_BINS);
+            let mut p_lam = vec![0.0f64; NM_N];
+            for it in 0..G_BINS {
+                let gt = it as f64 / (G_BINS - 1) as f64 * G_MAX;
+                for (il, &lam) in lams.iter().enumerate() {
+                    let sp = &per_lam[if ph.angular_blur { il } else { 0 }];
+                    p_lam[il] = sp.at(gt / lam) as f64 * lam_w[il];
+                }
+                for e_row in &env {
+                    let mut xyz = [0.0f64; 3];
+                    for (il, c) in cmf.iter().enumerate() {
+                        let p = p_lam[il] * e_row[il];
+                        (0..3).for_each(|k| xyz[k] += p * c[k]);
+                    }
+                    table.push(if ph.adapted { optics::seen_rgb(xyz, white) } else { optics::xyz_to_linear_srgb(xyz) });
+                }
+            }
+            table
+        })
+        .collect();
+    let plain_idx = specs.len() - 1;
+    let peak = raw[..ref_count.min(plain_idx)]
+        .iter()
+        .chain(std::iter::once(&raw[plain_idx]))
+        .flatten()
+        .map(|c| luma_f64(*c))
+        .fold(1e-12, f64::max);
+    let rgb = raw
+        .into_iter()
+        .map(|v| v.into_iter().map(|c| c.map(|x| (x / peak).max(0.0) as f32)).collect())
+        .collect();
+    Responses { options: specs.len(), gt_bins: G_BINS, gr_bins: GR_BINS, rgb }
+}
+
+/// Same weights seen through two models: how far the preview (`a`) is from `b`, per patch,
+/// each in Lab against its own white patch.
+fn preview_gap(pts: &[(f64, f64)], poses: &[([f64; 3], [f64; 3])], solve: &Responses, a: &Responses, b: &Responses, exposure: f64) -> (f64, f64, f64) {
+    let rows: Vec<([f64; 3], [f64; 3], usize)> = pts
+        .par_iter()
+        .flat_map_iter(|&(x, y)| {
+            let mut out = vec![];
+            for p in 0..24 {
+                let w = solve_colour_cell_sim(x, y, PATCHES[p].srgb, exposure, PICTURE_CHROMA, PLAIN_LEAK, poses, solve, SolverKind::TurntableChromaSplit);
+                let (eye, lamp) = poses[poses.len() / 2];
+                out.push((eval_cell(x, y, &w, PLAIN_LEAK, eye, lamp, a), eval_cell(x, y, &w, PLAIN_LEAK, eye, lamp, b), p));
+            }
+            out
+        })
+        .collect();
+    let white = |k: usize| {
+        let ys: Vec<f64> = rows.iter().filter(|r| r.2 == 18).map(|r| luma_f64(if k == 0 { r.0 } else { r.1 })).collect();
+        (ys.iter().sum::<f64>() / ys.len() as f64 / 0.896).max(1e-6)
+    };
+    let (wa, wb) = (white(0), white(1));
+    let (mut de, mut dh, mut nc, mut n, mut nh, mut nn) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    for (ca, cb, p) in &rows {
+        let (la, lb) = (linear_srgb_to_lab(*ca, wa), linear_srgb_to_lab(*cb, wb));
+        de += delta_e76(la, lb);
+        n += 1.0;
+        if *p < 18 {
+            dh += hue_error_deg(la, lb);
+            nh += 1.0;
+        } else {
+            nc += lb[1].hypot(lb[2]);
+            nn += 1.0;
+        }
+    }
+    (de / n, dh / nh, nc / nn)
+}
+
+#[test]
+#[ignore]
+fn study_fourier_optics() {
+    let preset = reference_preset();
+    let bit_um = preset.channel_bit_length_nm * 1e-3;
+    let shared = shared_codebook(bit_um);
+    let n_swatch = swatch_codebook(bit_um).entries.len();
+    let specs = codebook_specs(&shared.0, bit_um, 0.0);
+    let none = Physics { power: 0, angular_blur: false, adapted: false };
+    // `none` is the far-field model before Fourier optics; production now is "Fourier".
+    let base = build_responses_physics(&specs, n_swatch, DEFAULT_SIGMA_R, none);
+    let variants = [
+        ("angular blur", Physics { angular_blur: true, ..none }),
+        ("1/lambda^2 + angular blur", Physics { power: 2, angular_blur: true, ..none }),
+        ("adapted", Physics { adapted: true, ..none }),
+        ("Fourier: 1/lambda^2 + blur + adapted", Physics { power: 2, angular_blur: true, adapted: true }),
+        ("phase marks: 1/lambda^4 + blur + adapted", Physics { power: 4, angular_blur: true, adapted: true }),
+    ];
+    for (where_, lamp, axis) in [("far(above) @3h", [0.0, 150.0, 400.0], 90.0)] {
+        let pts = wedge_points(axis);
+        let poses = poses_for(350.0, lamp, EYE_HALF_MM, 5, 0.0);
+        println!("\n### {where_}: solved on the old tables (no 1/lambda^2, blur fixed in f, unadapted), seen through each physics (exp 1.0, cw 9)");
+        println!("| physics | preview-vs-real dE | hue dH | real grey C* | matched solve: dE_rel | dH | grey C* | chroma |");
+        println!("|---|---:|---:|---:|---:|---:|---:|---:|");
+        for (label, ph) in variants {
+            let truth = build_responses_physics(&specs, n_swatch, DEFAULT_SIGMA_R, ph);
+            let (de, dh, nc) = preview_gap(&pts, &poses, &base, &base, &truth, 1.0);
+            let m = run_colorchecker_eval(&pts, &poses, &poses, &truth, &truth, 1.0, PICTURE_CHROMA, PLAIN_LEAK, SolverKind::TurntableChromaSplit);
+            println!("| {label} | {de:5.2} | {dh:5.1} | {nc:5.2} | {:5.2} | {:5.1} | {:5.2} | {:.3} |", m.mean_de_rel, m.mean_dh_deg, m.neutral_c, m.chroma_ratio);
+        }
+        let m = run_colorchecker_eval(&pts, &poses, &poses, &base, &base, 1.0, PICTURE_CHROMA, PLAIN_LEAK, SolverKind::TurntableChromaSplit);
+        println!("| old (self) | 0 | 0 | {:5.2} | {:5.2} | {:5.1} | {:5.2} | {:.3} |", m.neutral_c, m.mean_de_rel, m.mean_dh_deg, m.neutral_c, m.chroma_ratio);
+    }
+}
