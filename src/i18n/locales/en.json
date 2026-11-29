@@ -301,7 +301,7 @@
   "holo.discardTitle": "Discard unsaved changes?",
   "holo.discardBody": "This design has changes that are not saved; going on loses them.",
   "holo.discard": "Discard changes",
-  "template.empty": "Empty",
+  "template.empty": "Blank design",
   "holo.title": "Designer",
   "holo.undo": "Undo",
   "home.accuracy": "Accuracy",
@@ -495,5 +495,6 @@
   "wizard.library": "Template library",
   "wizard.savedHere": "Saved locally",
   "wizard.fromLibrary": "From the library",
-  "wizard.newer": "A newer version is available and will be used"
+  "wizard.newer": "A newer version is available and will be used",
+  "wizard.libraryEmpty": "No templates in the library yet"
 }

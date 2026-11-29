@@ -1,80 +1,124 @@
 <template>
   <UiDialog wide :title="t('wizard.title')" @close="busy || $emit('close')">
     <div class="layout">
-      <div class="pick">
-        <div class="cards" role="listbox" :aria-label="t('wizard.templates')" tabindex="0" @keydown="onGridKey">
-          <section v-for="g in groups" :key="g.key" class="group" role="group" :aria-label="g.title">
-            <div class="small muted">{{ g.title }}</div>
-            <div class="grid">
-              <button
-                v-for="c in g.cards"
-                :key="c.key"
-                :ref="(el) => (cardEls[c.key] = el as HTMLElement | null)"
-                type="button"
-                role="option"
-                class="card"
-                tabindex="-1"
-                :aria-selected="picked === c.key"
-                :class="{ on: picked === c.key }"
-                @click="picked = c.key"
-                @dblclick="create"
-              >
-                <span class="figure">
-                  <img v-if="c.thumb && thumbUrls[c.thumb]" :src="thumbUrls[c.thumb]" alt="" />
-                  <UiIcon v-else :path="c.icon" :size="28" class="muted" />
-                </span>
-                <span class="name ellipsis" :data-tooltip="c.title" data-tooltip-overflow>{{ c.title }}</span>
-                <span class="small muted ellipsis">{{ c.tag }}</span>
-              </button>
-            </div>
-            <template v-if="g.key === 'library'">
-              <div v-if="community.state === 'loading'" class="small muted">{{ t('wizard.communityLoading') }}</div>
-              <div v-else-if="community.state === 'offline'" class="small muted">{{ t('wizard.communityOffline') }}</div>
-              <div v-else-if="community.state === 'failed'" class="small muted row">
-                <span>{{ t('wizard.communityFailed') }}</span>
-                <a role="button" tabindex="0" @click="loadCommunity" @keydown.enter="loadCommunity">{{ t('wizard.retry') }}</a>
-              </div>
+      <div class="pick" role="listbox" :aria-label="t('wizard.templates')" tabindex="0" @keydown="onGridKey">
+        <section v-for="g in groups" :key="g.key" class="group" role="group" :aria-label="g.title">
+          <header class="group-head">
+            <span class="group-title">{{ g.title }}</span>
+            <span v-if="g.cards.length" class="count">{{ g.cards.length }}</span>
+            <span class="grow"></span>
+            <UiButton
+              v-if="g.key === 'library'"
+              class="head-btn"
+              variant="ghost"
+              icon-only
+              :icon="mdiOpenInNew"
+              :aria-label="t('wizard.libraryPage')"
+              @click="openInBrowser(TEMPLATES_REPOSITORY_URL)"
+            />
+          </header>
+
+          <div v-if="g.key === 'library' && community.state === 'failed'" class="notice warn">
+            <UiIcon :path="mdiCloudOffOutline" />
+            <div class="grow">{{ t('wizard.communityFailed') }}</div>
+            <UiButton class="notice-btn" variant="ghost" :icon="mdiRefresh" @click="loadCommunity">{{ t('wizard.retry') }}</UiButton>
+          </div>
+          <div v-else-if="g.key === 'library' && community.state === 'offline'" class="notice warn">
+            <UiIcon :path="mdiCloudOffOutline" />
+            <div class="grow">{{ t('wizard.communityOffline') }}</div>
+            <UiButton class="notice-btn" variant="ghost" :icon="mdiRefresh" @click="loadCommunity">{{ t('wizard.retry') }}</UiButton>
+          </div>
+
+          <div v-if="g.cards.length || (g.key === 'library' && community.state === 'loading')" class="grid">
+            <button
+              v-for="c in g.cards"
+              :key="c.key"
+              :ref="(el) => (cardEls[c.key] = el as HTMLElement | null)"
+              type="button"
+              role="option"
+              class="card"
+              tabindex="-1"
+              :aria-selected="picked === c.key"
+              :class="{ on: picked === c.key }"
+              @click="picked = c.key"
+              @dblclick="create"
+            >
+              <span class="figure" :class="{ blank: c.key === 'blank' }">
+                <img v-if="c.thumb && thumbUrls[c.thumb]" :src="thumbUrls[c.thumb]" alt="" />
+                <UiIcon v-else :path="c.icon" :size="24" />
+              </span>
+              <span class="card-text">
+                <span class="card-name ellipsis" :data-tooltip="c.title" data-tooltip-overflow>{{ c.title }}</span>
+                <span class="card-tag ellipsis">{{ c.tag }}</span>
+              </span>
+            </button>
+            <template v-if="g.key === 'library' && community.state === 'loading' && !g.cards.length">
+              <span v-for="n in 3" :key="n" class="card skeleton" aria-hidden="true">
+                <span class="figure"></span>
+                <span class="card-text"><span class="bar"></span><span class="bar short"></span></span>
+              </span>
             </template>
-          </section>
-        </div>
+          </div>
+          <div v-else-if="g.key === 'library' && community.state === 'ready'" class="empty">{{ t('wizard.libraryEmpty') }}</div>
+        </section>
       </div>
 
       <div class="detail">
-        <div class="preview">
-          <img v-if="current?.thumb && thumbUrls[current.thumb]" :src="thumbUrls[current.thumb]" alt="" />
-        </div>
-        <div class="name">{{ current?.title }}</div>
-        <div v-if="current?.description" class="small muted desc">{{ current.description }}</div>
-        <div v-if="current?.community" class="small muted">
-          {{ t('wizard.by') }}
-          <a role="button" tabindex="0" @click="openInBrowser(profileOf(current.community))" @keydown.enter="openInBrowser(profileOf(current.community))">{{ current.community.author.name || current.community.author.login }}</a>
-        </div>
-        <div v-if="current?.newer" class="small muted">{{ t('wizard.newer') }}</div>
-        <div v-if="current?.local" class="row">
-          <a role="button" tabindex="0" class="small" @click="removing = current.local.name" @keydown.enter="removing = current.local.name">{{ t('wizard.deleteTemplateShort') }}</a>
-        </div>
-
-        <div class="grow"></div>
-        <label class="field">
-          <span class="small muted">{{ t('holo.designName') }}</span>
-          <input v-model="name" class="text-input" autocomplete="off" @input="nameTouched = true" @keydown.enter.prevent="create" />
-          <span v-if="nameError" class="small field-error">{{ nameError }}</span>
-        </label>
-        <div class="field">
-          <span class="small muted">{{ t('holo.designLocation') }}</span>
-          <div class="location-row">
-            <span class="grow small muted ellipsis" :data-tooltip="location || undefined">{{ location }}</span>
-            <UiButton variant="ghost" :disabled="busy" @click="chooseLocation">{{ t('holo.chooseLocation') }}</UiButton>
+        <div class="info">
+          <div class="preview">
+            <img v-if="current?.thumb && thumbUrls[current.thumb]" :src="thumbUrls[current.thumb]" alt="" />
+            <UiIcon v-else-if="current" :path="current.icon" :size="40" />
+          </div>
+          <div class="title-row">
+            <div class="detail-name grow">{{ current?.title }}</div>
+            <UiButton
+              v-if="current?.local"
+              variant="ghost"
+              icon-only
+              :icon="mdiTrashCanOutline"
+              :aria-label="t('wizard.deleteTemplateShort')"
+              :disabled="busy"
+              @click="removing = current.local.name"
+            />
+          </div>
+          <div class="meta">
+            <span>{{ current?.tag }}</span>
+            <template v-if="current?.community">
+              <span class="sep" aria-hidden="true"></span>
+              <a role="button" tabindex="0" @click="openInBrowser(profileOf(current.community))" @keydown.enter="openInBrowser(profileOf(current.community))">{{ current.community.author.name || current.community.author.login }}</a>
+            </template>
+          </div>
+          <p v-if="current?.description" class="desc">{{ current.description }}</p>
+          <div v-if="current?.newer" class="notice info">
+            <UiIcon :path="mdiInformationOutline" />
+            <div>{{ t('wizard.newer') }}</div>
           </div>
         </div>
-        <UiAdvanced>
+
+        <div class="form">
           <label class="field">
-            <span class="small muted">{{ t('wizard.description') }}</span>
-            <textarea v-model="description" class="text-input area" rows="2"></textarea>
+            <span class="label">{{ t('holo.designName') }}</span>
+            <input v-model="name" class="text-input" autocomplete="off" spellcheck="false" @input="nameTouched = true" @keydown.enter.prevent="create" />
+            <span v-if="nameError" class="field-error">{{ nameError }}</span>
           </label>
-          <a role="button" tabindex="0" class="small" @click="openInBrowser(TEMPLATES_REPOSITORY_URL)" @keydown.enter="openInBrowser(TEMPLATES_REPOSITORY_URL)">{{ t('wizard.libraryPage') }}</a>
-        </UiAdvanced>
-        <div v-if="error" class="small field-error">{{ error }}</div>
+          <div class="field">
+            <span class="label">{{ t('holo.designLocation') }}</span>
+            <div class="location">
+              <span class="path" :data-tooltip="location || undefined"><bdi>{{ location }}</bdi></span>
+              <UiButton :disabled="busy" @click="chooseLocation">{{ t('holo.chooseLocation') }}</UiButton>
+            </div>
+          </div>
+          <UiAdvanced>
+            <label class="field">
+              <span class="label">{{ t('wizard.description') }}</span>
+              <textarea v-model="description" class="text-input area" rows="3"></textarea>
+            </label>
+          </UiAdvanced>
+          <div v-if="error" class="notice danger">
+            <UiIcon :path="mdiAlertCircleOutline" />
+            <div>{{ error }}</div>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -94,7 +138,7 @@
 </template>
 
 <script setup lang="ts">
-import { mdiCircleOutline, mdiEarth, mdiShapeOutline } from '@mdi/js'
+import { mdiAlertCircleOutline, mdiCloudOffOutline, mdiEarth, mdiInformationOutline, mdiOpenInNew, mdiPlus, mdiRefresh, mdiShapeOutline, mdiTrashCanOutline } from '@mdi/js'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { call, defaultDesignLocation, openInBrowser, pickFolder } from '../api'
 import { communityThumb, fetchCommunity, profileOf, TEMPLATES_REPOSITORY_URL, type CommunityTemplate } from '../holo/community'
@@ -150,7 +194,7 @@ interface Card {
 }
 const latest = computed(() => new Map(community.templates.map((c) => [c.id, c])))
 const localCards = computed<Card[]>(() => [
-  { key: 'blank', title: t('template.empty'), tag: t('wizard.blankTag'), icon: mdiCircleOutline },
+  { key: 'blank', title: t('template.empty'), tag: t('wizard.blankTag'), icon: mdiPlus },
   ...local.value.map((u): Card => {
     const base = { key: `local:${u.name}`, description: u.description, local: u }
     if (!u.source) return { ...base, title: u.name, tag: t('wizard.savedHere'), icon: mdiShapeOutline }
@@ -175,7 +219,7 @@ const libraryCards = computed<Card[]>(() => {
 const groups = computed(() => [
   { key: 'local', title: t('wizard.local'), cards: localCards.value },
   { key: 'library', title: t('wizard.library'), cards: libraryCards.value },
-].filter((g) => g.cards.length || (g.key === 'library' && community.state !== 'ready')))
+])
 /** In the order shown, for the arrow keys. */
 const cards = computed(() => groups.value.flatMap((g) => g.cards))
 
@@ -295,23 +339,40 @@ async function create() {
   }
 }
 
-// ---- Keyboard: arrows move through the grid, Enter creates ----
+// ---- Keyboard: arrows move through the cards as laid out, Enter creates ----
 const cardEls: Record<string, HTMLElement | null> = {}
-function onGridKey(e: KeyboardEvent) {
+/** The card beside `from` in that direction: left and right in reading order, up and down to the nearest row. */
+function neighbour(from: number, key: string) {
   const list = cards.value
-  const at = Math.max(0, list.findIndex((c) => c.key === picked.value))
-  const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 3, ArrowUp: -3 }[e.key]
+  if (key === 'ArrowRight' || key === 'ArrowLeft') return list[from + (key === 'ArrowRight' ? 1 : -1)]
+  const box = (c: (typeof list)[number]) => cardEls[c.key]?.getBoundingClientRect()
+  const here = box(list[from])
+  if (!here) return undefined
+  const down = key === 'ArrowDown'
+  const rows = list.flatMap((c) => {
+    const r = box(c)
+    return r && (down ? r.top > here.top + 1 : r.top < here.top - 1) ? [{ c, r }] : []
+  })
+  if (!rows.length) return undefined
+  const row = down ? Math.min(...rows.map((x) => x.r.top)) : Math.max(...rows.map((x) => x.r.top))
+  const centre = (r: DOMRect) => r.left + r.width / 2
+  return rows
+    .filter((x) => Math.abs(x.r.top - row) < 1)
+    .sort((x, y) => Math.abs(centre(x.r) - centre(here)) - Math.abs(centre(y.r) - centre(here)))[0]?.c
+}
+function onGridKey(e: KeyboardEvent) {
   if (e.key === 'Enter') {
     e.preventDefault()
     void create()
     return
   }
-  if (step == null) return
+  if (!['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'].includes(e.key)) return
   e.preventDefault()
-  const next = list[Math.min(list.length - 1, Math.max(0, at + step))]
+  const next = neighbour(Math.max(0, cards.value.findIndex((c) => c.key === picked.value)), e.key)
   if (!next) return
   picked.value = next.key
   cardEls[next.key]?.focus()
+  cardEls[next.key]?.scrollIntoView({ block: 'nearest' })
 }
 
 onMounted(async () => {
@@ -322,30 +383,59 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-/* The same height whatever is listed or opened: each side scrolls inside it. */
-.layout { display: grid; grid-template-columns: 1fr 240px; gap: var(--oc-space-md); height: min(520px, calc(100vh - 200px)); }
-.pick { display: flex; flex-direction: column; gap: var(--oc-space-sm); min-width: 0; min-height: 0; }
-.cards { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--oc-space-md); overflow-y: auto; padding: 2px; outline: none; }
-.group { display: flex; flex-direction: column; gap: var(--oc-space-xs); }
-.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--oc-space-sm); }
-.card { display: flex; flex-direction: column; align-items: stretch; gap: var(--oc-space-2xs); padding: var(--oc-space-xs); border: 1px solid var(--oc-border-muted); border-radius: var(--oc-radius-control); background: var(--oc-bg-base); color: var(--oc-fg-default); text-align: left; min-width: 0; }
+/* One height whatever is listed or opened: each side scrolls inside it. */
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 264px; gap: var(--oc-space-md); height: min(540px, calc(100vh - 180px)); }
+
+/* ---- Templates ---- */
+.pick { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--oc-space-lg); padding: var(--oc-space-md); background: var(--oc-bg-block); border: 1px solid var(--oc-border-muted); border-radius: var(--oc-radius-control); outline: none; }
+.pick:focus-visible { border-color: var(--oc-accent); }
+.group { display: flex; flex-direction: column; gap: var(--oc-space-sm); }
+.group-head { display: flex; align-items: center; gap: var(--oc-space-xs); height: var(--oc-size-sm); }
+.group-title { font-size: var(--oc-text-sm); font-weight: 600; color: var(--oc-fg-muted); }
+.count { min-width: 18px; height: 18px; padding: 0 5px; display: inline-grid; place-items: center; border-radius: var(--oc-radius-pill); background: var(--oc-bg-raised); color: var(--oc-fg-muted); font-size: var(--oc-text-xs); }
+.head-btn { width: var(--oc-size-sm); height: var(--oc-size-sm); color: var(--oc-fg-muted); }
+.notice-btn { flex: none; align-self: center; height: var(--oc-size-sm); margin: -2px 0; }
+.empty { padding: var(--oc-space-lg) 0; text-align: center; font-size: var(--oc-text-sm); color: var(--oc-fg-subtle); }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: var(--oc-space-sm); }
+.card { display: flex; flex-direction: column; gap: var(--oc-space-xs); padding: var(--oc-space-xs); border: 1px solid var(--oc-border-muted); border-radius: var(--oc-radius-control); background: var(--oc-bg-surface); color: var(--oc-fg-default); text-align: left; min-width: 0; cursor: pointer; transition: border-color var(--oc-duration-quick) var(--oc-ease), background-color var(--oc-duration-quick) var(--oc-ease); }
 .card:hover { border-color: var(--oc-border-strong); }
-.card.on { border-color: var(--oc-accent); background: var(--oc-bg-accent-subtle); }
-.card:focus-visible { outline: 2px solid var(--oc-accent); outline-offset: 1px; }
-.figure { display: grid; place-items: center; aspect-ratio: 1; border-radius: var(--oc-radius-control); background: var(--oc-bg-surface); overflow: hidden; }
+.card.on { border-color: var(--oc-accent); background: var(--oc-bg-selected); }
+.card:focus-visible { outline: none; box-shadow: var(--oc-focus-ring); }
+.figure { display: grid; place-items: center; aspect-ratio: 4 / 3; border-radius: calc(var(--oc-radius-control) - 2px); background: var(--oc-bg-base); color: var(--oc-fg-subtle); overflow: hidden; }
 .figure img { width: 100%; height: 100%; object-fit: cover; }
-.name { font-weight: 600; }
-.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.detail { display: flex; flex-direction: column; gap: var(--oc-space-sm); min-width: 0; min-height: 0; overflow-y: auto; padding: 2px; }
-.preview { flex: none; display: grid; place-items: center; aspect-ratio: 1; border-radius: var(--oc-radius-control); background: var(--oc-bg-base); overflow: hidden; }
+.figure.blank { background: transparent; border: 1px dashed var(--oc-border-strong); }
+.card.on .figure { color: var(--oc-fg-accent); }
+.card-text { display: flex; flex-direction: column; gap: 1px; padding: 0 2px 2px; min-width: 0; }
+.card-name { font-weight: 600; }
+.card-tag { font-size: var(--oc-text-xs); color: var(--oc-fg-muted); }
+.card.skeleton { cursor: default; pointer-events: none; }
+.card.skeleton .figure, .bar { animation: pulse 1.4s var(--oc-ease) infinite; }
+.bar { display: block; height: 10px; margin: 3px 0; border-radius: 5px; background: var(--oc-bg-raised); }
+.bar.short { width: 55%; }
+@keyframes pulse { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .card.skeleton .figure, .bar { animation: none; } }
+
+/* ---- Detail: what was picked above, the new design's name and folder pinned below ---- */
+.detail { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.info { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--oc-space-xs); }
+.preview { flex: none; display: grid; place-items: center; aspect-ratio: 4 / 3; margin-bottom: var(--oc-space-xs); border-radius: var(--oc-radius-control); background: var(--oc-bg-block); border: 1px solid var(--oc-border-muted); color: var(--oc-fg-subtle); overflow: hidden; }
 .preview img { width: 100%; height: 100%; object-fit: contain; }
-.desc { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.row { display: flex; gap: var(--oc-space-xs); align-items: center; }
-.grow { flex: 1; min-width: 0; }
+.title-row { display: flex; align-items: center; gap: var(--oc-space-xs); min-height: var(--oc-size-md); }
+.detail-name { font-size: var(--oc-text-lg); font-weight: 600; color: var(--oc-fg-strong); overflow-wrap: anywhere; }
+.meta { display: flex; align-items: center; flex-wrap: wrap; gap: var(--oc-space-xs); font-size: var(--oc-text-sm); color: var(--oc-fg-muted); }
+.sep { width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: 0.6; }
+.desc { margin: var(--oc-space-2xs) 0 0; font-size: var(--oc-text-sm); line-height: 1.5; color: var(--oc-fg-default); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.form { flex: none; display: flex; flex-direction: column; gap: var(--oc-space-sm); padding-top: var(--oc-space-md); margin-top: var(--oc-space-sm); border-top: 1px solid var(--oc-border-muted); }
 .field { display: flex; flex-direction: column; gap: var(--oc-space-2xs); }
-.location-row { display: flex; align-items: center; gap: var(--oc-space-sm); min-width: 0; }
-.location-row > :not(.grow) { flex: none; }
-.field-error { color: var(--oc-fg-danger); }
-.text-input { width: 100%; min-width: 0; height: var(--oc-size-md); padding: 0 var(--oc-space-sm); border: 0; border-radius: var(--oc-radius-control); background: var(--oc-bg-input); color: var(--oc-fg-default); }
-.text-input.area { height: auto; padding: var(--oc-space-xs) var(--oc-space-sm); resize: vertical; font: inherit; }
+.label { font-size: var(--oc-text-sm); color: var(--oc-fg-muted); }
+.field-error { font-size: var(--oc-text-sm); color: var(--oc-fg-danger); }
+.text-input { width: 100%; min-width: 0; height: var(--oc-size-md); padding: 0 var(--oc-space-sm); border: 1px solid transparent; border-radius: var(--oc-radius-control); background: var(--oc-bg-input); color: var(--oc-fg-default); font: inherit; }
+.text-input:focus { outline: none; border-color: var(--oc-accent); }
+.text-input.area { height: auto; padding: var(--oc-space-xs) var(--oc-space-sm); resize: none; line-height: 1.5; }
+.location { display: flex; align-items: center; gap: var(--oc-space-xs); min-width: 0; }
+/* The end of a path names the folder, so it is the start that gives way. */
+.path { flex: 1; min-width: 0; height: var(--oc-size-md); line-height: var(--oc-size-md); padding: 0 var(--oc-space-sm); border-radius: var(--oc-radius-control); background: var(--oc-bg-block); border: 1px solid var(--oc-border-muted); color: var(--oc-fg-muted); font-size: var(--oc-text-sm); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; text-align: left; }
+.location > :not(.path) { flex: none; }
 </style>

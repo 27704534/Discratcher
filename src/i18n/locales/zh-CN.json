@@ -301,7 +301,7 @@
   "holo.discardTitle": "放弃未保存的修改？",
   "holo.discardBody": "当前设计还有没保存的修改，继续会丢掉它们。",
   "holo.discard": "放弃修改",
-  "template.empty": "空模板",
+  "template.empty": "空白设计",
   "holo.title": "设计器",
   "holo.undo": "撤销",
   "home.accuracy": "精度",
@@ -495,5 +495,6 @@
   "wizard.library": "模板库",
   "wizard.savedHere": "本机保存",
   "wizard.fromLibrary": "来自模板库",
-  "wizard.newer": "模板库有新版本，创建时将自动更新"
+  "wizard.newer": "模板库有新版本，创建时将自动更新",
+  "wizard.libraryEmpty": "模板库中暂无模板"
 }
