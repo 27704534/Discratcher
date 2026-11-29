@@ -717,7 +717,11 @@
 
           <!-- The lamp and where you look from, shared by every position. -->
           <UiSection name="lighting" :icon="mdiLightbulbOutline" :title="t('holo.lighting')">
-            <UiSelect :model-value="opts.lampPreset" :label="t('holo.lampPosition')" :options="lampPresetOptions" @update:model-value="setLampPreset" />
+            <div class="location-row">
+              <UiSelect class="grow" :model-value="opts.lampPreset" :label="t('holo.lampPosition')" :options="lampPresetOptions" @update:model-value="setLampPreset" />
+              <UiButton v-if="opts.lampPreset === 'custom'" icon-only variant="ghost" :icon="mdiContentSaveOutline" :aria-label="t('holo.saveLamp')" :data-tooltip="t('holo.saveLamp')" @click="openSaveLamp" />
+              <UiButton v-else-if="opts.lampPreset.startsWith('user:')" icon-only variant="ghost" :icon="mdiTrashCanOutline" :aria-label="t('holo.deleteLamp')" :data-tooltip="t('holo.deleteLamp')" @click="removeUserLamp" />
+            </div>
             <UiSlider :model-value="opts.lampAzimuthDeg" :label="t('holo.azimuth')" :min="0" :max="359" :step="1" :format="degInt" @pointerdown="beginControlEdit" @update:model-value="setLampAzimuth" />
             <UiSlider :model-value="opts.lampRadiusMm" :label="t('holo.lampRadius')" :min="0" :max="LAMP_REACH_MM" :step="5" :format="cm" @pointerdown="beginControlEdit" @update:model-value="setLampRadius" />
             <UiSlider :model-value="opts.lampMm[2]" :label="t('holo.lampUp')" :min="LAMP_MIN_UP_MM" :max="LAMP_MAX_UP_MM" :step="5" :format="cm" @pointerdown="beginControlEdit" @update:model-value="setLampUp" />
@@ -990,6 +994,16 @@
         <UiButton variant="solid" @click="saveAndGo">{{ t('holo.saveDesign') }}</UiButton>
       </template>
     </UiDialog>
+    <UiDialog v-if="lampNaming" :title="t('holo.saveLamp')" @close="lampNaming = false">
+      <label class="field">
+        <span class="small muted">{{ t('holo.lampName') }}</span>
+        <input ref="lampNameInput" v-model="lampName" class="text-input" maxlength="40" autocomplete="off" @keydown.enter.prevent="submitSaveLamp" @keydown.escape="lampNaming = false" />
+      </label>
+      <template #actions>
+        <UiButton variant="ghost" @click="lampNaming = false">{{ t('common.cancel') }}</UiButton>
+        <UiButton variant="solid" :disabled="!lampName.trim()" @click="submitSaveLamp">{{ t('common.save') }}</UiButton>
+      </template>
+    </UiDialog>
     <UiDialog v-if="saveDesignDialog && !pendingOverwrite" :title="saveDesignAsNew ? t('holo.saveDesignAs') : t('holo.saveDesign')" @close="closeSaveDesignDialog">
       <label class="field">
         <span class="small muted">{{ t('holo.designName') }}</span>
@@ -1177,6 +1191,7 @@ import { useStudio } from '../stores/studio'
 import type { ArtworkAnalysis, DiscGeometryPreset } from '../types'
 import { copyLayer, makeLayer, resetPlacement, restacked } from '../layers'
 import { MAX_LAYERS } from '../discRenderer'
+import { deleteUserLamp, saveUserLamp, userLamps } from '../holo/userLamps'
 import NewDesignDialog from '../components/NewDesignDialog.vue'
 import UiDialog from '../components/UiDialog.vue'
 
@@ -1336,6 +1351,7 @@ const lampPresetOptions = computed<UiSelectOption[]>(() => [
   { value: 'far', label: t('holo.lampFar') },
   { value: 'held', label: t('holo.lampHeld') },
   { value: 'farRight', label: t('holo.lampFarRight') },
+  ...userLamps.value.map((l) => ({ value: l.id, label: l.name })),
   ...(opts.lampPreset === 'custom' ? [{ value: 'custom', label: t('holo.lampCustom') }] : []),
 ])
 const pictureColourOptions = computed(() => [
@@ -2225,10 +2241,19 @@ function matchLampPreset(lampMm: Vec3, distanceMm: number): string {
       if (azimuthDeg === 45) return 'farRight'
     }
   }
-  return 'custom'
+  return userLamps.value.find((l) => String(l.lampMm) === String(lampMm) && l.distanceMm === distanceMm)?.id ?? 'custom'
 }
 
 function setLampPreset(preset: string) {
+  const own = userLamps.value.find((l) => l.id === preset)
+  if (own) {
+    if (String(own.lampMm) !== String(opts.lampMm) || own.distanceMm !== opts.distanceMm) pushHistory()
+    opts.lampMm = [...own.lampMm]
+    syncCylindricalFromLampMm(opts.lampMm)
+    opts.distanceMm = own.distanceMm
+    opts.lampPreset = own.id
+    return
+  }
   if (!(preset in LAMP_PRESETS)) return
   if (String(LAMP_PRESETS[preset as LampPresetId]) !== String(opts.lampMm)) pushHistory()
   applyLampPreset(preset as LampPresetId)
@@ -2240,6 +2265,28 @@ function applyLampPreset(preset: LampPresetId) {
   opts.lampMm = [...LAMP_PRESETS[preset]]
   syncCylindricalFromLampMm(opts.lampMm)
   opts.distanceMm = DEFAULT_DISTANCE_MM
+}
+
+const lampNaming = ref(false)
+const lampName = ref('')
+const lampNameInput = ref<HTMLInputElement | null>(null)
+
+function openSaveLamp() {
+  lampName.value = ''
+  lampNaming.value = true
+  void nextTick(() => lampNameInput.value?.focus())
+}
+
+function submitSaveLamp() {
+  const name = lampName.value.trim()
+  if (!name) return
+  opts.lampPreset = saveUserLamp(name, opts.lampMm, opts.distanceMm).id
+  lampNaming.value = false
+}
+
+function removeUserLamp() {
+  deleteUserLamp(opts.lampPreset)
+  opts.lampPreset = matchLampPreset(opts.lampMm, opts.distanceMm)
 }
 
 function updateLampCylindrical(radiusMm: number, azimuthDeg: number, upMm: number) {
