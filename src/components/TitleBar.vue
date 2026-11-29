@@ -237,7 +237,8 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .titlebar { position: relative; height: var(--oc-shell-titlebar-height); flex: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: var(--oc-space-sm); padding: 0 0 0 var(--oc-space-md); background: var(--oc-bg-block); border-bottom: 1px solid var(--oc-border-muted); z-index: 10; }
-.titlebar.mac { padding: 0 var(--oc-space-md) 0 84px; }
+/* Room for the window buttons macOS draws, placed at the bar's middle (tauri.macos.conf.json). */
+.titlebar.mac { padding: 0 var(--oc-space-md) 0 78px; }
 .notes { max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: var(--oc-space-xs); line-height: 1.6; }
 .notes p { margin: 0; }
 .notes .bullet { position: relative; padding-left: var(--oc-space-md); }

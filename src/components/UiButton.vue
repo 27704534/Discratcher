@@ -32,7 +32,8 @@ withDefaults(
 .btn:disabled { opacity: var(--oc-opacity-disabled); cursor: default; }
 .solid { background-color: var(--oc-bg-accent); color: var(--oc-accent-fg); }
 .solid:hover:not(:disabled) { background-image: none; background-color: var(--oc-bg-accent-hover); }
-.soft { background-color: var(--oc-bg-raised); }
+.soft { background-color: var(--oc-btn-soft); box-shadow: var(--oc-btn-soft-edge); }
+.soft:focus-visible { box-shadow: var(--oc-focus-ring); }
 .danger { background-color: var(--oc-bg-danger-subtle); color: var(--oc-fg-danger); }
 .icon { width: var(--oc-size-md); padding: 0; }
 /* A row of icon buttons stays quiet until one is pointed at. */

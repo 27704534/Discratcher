@@ -52,7 +52,19 @@
   --oc-glow-teal: #8ff0dc;
   /* White on a filled control: a switch's knob when on, a slider's handle. */
   --oc-knob-on: #ffffff;
+  /* The colour picker, as OpenCard's. */
+  --oc-color-panel-width: 232px;
+  --oc-color-plane-height: 132px;
+  --oc-color-track-height: 12px;
+  --oc-color-cursor-size: 12px;
+  --oc-color-handle-width: 8px;
+  --oc-color-handle-height: 16px;
+  --oc-color-handle-border: 2px;
+  --oc-color-handle-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55);
   /* A segmented control: its track, and the choice made. */
+  /* A secondary button: raised on the dark scheme, a white key with a fine edge on the light one. */
+  --oc-btn-soft: var(--oc-bg-raised);
+  --oc-btn-soft-edge: none;
   --oc-seg-track: var(--oc-bg-base);
   --oc-seg-on: var(--oc-bg-raised);
   --oc-seg-on-shadow: none;
@@ -160,6 +172,8 @@
   /* As OpenCard's welcome page: a tight edge of the page colour, not a glow. */
   --oc-stage-text-shadow: 0 1px 3px color-mix(in srgb, var(--oc-bg-base) 82%, transparent);
   --oc-hero-ink: var(--oc-accent);
+  --oc-btn-soft: var(--oc-bg-surface);
+  --oc-btn-soft-edge: 0 0 0 1px var(--oc-border-default), var(--oc-shadow-sm);
   --oc-seg-track: var(--oc-bg-raised);
   --oc-seg-on: var(--oc-bg-surface);
   --oc-seg-on-shadow: var(--oc-shadow-sm);

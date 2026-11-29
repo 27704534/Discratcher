@@ -65,14 +65,14 @@
                     :data-tooltip="t(`settings.accentName.${a.id}`)"
                     @click="pickAccent(a.hex)"
                   />
-                  <label
+                  <UiColorPicker
+                    :model-value="accent"
+                    :label="t('settings.accentCustom')"
                     class="swatch custom"
                     :class="{ on: customAccent }"
                     :style="customAccent ? { '--swatch': accent } : undefined"
-                    :data-tooltip="t('settings.accentCustom')"
-                  >
-                    <input type="color" :value="accent.toLowerCase()" :aria-label="t('settings.accentCustom')" @input="pickAccent(($event.target as HTMLInputElement).value)" />
-                  </label>
+                    @update:model-value="pickAccent"
+                  />
                 </div>
               </div>
             </div>
@@ -162,6 +162,7 @@ import { mdiAlertOctagonOutline, mdiCogOutline, mdiFolderOutline, mdiPaletteOutl
 import { computed, onMounted, ref } from 'vue'
 import { defaultDesignLocation, pickFolder } from '../api'
 import UiButton from '../components/UiButton.vue'
+import UiColorPicker from '../components/UiColorPicker.vue'
 import UiIcon from '../components/UiIcon.vue'
 import UiSegmented from '../components/UiSegmented.vue'
 import UiSelect from '../components/UiSelect.vue'
@@ -329,8 +330,7 @@ onMounted(async () => {
   box-shadow: 0 0 0 2px var(--oc-bg-base), 0 0 0 4px var(--swatch);
 }
 
-.swatch:focus-visible,
-.swatch.custom:focus-within {
+.swatch:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px var(--oc-bg-base), 0 0 0 4px var(--oc-fg-muted);
 }
@@ -340,14 +340,6 @@ onMounted(async () => {
   background: var(--oc-hue-wheel);
 }
 
-.swatch.custom input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  cursor: pointer;
-}
 
 @media (max-width: 680px) {
   .settings-content {
