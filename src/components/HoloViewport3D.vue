@@ -51,6 +51,7 @@ import {
   RingGeometry,
   Scene,
   ShaderMaterial,
+  LinearSRGBColorSpace,
   ShadowMaterial,
   SphereGeometry,
   Uint16BufferAttribute,
@@ -62,6 +63,7 @@ import {
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { retint, themeColor, themeTick, tint } from '../theme'
 import {
   DEFAULT_TILT_DEG,
   DISC_HOLE_RADIUS_MM,
@@ -321,15 +323,18 @@ function buildDisc() {
   discGroup.add(usabilityMesh)
 
   // 4. Crisp ring borders (center hole, data inner, data outer, physical outer).
-  const ringSpecs: [number, number, number][] = [
+  // The data band in the accent; the disc's own edges in grey.
+  const ringSpecs: [number, number | string, number][] = [
     [DISC_HOLE_RADIUS_MM, 0x525466, 0.65],
-    [rIn, 0x9045f9, 0.55],
-    [rOut, 0x9045f9, 0.65],
+    [rIn, '--oc-accent', 0.55],
+    [rOut, '--oc-accent', 0.65],
     [DISC_PHYSICAL_OUTER_MM, 0x5d6072, 0.7],
   ]
-  for (const [radius, hex, opacity] of ringSpecs) {
+  for (const [radius, colour, opacity] of ringSpecs) {
     const geo = new BufferGeometry().setFromPoints(makeCirclePoints(radius))
-    const mat = new LineBasicMaterial({ color: hex, transparent: true, opacity })
+    const mat = new LineBasicMaterial({ transparent: true, opacity })
+    if (typeof colour === 'string') tint(mat, colour)
+    else mat.color.setHex(colour)
     ringLineMats.push(mat)
     const loop = new LineLoop(geo, mat)
     loop.renderOrder = 4
@@ -408,7 +413,7 @@ function paintMarkers() {
     const mat = (m.children[0] as Line).material as LineBasicMaterial
     const here = id === props.positionId
     const hot = id === hoveredMarker.value
-    mat.color.setHex(here ? 0xae79fb : hot ? 0xd0d2dc : 0x77777f)
+    mat.color.setHex(here ? themeColor('--oc-fg-accent') : hot ? 0xd0d2dc : 0x77777f)
     mat.opacity = here || hot ? 1 : 0.7
   }
 }
@@ -463,14 +468,14 @@ function updateZones() {
 function ensureDropIndicator() {
   if (!scene) return
   const lineGeo = new BufferGeometry().setFromPoints([new Vector3(0, 0, 0), new Vector3(0, 0, 1)])
-  const lineMat = new LineBasicMaterial({ color: 0x9045f9, transparent: true, opacity: 0.85 })
+  const lineMat = tint(new LineBasicMaterial({ transparent: true, opacity: 0.85 }), '--oc-accent')
   dropLine = new Line(lineGeo, lineMat)
   dropLine.visible = false
   dropLine.renderOrder = 5
   scene.add(dropLine)
 
   const dotGeo = new CircleGeometry(1.4, 24)
-  const dotMat = new MeshBasicMaterial({ color: 0x9045f9, transparent: true, opacity: 0.9, side: DoubleSide, depthWrite: false })
+  const dotMat = tint(new MeshBasicMaterial({ transparent: true, opacity: 0.9, side: DoubleSide, depthWrite: false }), '--oc-accent')
   dropDot = new Mesh(dotGeo, dotMat)
   dropDot.position.z = 0.12
   dropDot.visible = false
@@ -509,6 +514,8 @@ function getOrCreateGeometry(path: string, data: DisplayMeshData): BufferGeometr
   return geo
 }
 
+watch(themeTick, () => applyThemeColors())
+
 function applyThemeColors() {
   if (!scene) return
   if (discBaseMat) {
@@ -518,6 +525,9 @@ function applyThemeColors() {
   if (shadowMat) {
     shadowMat.opacity = 0.42
   }
+  retint(scene)
+  ;(usabilityMesh?.material as ShaderMaterial | undefined)?.uniforms.accent?.value.setHex(themeColor('--oc-accent'), LinearSRGBColorSpace)
+  paintMarkers()
   updateObjectMaterials()
   updateZones()
 }
@@ -534,7 +544,7 @@ function updateObjectMaterials() {
     entry.mesh.castShadow = here
     if (selected) {
       mat.color.setHex(0xeee9ff)
-      mat.emissive.setHex(0x9045f9)
+      mat.emissive.setHex(themeColor('--oc-accent'))
       mat.emissiveIntensity = 0.18
     } else {
       mat.color.setHex(0xb8bcc8)
@@ -627,7 +637,7 @@ function syncObjects() {
       // Match Rust `rot_xyz` (Rz * Ry * Rx).
       mesh.rotation.order = 'ZYX'
       // The ghost cannot be picked or dragged: it only shows T.
-      const ghost = new Mesh(geo, new MeshStandardMaterial({ color: 0xae79fb, roughness: 0.6, transparent: true, opacity: 0.35, depthWrite: false, side: DoubleSide }))
+      const ghost = new Mesh(geo, tint(new MeshStandardMaterial({ roughness: 0.6, transparent: true, opacity: 0.35, depthWrite: false, side: DoubleSide }), '--oc-fg-accent'))
       ghost.rotation.order = 'ZYX'
       ghost.raycast = () => {}
       const wrapper = new Group()

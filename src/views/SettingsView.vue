@@ -37,6 +37,50 @@
 
         <section class="card">
           <header class="card-header">
+            <UiIcon :path="mdiPaletteOutline" :size="16" class="card-icon" />
+            <span>{{ t('settings.appearance') }}</span>
+          </header>
+          <div class="card-body">
+            <div class="setting-row">
+              <div class="setting-label">{{ t('settings.theme') }}</div>
+              <div class="setting-control">
+                <UiSegmented :model-value="themePreference" class="control-wide" :options="themeOptions" @update:model-value="setTheme" />
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-label">{{ t('settings.accent') }}</div>
+              <div class="setting-control">
+                <div class="swatches" role="radiogroup" :aria-label="t('settings.accent')">
+                  <button
+                    v-for="a in ACCENTS"
+                    :key="a.id"
+                    type="button"
+                    role="radio"
+                    class="swatch"
+                    :class="{ on: accent === a.hex }"
+                    :style="{ '--swatch': a.hex }"
+                    :aria-checked="accent === a.hex"
+                    :aria-label="t(`settings.accentName.${a.id}`)"
+                    :data-tooltip="t(`settings.accentName.${a.id}`)"
+                    @click="pickAccent(a.hex)"
+                  />
+                  <label
+                    class="swatch custom"
+                    :class="{ on: customAccent }"
+                    :style="customAccent ? { '--swatch': accent } : undefined"
+                    :data-tooltip="t('settings.accentCustom')"
+                  >
+                    <input type="color" :value="accent.toLowerCase()" :aria-label="t('settings.accentCustom')" @input="pickAccent(($event.target as HTMLInputElement).value)" />
+                  </label>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <header class="card-header">
             <UiIcon :path="mdiShieldCheckOutline" :size="16" class="card-icon" />
             <span>{{ t('settings.burnSafety') }}</span>
           </header>
@@ -114,17 +158,19 @@
 </template>
 
 <script setup lang="ts">
-import { mdiAlertOctagonOutline, mdiCogOutline, mdiFolderOutline, mdiShieldCheckOutline, mdiUpdate } from '@mdi/js'
+import { mdiAlertOctagonOutline, mdiCogOutline, mdiFolderOutline, mdiPaletteOutline, mdiShieldCheckOutline, mdiUpdate } from '@mdi/js'
 import { computed, onMounted, ref } from 'vue'
 import { defaultDesignLocation, pickFolder } from '../api'
 import UiButton from '../components/UiButton.vue'
 import UiIcon from '../components/UiIcon.vue'
+import UiSegmented from '../components/UiSegmented.vue'
 import UiSelect from '../components/UiSelect.vue'
 import UiSlider from '../components/UiSlider.vue'
 import UiSwitch from '../components/UiSwitch.vue'
 import { locale, locales, setLocale, t } from '../i18n'
 import { useProcess } from '../stores/process'
 import { useStudio } from '../stores/studio'
+import { accent, ACCENTS, themePreference, type ThemePreference } from '../theme'
 import { appVersion, canCheckUpdate, checkForUpdate, checking, notesOpen, update } from '../updater'
 
 /** The servo safety line the build measures against; going past it is allowed but warned. */
@@ -135,6 +181,19 @@ const p = useProcess()
 const c = s.config
 
 const localeOptions = computed(() => locales.map((l) => ({ value: l.code, label: l.name })))
+const themeOptions = computed<{ value: ThemePreference; label: string }[]>(() => [
+  { value: 'system', label: t('settings.themeSystem') },
+  { value: 'light', label: t('settings.themeLight') },
+  { value: 'dark', label: t('settings.themeDark') },
+])
+function setTheme(v: string) {
+  themePreference.value = v as ThemePreference
+}
+function pickAccent(hex: string) {
+  accent.value = hex.toUpperCase()
+}
+/** A colour picked by hand rather than one of those offered. */
+const customAccent = computed(() => !ACCENTS.some((a) => a.hex === accent.value))
 
 const fallbackLocation = ref('')
 const shownLocation = computed(() => s.designLocation || fallbackLocation.value)
@@ -241,6 +300,53 @@ onMounted(async () => {
 
 .disabled {
   opacity: var(--oc-opacity-disabled);
+}
+
+.swatches {
+  display: flex;
+  align-items: center;
+  gap: var(--oc-space-sm);
+}
+
+.swatch {
+  position: relative;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--swatch);
+  cursor: pointer;
+  transition: box-shadow var(--oc-duration-quick) var(--oc-ease);
+}
+
+.swatch:hover {
+  box-shadow: 0 0 0 2px var(--oc-bg-base), 0 0 0 3px var(--oc-border-strong);
+}
+
+.swatch.on {
+  box-shadow: 0 0 0 2px var(--oc-bg-base), 0 0 0 4px var(--swatch);
+}
+
+.swatch:focus-visible,
+.swatch.custom:focus-within {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--oc-bg-base), 0 0 0 4px var(--oc-fg-muted);
+}
+
+/* Any other colour: a hue wheel until one is picked, then that colour. */
+.swatch.custom:not(.on) {
+  background: conic-gradient(#f43f5e, #f59e0b, #84cc16, #14b8a6, #3b82f6, #8b5cf6, #f43f5e);
+}
+
+.swatch.custom input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
 }
 
 @media (max-width: 680px) {

@@ -1,4 +1,5 @@
-import { DoubleSide, ShaderMaterial, Vector2, Vector3, type Texture } from 'three'
+import { Color, DoubleSide, LinearSRGBColorSpace, ShaderMaterial, Vector2, Vector3, type Texture } from 'three'
+import { themeColor } from '../theme'
 import { DEFAULT_DISTANCE_MM, DEFAULT_HEAD_SPAN_MM, LAMP_HELD_MM, type Vec3 } from './constants'
 
 /** What the zones show: depth for models, colour for colour pictures, none for dead-only, crop for rim/sector only. */
@@ -98,6 +99,8 @@ export function zonesMaterial(initialCropMap: Texture | null = null): ShaderMate
       spin: { value: 0 },
       suit: { value: new Vector2() },
       lookRad: { value: Math.PI / 2 },
+      // The accent, as written (sRGB): the shader's output is not converted.
+      accent: { value: new Color().setHex(themeColor('--oc-accent'), LinearSRGBColorSpace) },
     },
     vertexShader: `
       varying vec2 at;
@@ -110,6 +113,7 @@ export function zonesMaterial(initialCropMap: Texture | null = null): ShaderMate
       uniform float distance, span, phi, hasCrop, kind, inner, outer, hatchMm, spin, lookRad;
       // With nothing selected, how much the places that suit models and colour pictures are shown.
       uniform vec2 suit;
+      uniform vec3 accent;
       vec2 gAt(vec3 p, vec2 r, float eyeX) {
         vec3 g = normalize(lamp - p) + normalize(vec3(eyeX, 0.0, distance) - p);
         return vec2(-g.x * r.y + g.y * r.x, dot(g.xy, r));
@@ -168,7 +172,7 @@ export function zonesMaterial(initialCropMap: Texture | null = null): ShaderMate
       void main() {
         float c = cos(phi), s = sin(phi);
         vec2 q = vec2(at.x * c - at.y * s, at.x * s + at.y * c);
-        vec4 violet = vec4(0.565, 0.27, 0.976, 1.0);
+        vec4 violet = vec4(accent, 1.0);
         if (hasCrop > 0.5) {
           float across = max(2.0 * outer, 1e-4);
           vec2 cuv = vec2(q.x, -q.y) / across + 0.5;

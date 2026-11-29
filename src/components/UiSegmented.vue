@@ -15,4 +15,7 @@ button { flex: 1; height: 24px; white-space: nowrap; border: 0; border-radius: 4
 button:hover:not(:disabled) { background-image: linear-gradient(var(--oc-bg-hover), var(--oc-bg-hover)); }
 .on { background: var(--oc-bg-raised); color: var(--oc-fg-default); }
 button:disabled { opacity: var(--oc-opacity-disabled); cursor: default; }
+/* On a light page the choice is lifted out of a grey track. */
+:global([data-theme='light']) .seg { background: var(--oc-bg-raised); }
+:global([data-theme='light']) .on { background: var(--oc-bg-surface); box-shadow: var(--oc-shadow-sm); }
 </style>

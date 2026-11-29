@@ -496,5 +496,19 @@
   "wizard.savedHere": "Saved locally",
   "wizard.fromLibrary": "From the library",
   "wizard.newer": "A newer version is available and will be used",
-  "wizard.libraryEmpty": "No templates in the library yet"
+  "wizard.libraryEmpty": "No templates in the library yet",
+  "settings.appearance": "Appearance",
+  "settings.theme": "Theme",
+  "settings.themeSystem": "System",
+  "settings.themeLight": "Light",
+  "settings.themeDark": "Dark",
+  "settings.accent": "Accent colour",
+  "settings.accentCustom": "Custom colour",
+  "settings.accentName.violet": "Violet",
+  "settings.accentName.blue": "Blue",
+  "settings.accentName.cyan": "Cyan",
+  "settings.accentName.green": "Green",
+  "settings.accentName.amber": "Amber",
+  "settings.accentName.orange": "Orange",
+  "settings.accentName.pink": "Pink"
 }

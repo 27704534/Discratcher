@@ -17,6 +17,7 @@ import {
   type PerspectiveCamera,
   type Raycaster,
 } from 'three'
+import { themeColor, tint } from '../theme'
 
 export type CornerHandleKind = 'tl' | 'tr' | 'br' | 'bl'
 export type EdgeHandleKind = 'l' | 'r' | 't' | 'b'
@@ -37,8 +38,6 @@ export interface PictureFrameTarget {
   rotationDeg: number
 }
 
-const ACCENT_HEX = 0x9045f9
-const HOVER_HEX = 0xae79fb
 const FILL_HEX = 0xffffff
 const FRAME_Z_LIFT = 0.04
 const MIN_HANDLE_MM = 1.4
@@ -79,12 +78,11 @@ export function createPictureFrame(groupFor: (positionId: string) => Group) {
 
   // Transparent like the pictures: three draws every opaque thing before any transparent one,
   // whatever `renderOrder` says, so an opaque frame would sit under the other pictures.
-  const lineMat = new LineBasicMaterial({
-    color: ACCENT_HEX,
+  const lineMat = tint(new LineBasicMaterial({
     transparent: true,
     depthTest: false,
     depthWrite: false,
-  })
+  }), '--oc-accent')
   const fillMat = new MeshBasicMaterial({
     color: FILL_HEX,
     transparent: true,
@@ -138,7 +136,7 @@ export function createPictureFrame(groupFor: (positionId: string) => Group) {
   ): HandleVisual {
     const group = new Group()
     const borderMat = new MeshBasicMaterial({
-      color: ACCENT_HEX,
+      color: themeColor('--oc-accent'),
       transparent: true,
       side: DoubleSide,
       depthTest: false,
@@ -192,7 +190,7 @@ export function createPictureFrame(groupFor: (positionId: string) => Group) {
       const boost = h.kind === hovered ? 1.15 : 1
       const s = handleSize * boost
       h.group.scale.set(s, s, 1)
-      h.borderMat.color.setHex(h.kind === hovered ? HOVER_HEX : ACCENT_HEX)
+      h.borderMat.color.setHex(themeColor(h.kind === hovered ? '--oc-fg-accent' : '--oc-accent'))
     }
   }
 

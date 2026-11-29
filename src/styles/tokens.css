@@ -1,4 +1,5 @@
-/* Values follow the OpenCard design system (default dark theme). */
+/* Values follow the OpenCard design system: dark by default, light below. Everything that
+   follows from the accent is set over these by `src/theme.ts`. */
 :root {
   color-scheme: dark;
   --oc-bg-base: #1e1e1e;
@@ -30,6 +31,11 @@
   --oc-fg-success: #3fb950;
   --oc-fg-warning: #d29922;
   --oc-fg-danger: #f85149;
+  /* Behind the pages, where the disc is lit. */
+  --oc-bg-stage: #060607;
+  /* A switch's knob while off. */
+  --oc-knob: #cccccc;
+  --oc-stage-text-shadow: 0 1px 14px rgba(0, 0, 0, 0.8);
   --oc-space-2xs: 4px;
   --oc-space-xs: 6px;
   --oc-space-sm: 8px;
@@ -61,4 +67,35 @@
   --oc-ease: cubic-bezier(0.2, 0, 0, 1);
   --oc-font-sans: 'SF Pro Text', 'Inter', 'PingFang SC', 'Microsoft YaHei UI', 'Noto Sans CJK SC', sans-serif;
   --oc-font-mono: 'SF Mono', 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --oc-bg-base: #f5f6fb;
+  --oc-bg-block: #fbfbfd;
+  --oc-bg-surface: #ffffff;
+  --oc-bg-raised: #eef0f6;
+  --oc-bg-input: #eceef4;
+  --oc-knob: #ffffff;
+  --oc-bg-hover: rgba(31, 36, 48, 0.05);
+  --oc-bg-danger-subtle: rgba(209, 67, 67, 0.1);
+  --oc-bg-warning-subtle: rgba(183, 126, 24, 0.1);
+  --oc-bg-success-subtle: rgba(31, 157, 104, 0.1);
+  --oc-bg-glass: rgba(255, 255, 255, 0.72);
+  --oc-bg-modal-backdrop: rgba(31, 36, 48, 0.38);
+  --oc-border-default: #dfe2ee;
+  --oc-border-muted: #e8eaf2;
+  --oc-border-strong: #c9cedd;
+  --oc-fg-strong: #11141c;
+  --oc-fg-default: #1f2430;
+  --oc-fg-muted: #6d7487;
+  --oc-fg-subtle: #a0a6b7;
+  --oc-fg-success: #1f9d68;
+  --oc-fg-warning: #b77e18;
+  --oc-fg-danger: #cf4444;
+  --oc-bg-stage: #e9ebf1;
+  --oc-stage-text-shadow: 0 1px 14px rgba(255, 255, 255, 0.9);
+  --oc-shadow-sm: 0 1px 2px rgba(31, 36, 48, 0.1);
+  --oc-shadow-md: 0 4px 12px rgba(31, 36, 48, 0.14);
+  --oc-shadow-lg: 0 10px 28px rgba(31, 36, 48, 0.18);
 }

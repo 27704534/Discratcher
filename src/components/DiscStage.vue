@@ -14,6 +14,7 @@ import { layerExtent } from '../layers'
 import { useComposition } from '../stores/composition'
 import { useProcess } from '../stores/process'
 import { useStudio } from '../stores/studio'
+import { scheme } from '../theme'
 
 interface Pose {
   x: number
@@ -242,6 +243,9 @@ function snap() {
   updateLens()
 }
 
+// A still disc is drawn again when the room turns light or dark.
+watch(scheme, snap)
+
 watch(() => look.value.code, (code) => {
   if (fading) {
     renderer?.swapEtch()
@@ -302,7 +306,7 @@ onBeforeUnmount(() => {
 .lens { position: absolute; left: 0; top: 0; width: 200px; height: 200px; opacity: 0; visibility: hidden; pointer-events: none; will-change: transform; }
 .lens canvas { position: relative; width: 100%; height: 100%; display: block; border-radius: 50%; border: 3px solid rgba(235, 235, 245, 0.85); box-shadow: 0 10px 34px rgba(0, 0, 0, 0.55), inset 0 0 22px rgba(0, 0, 0, 0.45); background: #0b0b10; box-sizing: border-box; }
 /* A glow that runs round the rim: a blurred band of the accent colours, turning slowly. */
-.lens::before { content: ''; position: absolute; inset: -9px; border-radius: 50%; background: conic-gradient(rgba(144, 69, 249, 0), #9045f9 15%, #8fb7ff 35%, #8ff0dc 50%, #9045f9 65%, rgba(144, 69, 249, 0) 85%); filter: blur(7px); opacity: 1; animation: lens-flow 3.2s linear infinite; }
+.lens::before { content: ''; position: absolute; inset: -9px; border-radius: 50%; background: conic-gradient(transparent, var(--oc-accent) 15%, #8fb7ff 35%, #8ff0dc 50%, var(--oc-accent) 65%, transparent 85%); filter: blur(7px); opacity: 1; animation: lens-flow 3.2s linear infinite; }
 @keyframes lens-flow { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .lens::before { animation: none; } }
 /* The handle, running down and to the right from the rim. */

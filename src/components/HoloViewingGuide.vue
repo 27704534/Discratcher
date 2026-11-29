@@ -45,7 +45,8 @@ import {
   ConeGeometry,
 } from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { retint, themeColor, themeTick, tintByColour } from '../theme'
 import { DEFAULT_TRANSFORM_TILT_DEG, LAMP_RIGHT_CM, LAMP_UP_CM } from '../holo/constants'
 import type { HoloMode } from '../holo/scene'
 import { t } from '../i18n'
@@ -65,14 +66,9 @@ const altText = computed(() =>
     : t('holo.guideAlt', { right: LAMP_RIGHT_CM, up: LAMP_UP_CM }),
 )
 
-// --oc-* tokens (WebGL needs numbers).
-const ACCENT = 0x9045f9
-const FG_ACCENT = 0xae79fb
-const FG = 0xcccccc
-const MUTED = 0x868686
-const SUBTLE = 0x606060
-const RAISED = 0x323232
-const SURFACE = 0x282828
+// --oc-* tokens as numbers for WebGL, read when the scene is built and followed after.
+const TOKENS = ['--oc-accent', '--oc-fg-accent', '--oc-fg-default', '--oc-fg-muted', '--oc-fg-subtle', '--oc-bg-raised', '--oc-bg-surface'] as const
+let [ACCENT, FG_ACCENT, FG, MUTED, SUBTLE, RAISED, SURFACE] = TOKENS.map(() => 0)
 
 const DISC_R = 6
 const HOLE_R = 0.75
@@ -95,6 +91,7 @@ let renderer: WebGLRenderer | null = null
 let controls: OrbitControls | null = null
 let observer: ResizeObserver | null = null
 let frame = 0
+let stopTint: (() => void) | null = null
 const disposables: { dispose(): void }[] = []
 
 function keep<T extends { dispose(): void }>(x: T): T {
@@ -217,7 +214,10 @@ onMounted(() => {
   sun.position.set(40, 60, 50)
   scene.add(sun)
   camera.lookAt(target)
+  ;[ACCENT, FG_ACCENT, FG, MUTED, SUBTLE, RAISED, SURFACE] = TOKENS.map(themeColor)
   const { spin } = build(scene, !isTransform.value)
+  tintByColour(scene, TOKENS)
+  stopTint = watch(themeTick, () => retint(scene))
 
   controls = new OrbitControls(camera, renderer.domElement)
   controls.target.copy(target)
@@ -263,6 +263,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   cancelAnimationFrame(frame)
+  stopTint?.()
   observer?.disconnect()
   controls?.dispose()
   for (const d of disposables) d.dispose()

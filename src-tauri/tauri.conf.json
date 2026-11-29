@@ -18,8 +18,7 @@
         "minWidth": 1080,
         "minHeight": 680,
         "decorations": false,
-        "backgroundColor": "#1E1E1E",
-        "theme": "Dark"
+        "backgroundColor": "#1E1E1E"
       }
     ],
     "security": {

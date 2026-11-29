@@ -89,6 +89,6 @@ onBeforeUnmount(() => clearTimeout(poll))
 .rail button:hover { background-color: var(--oc-bg-hover); }
 .rail button.on { background-color: var(--oc-bg-active); color: var(--oc-fg-accent); }
 .rail .bottom { margin-top: auto; }
-.content { position: relative; flex: 1; min-width: 0; display: flex; background: #060607; }
+.content { position: relative; flex: 1; min-width: 0; display: flex; background: var(--oc-bg-stage); }
 .content > :not(canvas, .lens) { position: relative; }
 </style>

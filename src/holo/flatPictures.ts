@@ -18,6 +18,7 @@ import {
   Vector4,
   type Texture,
 } from 'three'
+import { tint } from '../theme'
 import { layerBox, layerExtent } from '../layers'
 import { RING_GLSL } from '../ringMap'
 import type { HoloImage, HoloPosition, Placed } from './scene'
@@ -156,7 +157,7 @@ export function createFlatPictures(groupFor: (positionId: string) => Group, redr
   const loader = new TextureLoader()
   const square = new BufferGeometry().setAttribute('position', new Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3))
   // Transparent, so `renderOrder` puts it over the (transparent) pictures.
-  const outlineMaterial = new LineBasicMaterial({ color: 0x9045f9, transparent: true, depthTest: false })
+  const outlineMaterial = tint(new LineBasicMaterial({ transparent: true, depthTest: false }), '--oc-accent')
   const plane = new PlaneGeometry(1, 1)
 
   function drop(id: string, e: Entry) {

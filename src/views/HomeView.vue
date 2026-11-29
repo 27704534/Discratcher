@@ -36,9 +36,11 @@ const s = useStudio()
 .hero { position: relative; display: flex; flex-direction: column; align-items: flex-start; padding-left: var(--oc-page-gutter); pointer-events: none; }
 .hero > * { pointer-events: auto; }
 .welcome { color: var(--oc-fg-muted); font-size: var(--oc-text-lg); letter-spacing: 0.14em; }
-h1 { display: flex; align-items: baseline; height: calc(var(--big) * 1.24); margin: var(--oc-space-xs) 0 var(--oc-space-md) -0.04em; font-family: 'SF Pro Display', var(--oc-font-sans); font-size: var(--big); font-weight: 600; line-height: 1.24; letter-spacing: -0.035em; color: #f5f5f7; text-shadow: 0 2px 30px rgba(0, 0, 0, 0.75); }
+h1 { display: flex; align-items: baseline; height: calc(var(--big) * 1.24); margin: var(--oc-space-xs) 0 var(--oc-space-md) -0.04em; font-family: 'SF Pro Display', var(--oc-font-sans); font-size: var(--big); font-weight: 600; line-height: 1.24; letter-spacing: -0.035em; color: var(--oc-fg-strong); text-shadow: var(--oc-stage-text-shadow); }
 .mark { width: 0.55em; height: 0.71em; margin-right: 0.02em; }
-.sc { background: linear-gradient(100deg, #c9a6ff, #8fb7ff 55%, #8ff0dc); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.sc { background: linear-gradient(100deg, color-mix(in srgb, var(--oc-accent) 45%, #ffffff), #8fb7ff 55%, #8ff0dc); -webkit-background-clip: text; background-clip: text; color: transparent; }
+/* Pale on the dark room, deep on the light one. */
+:global([data-theme='light']) .sc { background-image: linear-gradient(100deg, var(--oc-accent), #2f6fe4 55%, #0f9a83); }
 .di, .rest { animation: 8s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
 .di { animation-name: grow-first; }
 .rest { animation-name: grow-last; }
@@ -51,7 +53,7 @@ h1 { display: flex; align-items: baseline; height: calc(var(--big) * 1.24); marg
   0%, 42%, 100% { font-size: var(--small); opacity: 0.38; }
   50%, 92% { font-size: var(--big); opacity: 1; }
 }
-.lede { max-width: 26em; color: var(--oc-fg-default); font-size: var(--oc-text-lg); line-height: 1.6; text-shadow: 0 1px 14px rgba(0, 0, 0, 0.8); }
+.lede { max-width: 26em; color: var(--oc-fg-default); font-size: var(--oc-text-lg); line-height: 1.6; text-shadow: var(--oc-stage-text-shadow); }
 .actions { display: flex; gap: var(--oc-space-sm); margin-top: 28px; }
 .specs { position: absolute; left: var(--oc-page-gutter); bottom: 28px; display: flex; margin: 0; }
 .specs div { display: flex; flex-direction: column; gap: 2px; padding: 0 var(--oc-space-lg); border-left: 1px solid var(--oc-border-muted); }
