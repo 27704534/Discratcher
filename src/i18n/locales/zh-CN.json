@@ -498,5 +498,6 @@
   "wizard.folderTaken": "这个位置已有同名文件夹，请换个名称",
   "holo.submitTemplate": "投稿到社区",
   "holo.submitNoPicture": "无法截取预览图，请切到编辑视图再试",
-  "holo.submitReady": "投稿包已导出：把它拖进刚打开的网页表单，再提交"
+  "holo.submitReady": "投稿包已导出：把它拖进刚打开的网页表单，再提交",
+  "wizard.saveFailed": "无法在这个位置保存设计，请换个位置"
 }

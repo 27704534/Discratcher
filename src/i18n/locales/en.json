@@ -498,5 +498,6 @@
   "wizard.folderTaken": "A folder of that name is already there; pick another name",
   "holo.submitTemplate": "Submit to the community",
   "holo.submitNoPicture": "Couldn't capture a preview; switch to the edit view and try again",
-  "holo.submitReady": "Package exported: drop it into the form that just opened, then submit"
+  "holo.submitReady": "Package exported: drop it into the form that just opened, then submit",
+  "wizard.saveFailed": "Couldn't save the design there; pick another location"
 }

@@ -2796,10 +2796,11 @@ async function startDesign(start: DesignStart, target: DesignTarget) {
     await applyLoadedScene(validateScene(opened.scene), null)
   }
   if (target.description) scene.value.description = target.description
+  draftName.value = target.name
+  // Saved first, so a folder that cannot be written keeps the dialog open.
+  if (!(await commitSaveDesign(target.dir, target.location))) throw t('wizard.saveFailed')
   wizardOpen.value = false
   enterDesign()
-  draftName.value = target.name
-  await commitSaveDesign(target.dir, target.location)
 }
 
 async function applyLoadedScene(loaded: HoloScene, dir: string | null) {
