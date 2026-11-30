@@ -3,10 +3,12 @@
     <TitleBar />
     <div class="body">
       <nav class="rail" :aria-label="t('nav.label')" data-tooltip-placement="right" data-tooltip-group>
-        <button v-for="n in nav" :key="n.id" type="button" :class="{ on: n.id === active }" :aria-label="n.label" :aria-current="n.id === active ? 'page' : undefined" :data-tooltip="n.label" @click="s.view = n.id">
-          <UiIcon :path="n.icon" :size="20" />
-        </button>
-        <button type="button" class="bottom" :class="{ on: active === 'settings' }" :aria-label="t('nav.settings')" :aria-current="active === 'settings' ? 'page' : undefined" :data-tooltip="t('nav.settings')" @click="s.view = 'settings'">
+        <TransitionGroup name="rail-item">
+          <button v-for="n in nav" :key="n.id" type="button" :class="{ on: n.id === s.view }" :aria-label="n.label" :aria-current="n.id === s.view ? 'page' : undefined" :data-tooltip="n.label" @click="s.view = n.id">
+            <UiIcon :path="n.icon" :size="20" />
+          </button>
+        </TransitionGroup>
+        <button type="button" class="bottom" :class="{ on: s.view === 'settings' }" :aria-label="t('nav.settings')" :aria-current="s.view === 'settings' ? 'page' : undefined" :data-tooltip="t('nav.settings')" @click="s.view = 'settings'">
           <UiIcon :path="mdiCogOutline" :size="20" />
         </button>
       </nav>
@@ -25,7 +27,7 @@
 </template>
 
 <script setup lang="ts">
-import { mdiBookshelf, mdiCogOutline, mdiHomeOutline, mdiProgressPencil, mdiRulerSquareCompass } from '@mdi/js'
+import { mdiAlertCircleOutline, mdiBookshelf, mdiCheckCircleOutline, mdiCogOutline, mdiHomeOutline, mdiProgressClock, mdiProgressPencil, mdiRulerSquareCompass } from '@mdi/js'
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { t } from './i18n'
 import DiscStage from './components/DiscStage.vue'
@@ -58,14 +60,20 @@ watch(
     if (v === 'holo') holoVisited.value = true
   },
 )
+// A job has a page of its own in the rail: it joins when the page opens, stays while the
+// job runs and after it ends, and leaves once the user has seen how it ended. A page left
+// before its job was started leaves with it.
+const jobIcon = computed(() => {
+  if (process.status === 'confirm') return s.view === 'process' ? mdiProgressClock : null
+  return { running: mdiProgressClock, done: mdiCheckCircleOutline, failed: mdiAlertCircleOutline, idle: null }[process.status]
+})
 const nav = computed<{ id: View; label: string; icon: string }[]>(() => [
   { id: 'home', label: t('nav.home'), icon: mdiHomeOutline },
   { id: 'models', label: t('nav.models'), icon: mdiBookshelf },
   { id: 'calibrate', label: t('nav.calibrate'), icon: mdiRulerSquareCompass },
   { id: 'holo', label: t('nav.holo'), icon: mdiProgressPencil },
+  ...(jobIcon.value && process.request ? [{ id: 'process' as View, label: process.request.title, icon: jobIcon.value }] : []),
 ])
-// The process page belongs to whichever page started it.
-const active = computed(() => (s.view === 'process' ? s.origin : s.view))
 let poll = 0
 onMounted(async () => {
   await s.refreshPresets()
@@ -84,11 +92,13 @@ onBeforeUnmount(() => clearTimeout(poll))
 <style scoped>
 .shell { height: 100%; display: flex; flex-direction: column; }
 .body { flex: 1; min-height: 0; display: flex; }
-.rail { width: var(--oc-rail-width); flex: none; padding: var(--oc-space-xs); display: flex; flex-direction: column; gap: var(--oc-space-xs); background: var(--oc-bg-block); border-right: 1px solid var(--oc-border-muted); }
-.rail button { width: var(--oc-size-lg); height: var(--oc-size-lg); flex: none; border: 0; padding: 0; border-radius: var(--oc-radius-control); background: transparent; color: var(--oc-fg-muted); display: grid; place-items: center; transition: background-color var(--oc-duration) var(--oc-ease), color var(--oc-duration) var(--oc-ease); }
+.rail { width: var(--oc-rail-width); flex: none; padding: var(--oc-space-xs); display: flex; flex-direction: column; background: var(--oc-bg-block); border-right: 1px solid var(--oc-border-muted); }
+.rail button { width: var(--oc-size-lg); min-height: var(--oc-size-lg); max-height: var(--oc-size-lg); margin-bottom: var(--oc-space-xs); flex: none; overflow: hidden; border: 0; padding: 0; border-radius: var(--oc-radius-control); background: transparent; color: var(--oc-fg-muted); display: grid; place-items: center; transition: background-color var(--oc-duration) var(--oc-ease), color var(--oc-duration) var(--oc-ease), opacity var(--oc-duration-layout) var(--oc-ease), min-height var(--oc-duration-layout) var(--oc-ease), max-height var(--oc-duration-layout) var(--oc-ease), margin-bottom var(--oc-duration-layout) var(--oc-ease); }
+/* A page joining or leaving the rail grows from nothing, as in OpenCard. */
+.rail .rail-item-enter-from, .rail .rail-item-leave-to { min-height: 0; max-height: 0; margin-bottom: 0; opacity: 0; }
 .rail button:hover { background-color: var(--oc-bg-hover); }
 .rail button.on { background-color: var(--oc-bg-active); color: var(--oc-fg-accent); }
-.rail .bottom { margin-top: auto; }
+.rail .bottom { margin-top: auto; margin-bottom: 0; }
 .content { position: relative; flex: 1; min-width: 0; display: flex; background: var(--oc-bg-stage); }
 .content > :not(canvas, .lens) { position: relative; }
 </style>

@@ -301,7 +301,8 @@ export const useProcess = defineStore('process', () => {
       percent.value = 100
       if (req.revealStep != null) written.value = 1
       message.value = req.doneMessage ?? t('process.finished')
-      if (req.autoClose || s.view !== 'process') close()
+      // A job that ended while the user was elsewhere waits in the rail for them to look.
+      if (req.autoClose) close()
       burned.value = wrote
       if (burned.value) req.onBurned?.()
       req.onDone?.()

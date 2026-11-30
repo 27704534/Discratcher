@@ -150,7 +150,6 @@ export const useStudio = defineStore('studio', () => {
   // Every route into a page is recorded, so one back button serves the whole app.
   const trail = ref<View[]>([])
   const canBack = computed(() => trail.value.length > 0)
-  const origin = computed(() => trail.value[trail.value.length - 1] ?? 'home')
   let returning = false
   watch(
     view,
@@ -235,5 +234,5 @@ export const useStudio = defineStore('studio', () => {
     }
   }
 
-  return { view, drives, driveStuck, driveBusy, presets, driveKey, presetId, drive, preset, config, designLocation, error, job, carve, holo, carveReady, canBack, origin, back, pendingCode, discPreview, discZoom, discPan, discRendered, codeFocus, keyOf, refreshDrives, refreshPresets, run }
+  return { view, drives, driveStuck, driveBusy, presets, driveKey, presetId, drive, preset, config, designLocation, error, job, carve, holo, carveReady, canBack, back, pendingCode, discPreview, discZoom, discPan, discRendered, codeFocus, keyOf, refreshDrives, refreshPresets, run }
 })
