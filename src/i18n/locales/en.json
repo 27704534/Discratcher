@@ -554,7 +554,7 @@
   "tuner.backPool": "Glow",
   "tuner.backDefault": "Restore default background",
   "settings.languageSystem": "System",
-  "settings.languageHint": "You can use someone else's language file: put it in the languages folder and reload. Anything it leaves out keeps its base language.",
+  "settings.languageHint": "Custom language files are supported; untranslated entries use the base language.",
   "settings.localeRefresh": "Reload language files",
   "settings.localeFolder": "Open languages folder",
   "settings.localeInvalid": "These language files could not be read: {files}",
