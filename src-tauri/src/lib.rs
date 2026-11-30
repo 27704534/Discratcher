@@ -316,20 +316,28 @@ struct UserLocaleFile {
 const MAX_LOCALE_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_LOCALE_FILES: usize = 64;
 
+/// The starting point for a translation, kept in the folder and written again on every read
+/// so it always holds every string. Its name starts with `_`, so it is never offered as a
+/// language itself: people copy it and translate the copy.
+const LOCALE_TEMPLATE: &str = "_template.json";
+
 #[tauri::command]
-fn user_locales(app: AppHandle) -> Result<UserLocales, String> {
+fn user_locales(app: AppHandle, template: String) -> Result<UserLocales, String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("locales");
     // Made at once, so there is a folder to open and drop files into.
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut problems = Vec::new();
+    if let Err(e) = write_atomic(&dir.join(LOCALE_TEMPLATE), template.as_bytes()) {
+        problems.push(format!("{LOCALE_TEMPLATE}: {e}"));
+    }
     let mut names: Vec<String> = std::fs::read_dir(&dir)
         .map_err(|e| e.to_string())?
         .filter_map(|e| e.ok())
         .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
         .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|n| n.ends_with(".json") && n.len() > 5)
+        .filter(|n| n.ends_with(".json") && n.len() > 5 && !n.starts_with('_'))
         .collect();
     names.sort();
-    let mut problems = Vec::new();
     if names.len() > MAX_LOCALE_FILES {
         problems.push(format!("only the first {MAX_LOCALE_FILES} files are read"));
         names.truncate(MAX_LOCALE_FILES);

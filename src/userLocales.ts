@@ -3,6 +3,7 @@
 // and translate it), or says which shipped language it starts from:
 //   { "base": "en", "messages": { "burn.start": "Start burning" } }
 // with "keys" as a base showing every key's own name, for finding where a string is used.
+// The folder always holds _template.json, every string in English, to copy and translate.
 // Either way a file only rewrites strings the app has: a key it does not know is ignored,
 // and what a file leaves out keeps its base's text.
 import { ref } from 'vue'
@@ -47,6 +48,19 @@ export function parseLocale(content: string): Record<string, string> | string {
   return merged
 }
 
+/** The file people copy to make a language: every string, in English, over an English base. */
+function template() {
+  const messages = { ...builtinDictionary('en') }
+  delete messages._name
+  const file = {
+    _readme: 'Copy this file and rename the copy, e.g. fr.json; then translate the strings under "messages" and set "name". Discratcher rewrites this file each time it reads the folder. Strings left out or unchanged keep the base language.',
+    base: 'en',
+    name: 'My language',
+    messages,
+  }
+  return `${JSON.stringify(file, null, 2)}\n`
+}
+
 let warnedMissing: string | null = null
 
 /** Reads the folder again: a file just put there can be chosen at once, and one taken
@@ -54,7 +68,7 @@ let warnedMissing: string | null = null
 export async function reloadUserLocales() {
   let found: UserLocales
   try {
-    found = await call<UserLocales>('user_locales')
+    found = await call<UserLocales>('user_locales', { template: template() })
   } catch {
     return
   }
