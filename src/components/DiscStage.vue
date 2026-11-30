@@ -153,8 +153,10 @@ function carvePose(fallback: Pose): Pose {
 function poseFor(aspect: number): Pose {
   const hero: Pose = { x: aspect * 0.62, y: 0.02, scale: 1, tiltX: -0.42, tiltY: -0.52, dim: 1, fx: 1, lean: 0.2, spin: IDLE_SPIN }
   switch (s.view) {
-    case 'models':
     case 'calibrate':
+      // Lying low in the middle, seen steeply from above, under the page's few controls.
+      return { x: 0, y: -0.95, scale: 1.25, tiltX: -1.15, tiltY: 0, dim: 0.62, fx: 1, lean: 0.1, spin: IDLE_SPIN }
+    case 'models':
       // Typing a code turns the disc to face the reader, moved to the middle and enlarged
       // so the stamped ring is what the field is about.
       // The disc stays put; a magnifier does the pointing (see updateLens).
