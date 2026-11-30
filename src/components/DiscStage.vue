@@ -15,7 +15,7 @@ import { useComposition } from '../stores/composition'
 import { useProcess } from '../stores/process'
 import { useStudio } from '../stores/studio'
 import { scheme } from '../theme'
-import { poseTuner } from '../devPose'
+import { hexToRgb, poseTuner, rgbToHex, tunable, type PoseTune } from '../discPose'
 
 interface Pose {
   x: number
@@ -182,17 +182,39 @@ function aim(e: PointerEvent) {
 }
 const release = () => (target = null)
 
-/** The page's pose, with the dev tuner's values on top while it is open. */
-function tunedPose(aspect: number): Pose {
+/** A pose with what the tuner can also set: pointer response and the face's colouring. */
+interface Tuned extends Pose {
+  follow: number
+  sway: number
+  /** Replaces the disc's own pitch and, by dyeMix, its dye; null leaves them be. */
+  pitch: number | null
+  dye: [number, number, number] | null
+  dyeMix: number
+}
+
+/** The page's pose, with a saved one in its place, and the tuner's live values over both
+ *  while it is open. */
+function tunedPose(aspect: number): Tuned {
   const pose = poseFor(aspect)
-  if (!import.meta.env.DEV || !poseTuner.open) return pose
-  if (!poseTuner.tune) {
-    const { x, y, scale, tiltX, tiltY, dim, lean } = pose
-    poseTuner.base = { xShare: x / aspect, y, scale, tiltX, tiltY, dim, lean }
-    poseTuner.tune = { ...poseTuner.base }
+  const plain: Tuned = { ...pose, follow: POSE_RATE, sway: 1, pitch: null, dye: null, dyeMix: 0 }
+  if (!tunable(s.view)) return plain
+  const p = poseTuner.open ? poseTuner.tune ?? startTuning(pose, aspect) : poseTuner.saved[s.view]
+  if (!p) return plain
+  const { xShare, dyeColor, spin, ...rest } = p
+  // A running burn keeps its fast turn: that is what says the laser is at work.
+  return { ...pose, ...rest, x: xShare * aspect, spin: pose.spin === BURN_SPIN ? pose.spin : spin, dye: hexToRgb(dyeColor) }
+}
+
+/** The sliders start from what the page shows now. */
+function startTuning(pose: Pose, aspect: number): PoseTune {
+  const own = poseTuner.saved[s.view] ?? {
+    xShare: pose.x / aspect, y: pose.y, scale: pose.scale, tiltX: pose.tiltX, tiltY: pose.tiltY,
+    lean: pose.lean, follow: POSE_RATE, sway: 1, dim: pose.dim, fx: pose.fx, spin: pose.spin,
+    pitch: look.value.pitch, dyeColor: rgbToHex(look.value.dye), dyeMix: 0,
   }
-  const { xShare, ...rest } = poseTuner.tune
-  return { ...pose, ...rest, x: xShare * aspect }
+  poseTuner.base = { ...own }
+  poseTuner.tune = { ...own }
+  return poseTuner.tune
 }
 
 function advance(now: number, dt: number) {
@@ -214,21 +236,23 @@ function advance(now: number, dt: number) {
   state.dim += (pose.dim - state.dim) * k
   state.fx += (pose.fx - state.fx) * k
 
-  const t = target ?? { x: 0.3 + 0.35 * Math.sin(now / 5200), y: 0.5 * Math.cos(now / 4100) }
-  leanX += (-t.y * pose.lean - leanX) * k
-  leanY += (t.x * pose.lean - leanY) * k
-  state.tiltX += (pose.tiltX + leanX - state.tiltX) * k
-  state.tiltY += (pose.tiltY + leanY - state.tiltY) * k
-  state.pointerX += (t.x - state.pointerX) * k
-  state.pointerY += (t.y - state.pointerY) * k
+  const kFollow = 1 - Math.exp(-dt * pose.follow)
+  const t = target ?? { x: (0.3 + 0.35 * Math.sin(now / 5200)) * pose.sway, y: 0.5 * Math.cos(now / 4100) * pose.sway }
+  leanX += (-t.y * pose.lean - leanX) * kFollow
+  leanY += (t.x * pose.lean - leanY) * kFollow
+  state.tiltX += (pose.tiltX + leanX - state.tiltX) * kFollow
+  state.tiltY += (pose.tiltY + leanY - state.tiltY) * kFollow
+  state.pointerX += (t.x - state.pointerX) * kFollow
+  state.pointerY += (t.y - state.pointerY) * kFollow
 
   spinSpeed += (pose.spin - spinSpeed) * kSpin
   state.spin += spinSpeed * dt + Math.hypot(dx, dy) * ROLL_PER_UNIT
   state.time = now / 1000
 
   const l = look.value
-  state.dye = state.dye.map((v, i) => v + (l.dye[i] - v) * kLook) as DiscState['dye']
-  state.pitch += (l.pitch - state.pitch) * kLook
+  const dye = pose.dye ? l.dye.map((v, i) => v + (pose.dye![i] - v) * pose.dyeMix) : l.dye
+  state.dye = state.dye.map((v, i) => v + (dye[i] - v) * kLook) as DiscState['dye']
+  state.pitch += ((pose.pitch ?? l.pitch) - state.pitch) * kLook
   state.seed += (l.seed - state.seed) * kLook
   state.art = placement()
   state.artMix += ((hasArt.value && (s.view === 'carve' || revealing()) ? 1 : 0) - state.artMix) * kArt
@@ -301,7 +325,8 @@ onMounted(() => {
   observer.observe(canvas.value!)
   renderer.resize()
   const box = canvas.value!.getBoundingClientRect()
-  Object.assign(state, poseFor(box.width / Math.max(box.height, 1)))
+  const { x, y, scale, tiltX, tiltY, dim, fx } = tunedPose(box.width / Math.max(box.height, 1))
+  Object.assign(state, { x, y, scale, tiltX, tiltY, dim, fx })
   renderer.draw(state)
   last = performance.now()
   if (reduced) return

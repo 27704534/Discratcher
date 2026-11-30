@@ -22,7 +22,7 @@
         <SettingsView v-if="s.view === 'settings'" />
         <ProcessView v-if="s.view === 'process'" />
       </main>
-      <component :is="DevPosePanel" v-if="DevPosePanel && poseTuner.open" />
+      <DiscPosePanel v-if="poseTuner.unlocked && poseTuner.open" />
     </div>
   </div>
 </template>
@@ -33,7 +33,7 @@ import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch 
 import { t } from './i18n'
 import DiscStage from './components/DiscStage.vue'
 import TitleBar from './components/TitleBar.vue'
-import { poseTuner } from './devPose'
+import { poseTuner } from './discPose'
 import UiIcon from './components/UiIcon.vue'
 import { useProcess } from './stores/process'
 import { useStudio, type View } from './stores/studio'
@@ -47,8 +47,8 @@ import SettingsView from './views/SettingsView.vue'
 
 // Lazy-loaded so Three.js is split into its own chunk and never slows app startup.
 const HoloView = defineAsyncComponent(() => import('./views/HoloView.vue'))
-// Dev builds only: the decorative disc's pose tuner, left out of a release build entirely.
-const DevPosePanel = import.meta.env.DEV ? defineAsyncComponent(() => import('./components/DevPosePanel.vue')) : null
+// The decorative disc's pose tuner, a hidden extra: loaded only once someone opens it.
+const DiscPosePanel = defineAsyncComponent(() => import('./components/DiscPosePanel.vue'))
 
 /** Often enough that inserting a disc feels noticed, with no refresh button to press. */
 const DRIVE_POLL_MS = 3000
