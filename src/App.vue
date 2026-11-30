@@ -27,7 +27,7 @@
 </template>
 
 <script setup lang="ts">
-import { mdiAlertCircleOutline, mdiBookshelf, mdiCheckCircleOutline, mdiCogOutline, mdiHomeOutline, mdiProgressClock, mdiProgressPencil, mdiRulerSquareCompass } from '@mdi/js'
+import { mdiAlertCircleOutline, mdiBookshelf, mdiCheckCircleOutline, mdiCogOutline, mdiHomeOutline, mdiLaserPointer, mdiProgressPencil, mdiRulerSquareCompass } from '@mdi/js'
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { t } from './i18n'
 import DiscStage from './components/DiscStage.vue'
@@ -64,8 +64,8 @@ watch(
 // job runs and after it ends, and leaves once the user has seen how it ended. A page left
 // before its job was started leaves with it.
 const jobIcon = computed(() => {
-  if (process.status === 'confirm') return s.view === 'process' ? mdiProgressClock : null
-  return { running: mdiProgressClock, done: mdiCheckCircleOutline, failed: mdiAlertCircleOutline, idle: null }[process.status]
+  if (process.status === 'confirm') return s.view === 'process' ? mdiLaserPointer : null
+  return { running: mdiLaserPointer, done: mdiCheckCircleOutline, failed: mdiAlertCircleOutline, idle: null }[process.status]
 })
 const nav = computed<{ id: View; label: string; icon: string }[]>(() => [
   { id: 'home', label: t('nav.home'), icon: mdiHomeOutline },
