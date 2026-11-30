@@ -22,10 +22,11 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
-import { isMock, openInBrowser } from '../api'
-import { contributionUrl } from '../catalog'
+import { call, isMock, openInBrowser } from '../api'
+import { contributionUrl, issueOf } from '../catalog'
 import { t } from '../i18n'
 import { notifyError, notifySuccess } from '../notices'
+import { useStudio } from '../stores/studio'
 import type { DiscGeometryPreset } from '../types'
 import DiscColorField from './DiscColorField.vue'
 import UiButton from './UiButton.vue'
@@ -35,6 +36,7 @@ const BRAND_KEY = 'discratcher.brand'
 
 const props = defineProps<{ preset: DiscGeometryPreset }>()
 const emit = defineEmits<{ close: [] }>()
+const s = useStudio()
 
 const code = ref(props.preset.stamperCode)
 const brand = ref(props.preset.brand || readBrand())
@@ -57,6 +59,11 @@ async function contribute() {
     // Only a convenience for next time.
   }
   try {
+    // What was typed in for the library is this calibration's own from now on.
+    if (issueOf(props.preset.id) == null) {
+      await call('save_preset', { preset: shared })
+      await s.refreshPresets()
+    }
     await openInBrowser(contributionUrl(shared))
     if (isMock) notifySuccess(t('share.mockDone'))
     emit('close')

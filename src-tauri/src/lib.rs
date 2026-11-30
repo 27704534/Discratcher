@@ -726,10 +726,43 @@ fn png_of(data_url: &str) -> Result<Vec<u8>, String> {
     base64::engine::general_purpose::STANDARD.decode(b64).map_err(|e| e.to_string())
 }
 
-/// Keep a saved design's thumbnail, a PNG data URL, in its folder.
+/// Keep a saved design's thumbnails, PNG data URLs, in its folder: as designed, and as seen when solved.
 #[tauri::command]
-async fn design_thumb_save(dir: String, png: String) -> Result<(), String> {
-    blocking(move || disc_core::holo::project::save_thumb(Path::new(&dir), &png_of(&png)?)).await
+async fn design_thumb_save(dir: String, png: String, seen: Option<String>) -> Result<(), String> {
+    blocking(move || {
+        let seen = seen.map(|s| png_of(&s)).transpose()?;
+        disc_core::holo::project::save_thumb(Path::new(&dir), &png_of(&png)?, seen.as_deref())
+    })
+    .await
+}
+
+/// The contributor disc's lotus flower and leaf, made with tools/blender, and its picture of names.
+const THANKS_LOTUS: &[u8] = include_bytes!("../assets/thanks/lotus.obj");
+const THANKS_LEAF: &[u8] = include_bytes!("../assets/thanks/lotus-leaf.obj");
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ThanksKit {
+    picture: String,
+    lotus: String,
+    leaf: String,
+}
+
+/// Lay out the contributor disc's files where a new design takes them from: the two models and
+/// `png`, its picture (a PNG data URL). Saving the design copies them into its folder.
+#[tauri::command]
+async fn thanks_kit(app: AppHandle, png: String) -> Result<ThanksKit, String> {
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("thanks");
+    blocking(move || {
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let put = |name: &str, bytes: &[u8]| -> Result<String, String> {
+            let at = dir.join(name);
+            std::fs::write(&at, bytes).map_err(|e| e.to_string())?;
+            Ok(at.to_string_lossy().into_owned())
+        };
+        Ok(ThanksKit { picture: put("contributors.png", &png_of(&png)?)?, lotus: put("lotus.obj", THANKS_LOTUS)?, leaf: put("lotus-leaf.obj", THANKS_LEAF)? })
+    })
+    .await
 }
 
 /// A development aid: write a PNG data URL into the app's cache and say where.
@@ -854,6 +887,7 @@ pub fn run() {
             design_template_open,
             design_thumb_save,
             dev_image_save,
+            thanks_kit,
             community::community_index,
             community::community_thumb,
             community::community_template_download,

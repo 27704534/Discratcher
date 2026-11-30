@@ -199,6 +199,8 @@ export async function call(cmd: string, a: Record<string, any>): Promise<unknown
     }
     case 'holo_scene_weights':
       return (globalThis as { __weights?: ArrayBuffer }).__weights ?? mockWeights(Number((a.options as { grid: number; stride?: number }).grid) / ((a.options as { stride?: number }).stride ?? 1))
+    case 'thanks_kit':
+      return { picture: a.png, lotus: '/Users/demo/Library/Caches/thanks/lotus.obj', leaf: '/Users/demo/Library/Caches/thanks/lotus-leaf.obj' }
     case 'design_thumb_save':
       return null
     case 'dev_image_save':

@@ -19,7 +19,7 @@
           <div class="small muted">{{ t('holo.recent') }}</div>
           <div v-if="recentDesigns.length" class="stage-list">
             <div
-              v-for="r in recentDesigns"
+              v-for="(r, i) in recentDesigns"
               :key="r.dir"
               class="stage-row"
               :role="r.found ? 'button' : undefined"
@@ -28,7 +28,11 @@
               @keydown.enter.self="r.found && openRecent(r)"
             >
               <span class="lead" :class="{ missing: !r.found, pictured: r.found && r.thumb }">
-                <img v-if="r.found && r.thumb" :src="r.thumb" alt="" />
+                <!-- As designed, and turning over to its solved look, row after row down the list. -->
+                <span v-if="r.found && r.thumb" class="card" :class="{ turns: r.thumbSeen }" :style="{ '--row': i }">
+                  <img class="face" :src="r.thumb" alt="" />
+                  <img v-if="r.thumbSeen" class="face back" :src="r.thumbSeen" alt="" />
+                </span>
                 <UiIcon v-else :path="r.found ? mdiFolderOutline : mdiFolderAlertOutline" />
               </span>
               <div class="lines">
@@ -125,7 +129,7 @@
                 tabindex="0"
                 :data-drag-id="crop.id"
                 :aria-selected="selectedCropId === crop.id"
-                :class="{ on: selectedCropId === crop.id, hidden: !crop.visible, dragging: cropDrag.dragging.value === crop.id }"
+                :class="{ on: selectedCropId === crop.id, hidden: !crop.visible, dragging: cropDrag.dragging.value.includes(crop.id) }"
                 @pointerdown="cropDrag.start($event, crop.id)"
                 @pointermove="cropDrag.move"
                 @pointerup="cropDrag.end"
@@ -426,15 +430,15 @@
                 tabindex="0"
                 :data-drag-id="entry.item.id"
                 :aria-selected="isPicked(entry)"
-                :class="{ on: isPicked(entry), hidden: entry.kind === 'model' && !entry.item.visible, dragging: itemDrag.dragging.value === entry.item.id }"
+                :class="{ on: isPicked(entry), hidden: entry.kind === 'model' && !entry.item.visible, dragging: itemDrag.dragging.value.includes(entry.item.id) }"
                 @pointerdown="itemDrag.start($event, entry.item.id)"
                 @pointermove="itemDrag.move"
                 @pointerup="itemDrag.end"
                 @pointercancel="itemDrag.end"
                 @keydown="itemDrag.key($event, entry.item.id)"
-                @click="!itemDrag.swallowClick() && pickItem(entry)"
-                @keydown.enter.prevent="pickItem(entry)"
-                @keydown.space.prevent="pickItem(entry)"
+                @click="!itemDrag.swallowClick() && pickItem(entry, $event)"
+                @keydown.enter.prevent="pickItem(entry, $event)"
+                @keydown.space.prevent="pickItem(entry, $event)"
               >
                 <img v-if="entry.kind === 'picture' && pictures[entry.item.path]" class="thumb" :src="pictures[entry.item.path].thumbnail" alt="" />
                 <span v-else class="thumb"><UiIcon :path="entry.kind === 'model' ? mdiCubeOutline : mdiImageOutline" :size="16" class="muted" /></span>
@@ -447,16 +451,16 @@
                     :icon="entry.item.visible ? mdiEyeOutline : mdiEyeOffOutline"
                     :aria-label="entry.item.visible ? t('holo.hide') : t('holo.show')"
                     :data-tooltip="entry.item.visible ? t('holo.hide') : t('holo.show')"
-                    @click.stop="toggleVisibility(entry.item.id)"
+                    @click.stop="toggleVisibility(entry.item.id, rowGroup(entry.item.id))"
                   />
-                  <UiButton v-else icon-only variant="ghost" :icon="mdiContentCopy" :aria-label="t('carve.duplicate')" :data-tooltip="t('carve.duplicate')" :disabled="imagesFull" @click.stop="duplicateImage(entry.item.id)" />
+                  <UiButton icon-only variant="ghost" :icon="mdiContentCopy" :aria-label="t('carve.duplicate')" :data-tooltip="t('carve.duplicate')" :disabled="entry.kind === 'picture' && imagesFull" @click.stop="duplicateItems(rowGroup(entry.item.id))" />
                   <UiButton
                     icon-only
                     variant="ghost"
                     :icon="mdiTrashCanOutline"
                     :aria-label="t('holo.delete')"
                     :data-tooltip="t('holo.delete')"
-                    @click.stop="entry.kind === 'model' ? deleteObject(entry.item.id) : removeImage(entry.item.id)"
+                    @click.stop="deleteItems(rowGroup(entry.item.id))"
                   />
                 </span>
               </div>
@@ -478,6 +482,7 @@
             </div>
 
             <template v-if="selectedImage">
+              <div v-if="pickedPictures.length > 1" class="small muted">{{ t('holo.pickedPictures', { n: pickedPictures.length }) }}</div>
               <UiSegmented
                 :model-value="selectedImage.colour ? 'colour' : 'mono'"
                 :options="pictureColourOptions"
@@ -514,6 +519,7 @@
               <span class="grow ellipsis">{{ selectedObj.name }}</span>
               <a class="action-link" role="button" tabindex="0" @click="resetSelected" @keydown.enter="resetSelected">{{ t('holo.reset') }}</a>
             </div>
+            <div v-if="pickedModels.length > 1" class="small muted">{{ t('holo.pickedModels', { n: pickedModels.length }) }}</div>
             <UiSegmented :model-value="selectedObj.mode" :options="calcModeOptions" @update:model-value="setSelectedMode($event as HoloMode)" />
             <!-- Kept per position: its models are solved together. -->
             <UiSlider
@@ -929,6 +935,7 @@
           :position-id="positionId"
           :meshes="meshCache"
           :selected-id="selectedId"
+          :group-ids="itemPicks"
           :mode="gizmoMode"
           :snap="snap"
           :inner-radius-mm="radii.inner"
@@ -997,7 +1004,7 @@
       </div>
       </Transition>
     </div>
-    <NewDesignDialog v-if="wizardOpen" :create="startDesign" :name-error="designNameError" :join-path="joinFolderPath" @close="wizardOpen = false" />
+    <NewDesignDialog v-if="wizardOpen" :create="startDesign" :pick="wizardPick" :name-error="designNameError" :join-path="joinFolderPath" @close="wizardOpen = false; wizardPick = undefined" />
     <UiDialog v-if="templateOverwrite" :title="t('holo.templateOverwriteTitle')" @close="templateOverwrite = ''">
       <p>{{ t('holo.templateOverwriteBody', { name: templateOverwrite }) }}</p>
       <template #actions>
@@ -1067,6 +1074,7 @@
 
 <script setup lang="ts">
 import { composeThumb, THUMB_DISC } from '../holo/designThumb'
+import { thanksScene } from '../holo/thanksDisc'
 import { mdiAlertOctagonOutline, mdiAlertOutline, mdiAxisArrow, mdiCircleOutline, mdiCircleSlice2, mdiClose, mdiCloseBoxOutline, mdiContentCopy, mdiContentCut, mdiContentSaveOutline, mdiCrosshairsGps, mdiCubeOutline, mdiCursorDefaultOutline, mdiCursorMove, mdiDotsHorizontal, mdiEarthArrowUp, mdiEyeOffOutline, mdiEyeOutline, mdiFire, mdiFolderAlertOutline, mdiFolderOpenOutline, mdiFolderOutline, mdiFolderSearchOutline, mdiGrid, mdiImageFilterBlackWhite, mdiImageFilterCenterFocus, mdiImageOutline, mdiImagePlusOutline, mdiLayersOutline, mdiLightbulbOutline, mdiMouse, mdiMouseLeftClickOutline, mdiMouseRightClickOutline, mdiMouseScrollWheel, mdiPencilOutline, mdiPentagonOutline, mdiPlus, mdiRedo, mdiResize, mdiRestore, mdiRotateOrbit, mdiShapePlusOutline, mdiTrashCanOutline, mdiUndo } from '@mdi/js'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowReactive, shallowRef, watch } from 'vue'
 import { call, on, defaultDesignLocation, pickDesign, pickFolder, pickImage, pickModel, pickSavePath, revealPath, openInBrowser, type RecentDesign } from '../api'
@@ -1175,7 +1183,7 @@ import { COMPOSE_SECONDS } from '../etaModel'
 import { useStudio } from '../stores/studio'
 import type { ArtworkAnalysis, DiscGeometryPreset } from '../types'
 import { copyLayer, makeLayer, resetPlacement } from '../layers'
-import { useListDrag } from '../holo/listDrag'
+import { placedGroup, useListDrag } from '../holo/listDrag'
 import { MAX_LAYERS } from '../discRenderer'
 import { deleteUserLamp, saveUserLamp, userLamps } from '../holo/userLamps'
 import { lampPresetOf } from '../holo/lampMatch'
@@ -1496,8 +1504,14 @@ function selectObject(id: string | null) {
 /** A row of the list: what it is, and the thing itself. */
 type Entry = { kind: 'model'; item: HoloSceneObject } | { kind: 'picture'; item: HoloImage }
 const items = computed<Entry[]>(() => position.value.items.map((item) => (isModel(item) ? { kind: 'model', item } : { kind: 'picture', item })))
-/** One thing is selected at a time: a model, a picture, or a crop shape. */
+/**
+ * One thing is selected at a time, a model, a picture or a crop shape, and its settings are shown.
+ * In the list, Shift and Ctrl/Cmd pick more rows with it (`itemPicks`), for copying and deleting together.
+ */
+const itemPicks = ref<string[]>([])
+watch(positionId, () => (itemPicks.value = []))
 function chooseModel(id: string | null) {
+  itemPicks.value = []
   selectedId.value = id
   if (id) {
     selectedImageId.value = null
@@ -1505,6 +1519,7 @@ function chooseModel(id: string | null) {
   }
 }
 function choosePicture(id: string | null) {
+  itemPicks.value = []
   selectedImageId.value = id
   if (id) {
     selectedId.value = null
@@ -1512,17 +1527,56 @@ function choosePicture(id: string | null) {
   }
 }
 function chooseCrop(id: string | null) {
+  itemPicks.value = []
   selectedCropId.value = id
   if (id) {
     selectedId.value = null
     selectedImageId.value = null
   }
 }
-const isPicked = (x: Entry) => (x.kind === 'model' ? selectedId.value : selectedImageId.value) === x.item.id
-function pickItem(x: Entry) {
-  if (x.kind === 'model') chooseModel(x.item.id)
-  else choosePicture(x.item.id)
+/** The row selected for its settings. */
+const leadItemId = computed(() => selectedId.value ?? selectedImageId.value)
+const isPicked = (x: Entry) => leadItemId.value === x.item.id || itemPicks.value.includes(x.item.id)
+function choose(x: Entry | undefined) {
+  if (x?.kind === 'model') chooseModel(x.item.id)
+  else if (x) choosePicture(x.item.id)
 }
+/** A click on a row: alone, with Shift a run from the selected one, with Ctrl/Cmd one more or less. */
+function pickItem(x: Entry, e?: MouseEvent | KeyboardEvent) {
+  const ids = items.value.map((i) => i.item.id)
+  const lead = leadItemId.value && ids.includes(leadItemId.value) ? leadItemId.value : null
+  const picked = itemPicks.value.length ? itemPicks.value : lead ? [lead] : []
+  if (e?.shiftKey && lead) {
+    const [a, b] = [ids.indexOf(lead), ids.indexOf(x.item.id)].sort((m, n) => m - n)
+    const run = ids.slice(a, b + 1)
+    itemPicks.value = run.length > 1 ? run : []
+  } else if ((e?.metaKey || e?.ctrlKey) && lead) {
+    const next = picked.includes(x.item.id) ? picked.filter((id) => id !== x.item.id) : [...picked, x.item.id]
+    if (!next.length) return
+    // The settings follow the last one added, or stay where they were.
+    if (!picked.includes(x.item.id)) choose(x)
+    else if (x.item.id === lead) choose(items.value.find((i) => i.item.id === next[next.length - 1]))
+    itemPicks.value = next.length > 1 ? next : []
+  } else {
+    choose(x)
+  }
+}
+/** The selected model, and every other model picked with it in the list: what its settings change. Where they go and how big they are stay each one's own. */
+const pickedModels = computed<HoloSceneObject[]>(() => {
+  const lead = selectedObj.value
+  if (!lead) return []
+  return [lead, ...position.value.items.filter((i): i is HoloSceneObject => isModel(i) && i.id !== lead.id && itemPicks.value.includes(i.id))]
+})
+/** The selected picture, and every other picture picked with it. */
+const pickedPictures = computed<HoloImage[]>(() => {
+  const lead = selectedImage.value
+  if (!lead) return []
+  return [lead, ...position.value.items.filter((i): i is HoloImage => isPicture(i) && i.id !== lead.id && itemPicks.value.includes(i.id))]
+})
+/** What a row's own buttons act on: every picked row when it is one of them, else itself. */
+const rowGroup = (id: string) => (itemPicks.value.includes(id) ? [...itemPicks.value] : [id])
+/** What the toolbar and the keys act on in the list: the picked rows, or the selected one. */
+const selectedItems = () => (itemPicks.value.length ? [...itemPicks.value] : leadItemId.value ? [leadItemId.value] : [])
 /** A drag of rows, or Alt with an arrow key, is one step of history, and only when the order did change. */
 let listDragBefore: HoloScene | null = null
 const listDragHistory = {
@@ -1537,17 +1591,14 @@ const listDragHistory = {
   },
 }
 /** `list` with `id` moved to index `to`. */
-const placed = <T extends { id: string }>(list: T[], id: string, to: number) => {
-  const rest = list.filter((x) => x.id !== id)
-  rest.splice(to, 0, list.find((x) => x.id === id)!)
-  return rest
-}
 /** Contents, top first: where two want the same disc, the higher wins. */
 const itemList = ref<HTMLElement | null>(null)
 const itemDrag = useListDrag({
   list: itemList,
   ids: () => position.value.items.map((x) => x.id),
-  place: (id, to) => (position.value.items = placed(position.value.items, id, to)),
+  // Picked rows go together, in list order.
+  group: (id) => (itemPicks.value.includes(id) ? position.value.items.map((x) => x.id).filter((x) => itemPicks.value.includes(x)) : [id]),
+  place: (group, id, to) => (position.value.items = placedGroup(position.value.items, group, id, to)),
   ...listDragHistory,
 })
 /** Crops, worked in list order: a later one has the last word. */
@@ -1555,8 +1606,8 @@ const cropList = ref<HTMLElement | null>(null)
 const cropDrag = useListDrag({
   list: cropList,
   ids: () => position.value.crops.map((x) => x.id),
-  place: (id, to) => {
-    position.value.crops = placed(position.value.crops, id, to)
+  place: (group, id, to) => {
+    position.value.crops = placedGroup(position.value.crops, group, id, to)
     syncPickedCrops()
   },
   ...listDragHistory,
@@ -2119,17 +2170,53 @@ function removeImage(id: string) {
   if (selectedImageId.value === id) selectedImageId.value = null
 }
 
-function duplicateImage(id: string) {
-  const q = positionOf(scene.value, id)
-  const at = q?.items.findIndex((i) => i.id === id) ?? -1
-  if (!q || at < 0 || imagesFull.value) return
-  const original = q.items[at]
-  if (!isPicture(original)) return
+/** A copy of a model or a picture, nudged aside so it can be told apart. */
+function copyOfItem(item: HoloItem): HoloItem {
+  if (isPicture(item)) return copyLayer(item)
+  return {
+    ...item,
+    id: makeObjectId(),
+    positionMm: [round1(item.positionMm[0] + 6), round1(item.positionMm[1]), round1(item.positionMm[2])],
+    rotationDeg: [...item.rotationDeg] as Vec3,
+    scaleMm: [...item.scaleMm] as Vec3,
+    style: { ...item.style },
+    motion: cloneMotion(item.motion),
+  }
+}
+
+/** Copy these models and pictures, each just above its own, as one step; the copies are then the ones picked. Pictures stop at the view group's limit. */
+function duplicateItems(ids: string[]) {
+  const originals = ids.flatMap((id) => {
+    const q = positionOf(scene.value, id)
+    const item = q?.items.find((i) => i.id === id)
+    return q && item ? [{ q, item }] : []
+  })
+  const room = new Map<HoloPosition, number>()
+  const fits = (q: HoloPosition) => {
+    const left = room.get(q) ?? MAX_LAYERS - q.items.filter(isPicture).length
+    room.set(q, left - 1)
+    return left > 0
+  }
+  const doable = originals.filter(({ q, item }) => !isPicture(item) || fits(q))
+  if (!doable.length) return
   pushHistory()
-  const copy = copyLayer(original)
-  // Just above the original.
-  q.items.splice(at, 0, copy)
-  choosePicture(copy.id)
+  const copies = doable.map(({ q, item }) => {
+    const copy = copyOfItem(item)
+    q.items.splice(q.items.indexOf(item), 0, copy)
+    return copy
+  })
+  choose(items.value.find((i) => i.item.id === copies[0].id))
+  if (copies.length > 1) itemPicks.value = copies.map((c) => c.id)
+}
+
+/** Delete these models and pictures as one step. */
+function deleteItems(ids: string[]) {
+  if (!ids.length) return
+  pushHistory()
+  for (const id of ids) removeItem(scene.value, id)
+  itemPicks.value = []
+  if (selectedId.value && ids.includes(selectedId.value)) selectedId.value = null
+  if (selectedImageId.value && ids.includes(selectedImageId.value)) selectedImageId.value = null
 }
 
 function resetImage() {
@@ -2146,19 +2233,19 @@ function invertSelectedImage() {
 }
 
 function setSelectedImageColour(colour: boolean) {
-  const img = selectedImage.value
-  if (!img || img.colour === colour) return
+  const imgs = pickedPictures.value
+  if (imgs.every((i) => i.colour === colour)) return
   pushHistory()
-  img.colour = colour
+  for (const i of imgs) i.colour = colour
 }
 
 /** Target brightness scale for the selected colour picture; the default is left unsaved. */
 function setSelectedImageExposure(v: number) {
-  const img = selectedImage.value
-  if (!img) return
   const next = Math.round(v * 20) / 20
-  if (next === DEFAULT_PICTURE_EXPOSURE) delete img.exposure
-  else img.exposure = next
+  for (const img of pickedPictures.value) {
+    if (next === DEFAULT_PICTURE_EXPOSURE) delete img.exposure
+    else img.exposure = next
+  }
 }
 
 
@@ -2173,29 +2260,29 @@ function setNeutral(v: number) {
 const selectedTilt = computed(() => (selectedObj.value ? tiltOf(selectedObj.value) : DEFAULT_TRANSFORM_TILT_DEG))
 
 function setSelectedMode(mode: HoloMode) {
-  const obj = selectedObj.value
-  if (!obj || obj.mode === mode) return
+  const objs = pickedModels.value
+  if (objs.every((o) => o.mode === mode)) return
   pushHistory()
-  obj.mode = mode
+  for (const o of objs) o.mode = mode
 }
 
 function setSelectedTilt(deg: number) {
-  if (selectedObj.value) selectedObj.value.tiltDeg = Math.min(MAX_TRANSFORM_TILT_DEG, Math.max(1, Math.round(deg * 2) / 2))
+  for (const o of pickedModels.value) o.tiltDeg = Math.min(MAX_TRANSFORM_TILT_DEG, Math.max(1, Math.round(deg * 2) / 2))
 }
 
 function setSelectedParallax(v: number) {
-  if (selectedObj.value) selectedObj.value.parallax = Math.min(6, Math.max(1, round1(v)))
+  for (const o of pickedModels.value) o.parallax = Math.min(6, Math.max(1, round1(v)))
 }
 
+/** A motion preset for every picked model; a custom matrix and its variables stay the selected one's own. */
 function setMotionPreset(preset: MotionPresetId) {
-  const obj = selectedObj.value
-  if (!obj || obj.motion.preset === preset) return
+  const objs = pickedModels.value
+  if (objs.every((o) => o.motion.preset === preset)) return
   pushHistory()
   motionError.value = ''
-  if (preset === 'custom') {
-    obj.motion.preset = 'custom'
-  } else {
-    obj.motion = makePresetMotion(preset)
+  for (const o of objs) {
+    if (preset === 'custom') o.motion.preset = 'custom'
+    else o.motion = makePresetMotion(preset)
   }
 }
 
@@ -2288,11 +2375,13 @@ watch(() => scene.value.positions.map((q) => q.id).join(), () => {
   if (!scene.value.positions.some((q) => q.id === positionId.value)) goToPosition(scene.value.positions[0].id)
 })
 
-function toggleVisibility(id: string) {
+/** Show or hide a model, and the other models picked with it, as the clicked one turns. */
+function toggleVisibility(id: string, group: string[] = [id]) {
   const obj = sceneModels.value.find((o) => o.id === id)
   if (!obj) return
   pushHistory()
-  obj.visible = !obj.visible
+  const visible = !obj.visible
+  for (const o of sceneModels.value) if (group.includes(o.id)) o.visible = visible
 }
 
 function deleteObject(id: string) {
@@ -2308,30 +2397,17 @@ function deleteObject(id: string) {
   }
 }
 
-/** Whatever is selected: a model, a picture, or a crop shape. */
+/** Whatever is selected: the picked rows, a model, a picture, or a crop shape. */
 function deleteSelected() {
-  if (selectedObj.value) deleteObject(selectedObj.value.id)
+  if (itemPicks.value.length) deleteItems(selectedItems())
+  else if (selectedObj.value) deleteObject(selectedObj.value.id)
   else if (selectedImage.value) removeImage(selectedImage.value.id)
   else if (selectedCrop.value) removeCrop(selectedCrop.value.id)
 }
 
 function duplicateSelected() {
-  if (selectedImage.value) return duplicateImage(selectedImage.value.id)
   if (selectedCrop.value) return duplicateCrop(selectedCrop.value.id)
-  const src = selectedObj.value
-  if (!src) return
-  pushHistory()
-  const copy: HoloSceneObject = {
-    ...src,
-    id: makeObjectId(),
-    positionMm: [round1(src.positionMm[0] + 6), round1(src.positionMm[1]), round1(src.positionMm[2])],
-    rotationDeg: [...src.rotationDeg] as Vec3,
-    scaleMm: [...src.scaleMm] as Vec3,
-    style: { ...src.style },
-    motion: cloneMotion(src.motion),
-  }
-  ;(positionOf(scene.value, src.id) ?? position.value).items.unshift(copy)
-  chooseModel(copy.id)
+  if (itemPicks.value.length || selectedImage.value || selectedObj.value) duplicateItems(selectedItems())
 }
 
 function resetSelected() {
@@ -2369,9 +2445,7 @@ function setSelectedScale(idx: number, v: number) {
 }
 
 function setSelectedStyle(key: keyof HoloInkStyle, v: number) {
-  const obj = selectedObj.value
-  if (!obj) return
-  obj.style[key] = Math.round(v * 100) / 100
+  for (const o of pickedModels.value) o.style[key] = Math.round(v * 100) / 100
 }
 
 function setSelectedPosAxis(idx: number, e: Event) {
@@ -2629,7 +2703,10 @@ async function saveAndGo() {
   pendingDiscard.value = null
   if (!then) return
   if (designDir.value) {
-    if (await commitSaveDesign(designDir.value)) then()
+    if (await commitSaveDesign(designDir.value)) {
+      await thumbsWritten()
+      then()
+    }
     return
   }
   afterSave = then
@@ -2891,24 +2968,60 @@ async function settledWeights(): Promise<ArrayBuffer | null> {
 
 /** The design's picture (holo/designThumb), `px` square, as a PNG data URL; null before the view is up. */
 async function designThumb(px: number): Promise<string | null> {
+  const shot = await designShots(Math.round(px * THUMB_DISC))
+  return shot ? composeThumb(shot.design, shot.simulated, px) : null
+}
+
+/** The design's disc face on, `px` square: as designed, and as solved and seen once the solve is done. */
+async function designShots(px: number) {
   const solved = await settledWeights()
   const q = position.value
   const look = solved && tables.value
     ? { weights: solved, tables: tables.value, innerRadiusMm: radii.value.inner, outerRadiusMm: radii.value.outer, turnDeg: q.spin ? 0 : q.phiDeg, lampMm: opts.lampMm, distanceMm: opts.distanceMm }
     : null
-  const shot = viewportRef.value?.portraits(Math.round(px * THUMB_DISC), look)
-  return shot ? composeThumb(shot.design, shot.simulated, px) : null
+  return viewportRef.value?.portraits(px, look) ?? null
 }
 
-/** A saved design's thumbnail, made once its solve is done; a failure only leaves the old one. */
+/** A saved design's two thumbnails, one disc each, made once its solve is done; a failure only leaves the old ones. */
 async function keepThumb(dir: string) {
   try {
-    const png = await designThumb(256)
-    if (png && designDir.value === dir) await call('design_thumb_save', { dir, png })
+    const version = sceneVersion
+    const q = position.value
+    const turnDeg = q.spin ? 0 : q.phiDeg
+    // As designed, at once: whatever comes after saving (closing, opening another) changes the view.
+    const now = viewportRef.value?.portraits(THUMB_PX, null)
+    if (!now) return
+    // As seen: from the solve of this very design, already done or done soon; else it waits for the next save.
+    const solved = solvedVersion === version ? weights.value : await Promise.race([settledWeights(), wait(SEEN_WAIT_MS).then(() => null)])
+    const look = solved && tables.value && sceneVersion === version
+      ? { weights: solved, tables: tables.value, innerRadiusMm: radii.value.inner, outerRadiusMm: radii.value.outer, turnDeg, lampMm: opts.lampMm, distanceMm: opts.distanceMm }
+      : null
+    const seen = look ? viewportRef.value?.portraits(THUMB_PX, look)?.simulated : null
+    await call('design_thumb_save', { dir, png: now.design.toDataURL('image/png'), seen: seen?.toDataURL('image/png') ?? null })
   } catch {
-    // The design is saved; its picture is only for the list of designs.
+    // The design is saved; its pictures are only for the list of designs.
   }
 }
+
+/** A design just opened may have been changed outside the app: its thumbnails are made again once the view has drawn it, unless it is being changed already. */
+async function refreshThumbs(dir: string) {
+  await nextTick()
+  await wait(THUMB_SETTLE_MS)
+  if (designDir.value === dir && !dirty.value) thumbing = keepThumb(dir)
+}
+/** How long an opened design is given to draw its models and pictures, ms. */
+const THUMB_SETTLE_MS = 600
+
+/** How long a saved design's look is waited for, ms, while its solve finishes. */
+const SEEN_WAIT_MS = 4000
+const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms))
+/** The last save's thumbnails, being made. */
+let thumbing: Promise<void> = Promise.resolve()
+/** Before leaving a design just saved, or quitting: its thumbnails written, or a little patience spent. */
+const thumbsWritten = () => Promise.race([thumbing, wait(3000)])
+
+/** A thumbnail's side, px: the list shows it at 36, so this is sharp on any screen. */
+const THUMB_PX = 128
 
 const isDev = import.meta.env.DEV
 /** Development: the current design's picture, large, written to the cache and shown in Finder. */
@@ -2941,10 +3054,13 @@ async function commitSaveDesign(dir: string, rememberLocation?: string): Promise
     if (rememberLocation) s.designLocation = rememberLocation
     markSaved()
     notifySuccess(t('holo.saved', { name: fileName(dir) }))
-    void keepThumb(dir)
+    thumbing = keepThumb(dir)
     const next = afterSave
     afterSave = null
-    next?.()
+    if (next) {
+      await thumbsWritten()
+      next()
+    }
     return true
   } catch (e) {
     notifyError(String(e))
@@ -3012,6 +3128,7 @@ async function openDesignAt(path: string) {
     await applyLoadedScene(validateScene(opened.scene), opened.dir)
     enterDesign()
     notifySuccess(t('holo.opened', { name: fileName(opened.dir ?? path) }))
+    if (opened.dir && !missingFiles.value.length) void refreshThumbs(opened.dir)
   } catch (e) {
     notifyError(String(e))
     void loadRecents()
@@ -3019,6 +3136,20 @@ async function openDesignAt(path: string) {
 }
 
 const wizardOpen = ref(false)
+/** The card the dialog opens on, when something asked for one. */
+const wizardPick = ref<string | undefined>()
+
+// The contributor disc asked for from elsewhere (App's thanks): the dialog opens on it.
+watch(
+  () => s.thanksOpen,
+  (asked) => {
+    if (!asked) return
+    s.thanksOpen = false
+    wizardPick.value = 'thanks'
+    guardUnsaved(() => (wizardOpen.value = true))
+  },
+  { immediate: true },
+)
 
 /** A new design from the dialog, saved in its folder straight away. A template that cannot be read leaves the dialog open with why. */
 async function startDesign(start: DesignStart, target: DesignTarget) {
@@ -3027,6 +3158,9 @@ async function startDesign(start: DesignStart, target: DesignTarget) {
     fresh.lampMm = [...LAMP_HELD_MM] as Vec3
     fresh.distanceMm = DEFAULT_DISTANCE_MM
     await applyLoadedScene(fresh, null)
+  } else if (start.kind === 'thanks') {
+    const made = await thanksScene({ login: start.login, others: start.others, innerMm: radii.value.inner, outerMm: radii.value.outer, thanks: t('thanks.line'), lotusName: t('thanks.lotus'), leafName: t('thanks.leaf') })
+    await applyLoadedScene(validateScene(JSON.parse(JSON.stringify(made))), null)
   } else {
     const opened = await call<{ scene: unknown }>('design_template_open', { name: start.name })
     await applyLoadedScene(validateScene(opened.scene), null)
@@ -3386,8 +3520,20 @@ onBeforeUnmount(() => {
 .start { flex: 1; min-width: 0; }
 .start .lead.missing, .start .said.missing { color: var(--oc-fg-warning); }
 /* A design's own picture, two discs on nothing, in place of the folder. */
-.start .lead.pictured { background: none; }
-.start .lead.pictured img { width: 100%; height: 100%; object-fit: contain; }
+.start .lead.pictured { background: none; perspective: 160px; }
+/* A card with the design on the front and its solved look on the back: it holds, turns over about
+   its "/" diagonal, holds, and turns again, each row a little after the one above, so the turn runs
+   down the list. The axis runs from bottom left to top right; y points down. */
+.start .card { position: relative; width: 100%; height: 100%; transform-style: preserve-3d; }
+.start .card.turns { animation: turn-over 9s var(--oc-ease) infinite; animation-delay: calc(var(--row) * 180ms); }
+.start .card .face { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; backface-visibility: hidden; }
+.start .card .face.back { transform: rotate3d(1, -1, 0, 180deg); }
+@keyframes turn-over {
+  0%, 42% { transform: rotate3d(1, -1, 0, 0deg); }
+  50%, 92% { transform: rotate3d(1, -1, 0, 180deg); }
+  100% { transform: rotate3d(1, -1, 0, 360deg); }
+}
+@media (prefers-reduced-motion: reduce) { .start .card.turns { animation: none; } }
 .start .group { display: flex; flex-direction: column; gap: var(--oc-space-xs); }
 .image-controls { display: flex; flex-direction: column; gap: var(--oc-space-md); }
 .drop { position: relative; width: 100%; height: 148px; border: 1px dashed var(--oc-border-strong); border-radius: var(--oc-radius-control); background: var(--oc-bg-base); overflow: hidden; transition: height var(--oc-duration-layout) var(--oc-ease); }

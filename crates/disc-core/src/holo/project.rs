@@ -10,8 +10,10 @@ use std::path::{Component, Path, PathBuf};
 
 pub const DESIGN_FILE: &str = "design.json";
 pub const ASSETS_DIR: &str = "assets";
-/// A small picture of the design, made by the app when it is saved: what lists of designs show.
+/// Small pictures of the design, made by the app when it is saved, for lists of designs: the disc
+/// as designed, and as solved and seen.
 pub const THUMB_FILE: &str = "thumb.png";
+pub const THUMB_SEEN_FILE: &str = "thumb-seen.png";
 
 /// What sits at a candidate path before saving a design there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -318,6 +320,9 @@ pub struct Recent {
     /// Its `THUMB_FILE` as a data URL, when it has one; read with the list, never stored.
     #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
     pub thumb: Option<String>,
+    /// Its `THUMB_SEEN_FILE` likewise.
+    #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub thumb_seen: Option<String>,
 }
 
 fn now_ms() -> u64 {
@@ -338,26 +343,35 @@ pub fn recents(file: &Path) -> Vec<Recent> {
     let mut list = read_recents(file);
     for r in &mut list {
         r.found = folder_state(Path::new(&r.dir)) == Ok(FolderState::Design);
-        r.thumb = r.found.then(|| thumb_of(Path::new(&r.dir))).flatten();
+        r.thumb = r.found.then(|| thumb_of(&Path::new(&r.dir).join(THUMB_FILE))).flatten();
+        r.thumb_seen = r.thumb.is_some().then(|| thumb_of(&Path::new(&r.dir).join(THUMB_SEEN_FILE))).flatten();
     }
     list
 }
 
-fn thumb_of(dir: &Path) -> Option<String> {
+fn thumb_of(file: &Path) -> Option<String> {
     use base64::Engine;
-    let png = std::fs::read(dir.join(THUMB_FILE)).ok()?;
+    let png = std::fs::read(file).ok()?;
     png.starts_with(b"\x89PNG").then(|| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
 }
 
-/// Keep `png` as the design in `dir`'s thumbnail; only a design folder takes one.
-pub fn save_thumb(dir: &Path, png: &[u8]) -> Result<(), String> {
+/// Keep `png` as the design in `dir`'s thumbnail, and `seen` as its solved look, or none where it
+/// has none yet; only a design folder takes them.
+pub fn save_thumb(dir: &Path, png: &[u8], seen: Option<&[u8]>) -> Result<(), String> {
     if folder_state(dir)? != FolderState::Design {
         return Err("不是设计文件夹".into());
     }
-    if !png.starts_with(b"\x89PNG") {
+    if !png.starts_with(b"\x89PNG") || seen.is_some_and(|s| !s.starts_with(b"\x89PNG")) {
         return Err("缩略图无效".into());
     }
-    std::fs::write(dir.join(THUMB_FILE), png).map_err(|e| e.to_string())
+    std::fs::write(dir.join(THUMB_FILE), png).map_err(|e| e.to_string())?;
+    match seen {
+        Some(s) => std::fs::write(dir.join(THUMB_SEEN_FILE), s).map_err(|e| e.to_string()),
+        None => match std::fs::remove_file(dir.join(THUMB_SEEN_FILE)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        },
+    }
 }
 
 /// Put `dir` at the top of the list, as just opened or saved.
@@ -365,7 +379,7 @@ pub fn remember_recent(file: &Path, dir: &Path) -> Result<(), String> {
     let dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf()).to_string_lossy().into_owned();
     let mut list = read_recents(file);
     list.retain(|r| r.dir != dir);
-    list.insert(0, Recent { dir, opened_ms: now_ms(), found: true, thumb: None });
+    list.insert(0, Recent { dir, opened_ms: now_ms(), found: true, thumb: None, thumb_seen: None });
     list.truncate(MAX_RECENTS);
     write_recents(file, &list)
 }
@@ -388,7 +402,7 @@ pub fn relocate_recent(file: &Path, old: &str, new: &Path) -> Result<Vec<Recent>
     list.retain(|r| r.dir != new || r.dir == old);
     match list.iter_mut().find(|r| r.dir == old) {
         Some(r) => r.dir = new,
-        None => list.insert(0, Recent { dir: new, opened_ms: now_ms(), found: true, thumb: None }),
+        None => list.insert(0, Recent { dir: new, opened_ms: now_ms(), found: true, thumb: None, thumb_seen: None }),
     }
     write_recents(file, &list)?;
     Ok(recents(file))

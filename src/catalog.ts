@@ -81,6 +81,31 @@ export function normalizeCode(text: string) {
   return text.toUpperCase().replace(/[^0-9A-Z]/g, '')
 }
 
+/**
+ * The library row a calibration made here was shared as: the same calibration, by when it was
+ * made and the pitch it measured, not by its printed code, which can be typed in only when sharing.
+ * Unverified rows count, so a fresh contribution shows.
+ */
+export function sharedAs(p: DiscGeometryPreset, index: readonly CatalogEntry[]): CatalogEntry | undefined {
+  return issueOf(p.id) == null ? index.find((e) => e.createdAt === p.createdAt && e.basePitchUm === p.basePitchUm) : undefined
+}
+
+/** The GitHub account a calibration made here was shared from, when the library has one: who this is, as far as the app can tell. */
+export function contributorHere(presets: readonly DiscGeometryPreset[], index: readonly CatalogEntry[]): string | null {
+  for (const p of presets) {
+    const login = sharedAs(p, index)?.contributor
+    if (login) return login
+  }
+  return null
+}
+
+/** Everyone who has shared a calibration, each once, first to share first. */
+export function contributors(index: readonly CatalogEntry[]): string[] {
+  const seen = new Set<string>()
+  for (const e of [...index].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) if (e.contributor) seen.add(e.contributor)
+  return [...seen]
+}
+
 /** What a calibration is called: the code printed on the disc, or the media it was measured from. */
 export const labelOf = (entry: PresetLook) => entry.stamperCode || entry.mediaId || '—'
 

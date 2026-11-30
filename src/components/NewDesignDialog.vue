@@ -161,9 +161,10 @@
 </template>
 
 <script setup lang="ts">
-import { mdiAccountOutline, mdiAlertCircleOutline, mdiBookshelf, mdiCloudOffOutline, mdiDownload, mdiEarth, mdiInformationOutline, mdiOpenInNew, mdiRefresh, mdiShapeOutline, mdiTrashCanOutline } from '@mdi/js'
+import { mdiAccountOutline, mdiAlertCircleOutline, mdiBookshelf, mdiCloudOffOutline, mdiDownload, mdiEarth, mdiFlowerOutline, mdiInformationOutline, mdiOpenInNew, mdiRefresh, mdiShapeOutline, mdiTrashCanOutline } from '@mdi/js'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { call, defaultDesignLocation, openInBrowser, pickFolder } from '../api'
+import { call, defaultDesignLocation, loadIndex, openInBrowser, pickFolder } from '../api'
+import { contributorHere, contributors } from '../catalog'
 import { communityThumb, fetchCommunity, profileOf, TEMPLATES_REPOSITORY_URL, type CommunityTemplate } from '../holo/community'
 import type { LocalTemplate } from '../holo/templates'
 import { t } from '../i18n'
@@ -179,6 +180,8 @@ export type DesignStart =
   | { kind: 'blank' }
   /** A template on this machine, by its folder: the user's own, or one downloaded from the library. */
   | { kind: 'local'; name: string }
+  /** The contributor disc, made for `login` with everyone else who has shared a calibration. */
+  | { kind: 'thanks'; login: string; others: string[] }
 export interface DesignTarget {
   name: string
   dir: string
@@ -189,6 +192,8 @@ export interface DesignTarget {
 const props = defineProps<{
   /** Makes the design and saves it in its folder; a failure stays in the dialog. */
   create: (start: DesignStart, target: DesignTarget) => Promise<void>
+  /** The card picked at first, by key. */
+  pick?: string
   nameError: (name: string) => string
   joinPath: (parent: string, name: string) => string
 }>()
@@ -215,8 +220,24 @@ interface Card {
   newer?: CommunityTemplate
 }
 const latest = computed(() => new Map(community.templates.map((c) => [c.id, c])))
+/** Who shared a calibration from here, as the library has it, and everyone else who has; null for someone who has not. */
+const thanks = ref<{ login: string; others: string[] } | null>(null)
+/** The library has answered, so the contributor disc is known to be offered or not. */
+const thanksKnown = ref(false)
+async function loadThanks() {
+  try {
+    const index = await loadIndex()
+    const login = contributorHere(s.presets, index)
+    thanks.value = login ? { login, others: contributors(index).filter((n) => n !== login) } : null
+  } catch {
+    thanks.value = null
+  } finally {
+    thanksKnown.value = true
+  }
+}
 const localCards = computed<Card[]>(() => [
   { key: 'blank', title: t('template.empty'), tag: t('wizard.blankTag'), icon: '' },
+  ...(thanks.value ? [{ key: 'thanks', title: t('thanks.title'), tag: t('thanks.tag'), icon: mdiFlowerOutline, description: t('thanks.description') }] : []),
   ...local.value.map((u): Card => {
     const base = { key: `local:${u.name}`, description: u.description, local: u }
     if (!u.source) return { ...base, title: u.name, tag: t('wizard.savedHere'), icon: mdiShapeOutline }
@@ -245,12 +266,14 @@ const groups = computed(() => [
 /** In the order shown, for the arrow keys. */
 const cards = computed(() => groups.value.flatMap((g) => g.cards))
 
-const picked = ref('blank')
+const picked = ref(props.pick ?? 'blank')
 const current = computed(() => cards.value.find((c) => c.key === picked.value))
 /** One in the library and not yet here: it is looked at, and downloaded before it is used. */
 const inLibrary = computed(() => !!current.value?.key.startsWith('library:'))
 // One deleted is not left picked.
-watch(cards, (list) => {
+watch([cards, thanksKnown], ([list]) => {
+  // The contributor disc picked at the start shows once the library has answered.
+  if (picked.value === 'thanks' && !thanksKnown.value) return
   if (!list.some((c) => c.key === picked.value)) picked.value = list[0]?.key ?? ''
 })
 
@@ -348,7 +371,11 @@ async function create() {
       error.value = t('wizard.folderTaken')
       return
     }
-    const start: DesignStart = c.local ? { kind: 'local', name: c.local.name } : { kind: 'blank' }
+    const start: DesignStart = c.local
+      ? { kind: 'local', name: c.local.name }
+      : c.key === 'thanks' && thanks.value
+        ? { kind: 'thanks', ...thanks.value }
+        : { kind: 'blank' }
     await props.create(start, target)
   } catch (e) {
     error.value = String(e)
@@ -417,6 +444,7 @@ function onGridKey(e: KeyboardEvent) {
 
 onMounted(async () => {
   void loadLocal()
+  void loadThanks()
   void loadCommunity()
   location.value = s.designLocation || (await defaultDesignLocation())
 })

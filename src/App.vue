@@ -23,6 +23,7 @@
         <ProcessView v-if="s.view === 'process'" />
       </main>
       <DiscPosePanel v-if="poseTuner.open" />
+      <ThanksPrompt />
     </div>
   </div>
 </template>
@@ -35,6 +36,7 @@ import { REFERENCE_DVD_BIT_NM } from './holo/constants'
 import { say, t } from './i18n'
 import DiscStage from './components/DiscStage.vue'
 import TitleBar from './components/TitleBar.vue'
+import ThanksPrompt from './components/ThanksPrompt.vue'
 import { poseTuner } from './discPose'
 import UiIcon from './components/UiIcon.vue'
 import { useProcess } from './stores/process'

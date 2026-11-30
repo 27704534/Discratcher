@@ -101,7 +101,7 @@
 import { mdiAlertOutline, mdiCheckCircleOutline, mdiDotsHorizontal, mdiCloudOutline, mdiDiscPlayer, mdiDownload, mdiExportVariant, mdiHarddisk, mdiInformationOutline, mdiOpenInNew, mdiPencilOutline, mdiRefresh, mdiShareVariantOutline, mdiStar, mdiTrashCanOutline } from '@mdi/js'
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { call, loadIndex, loadPreset, openInBrowser, pickDataPath } from '../api'
-import { byRating, issueOf, issueUrl, labelOf, matches, normalizeCode, sizeCm, sizeLabel, type CatalogEntry, type Rating } from '../catalog'
+import { byRating, issueOf, issueUrl, labelOf, matches, sharedAs, sizeCm, sizeLabel, type CatalogEntry, type Rating } from '../catalog'
 import ContributeDialog from '../components/ContributeDialog.vue'
 import DiscColorField from '../components/DiscColorField.vue'
 import UiDialog from '../components/UiDialog.vue'
@@ -199,12 +199,8 @@ watch(query, (v) => {
   typing = window.setTimeout(() => (settled.value = v), DEBOUNCE_MS)
 })
 
-/** A calibration made here that is already in the library: same printed code and same measured pitch. Unverified entries count, so a fresh contribution shows. */
-const sharedAs = (p: DiscGeometryPreset) =>
-  issueOf(p.id) == null ? index.value.find((e) => normalizeCode(e.stamperCode) === normalizeCode(p.stamperCode) && e.basePitchUm === p.basePitchUm) : undefined
-
 /** The library row a calibration here stands for: the one it was downloaded as, or the one it was shared as. */
-const libraryRowOf = (p: DiscGeometryPreset) => (issueOf(p.id) != null ? index.value.find((e) => e.id === p.id) : sharedAs(p))
+const libraryRowOf = (p: DiscGeometryPreset) => (issueOf(p.id) != null ? index.value.find((e) => e.id === p.id) : sharedAs(p, index.value))
 
 function localRow(preset: DiscGeometryPreset): Row {
   const downloaded = issueOf(preset.id) != null

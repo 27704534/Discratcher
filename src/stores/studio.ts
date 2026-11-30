@@ -85,6 +85,8 @@ export const useStudio = defineStore('studio', () => {
   const pendingCode = ref('')
   /** A result being pointed at: the disc previews it before anything is chosen. */
   const discPreview = shallowRef<PresetLook | null>(null)
+  /** Set to open the designer's new-design dialog on the contributor disc. */
+  const thanksOpen = ref(false)
   const discZoom = ref(1)
   const discPan = ref({ x: 0, y: 0 })
   /** The code field has focus: the disc comes forward and aims at its stamped code. */
@@ -236,5 +238,5 @@ export const useStudio = defineStore('studio', () => {
     }
   }
 
-  return { view, drives, driveStuck, driveBusy, presets, driveKey, presetId, drive, preset, config, designLocation, error, job, carve, holo, carveReady, canBack, back, pendingCode, discPreview, discZoom, discPan, discRendered, codeFocus, keyOf, refreshDrives, refreshPresets, run }
+  return { view, drives, driveStuck, driveBusy, presets, driveKey, presetId, drive, preset, config, designLocation, error, job, carve, holo, carveReady, canBack, back, pendingCode, discPreview, thanksOpen, discZoom, discPan, discRendered, codeFocus, keyOf, refreshDrives, refreshPresets, run }
 })

@@ -31,6 +31,10 @@ import {
   CircleGeometry,
   Color,
   type ColorSpace,
+  Euler,
+  Matrix3,
+  Object3D,
+  Quaternion,
   DirectionalLight,
   DoubleSide,
   Float32BufferAttribute,
@@ -176,6 +180,8 @@ const props = defineProps<{
   selectedCropId: string | null
   /** Show only what is selected, when anything is. */
   isolate: boolean
+  /** Models and pictures picked together in the list: with more than one, the handles stand at their middle and move them all. */
+  groupIds: string[]
   /** What the zones on the disc show. */
   zones: ZoneKind
 }>()
@@ -188,6 +194,7 @@ const emit = defineEmits<{
   /** A crop shape moved, turned or sized with the handles. */
   'crop-transform': [payload: { id: string; x: number; y: number; size: number; stretchX: number; stretchY: number; rotationDeg: number }]
   position: [id: string]
+  /** A transform began: one step of history. The id is the selected thing's, or 'group'. */
   'transform-start': [id: string]
   'transform-change': [payload: { id: string; positionMm: Vec3; rotationDeg: Vec3; scaleMm: Vec3 }]
   'transform-end': [id: string]
@@ -834,12 +841,16 @@ function onGizmoDraggingChanged(control: TransformControls, dragging: boolean) {
       if (g !== control) g.enabled = false
     }
     if (orbit) orbit.enabled = false
-    if (props.selectedId) emit('transform-start', props.selectedId)
+    if (control.object === groupPivot) {
+      startGroupTransform()
+      emit('transform-start', 'group')
+    } else if (props.selectedId) emit('transform-start', props.selectedId)
     return
   }
   if (activeGizmo !== control) return
   activeGizmo = null
   gizmoDragging = false
+  groupStart = null
   if (orbit) orbit.enabled = true
   if (props.selectedId) {
     emit('transform-end', props.selectedId)
@@ -855,6 +866,10 @@ function onGizmoDraggingChanged(control: TransformControls, dragging: boolean) {
 
 function onGizmoObjectChange(control: TransformControls) {
   if (activeGizmo !== control || !gizmoDragging) return
+  if (control.object && control.object === groupPivot) {
+    moveGroup()
+    return
+  }
   const mesh = control.object
   const id = props.selectedId
   if (!mesh || !id) return
@@ -920,7 +935,7 @@ function onGizmoObjectChange(control: TransformControls) {
   emit('transform-change', { id, positionMm: pos, rotationDeg: rot, scaleMm: nextScale })
 }
 
-function attachSingleGizmo(control: TransformControls, mesh: Mesh, size: number) {
+function attachSingleGizmo(control: TransformControls, mesh: Object3D, size: number) {
   control.setSize(size)
   control.showX = control.showY = control.showZ = true
   control.showXY = control.showYZ = control.showXZ = true
@@ -1007,9 +1022,119 @@ function frameTargetFromCrop(crop: HoloShapeCrop): FrameDragTarget {
   }
 }
 
+// ---- Several picked together: one set of handles at their middle moves them all ----
+/** An invisible stand-in the handles hold, in the shown position's own frame. */
+let groupPivot: Object3D | null = null
+/** Where everything was when the handles were taken, so each step is worked out from there. */
+let groupStart: {
+  pivotInverse: Matrix4
+  models: { id: string; position: Vector3; quaternion: Quaternion; scale: Vec3 }[]
+  pictures: { img: Picture; centre: Vector3 }[]
+} | null = null
+
+const groupModels = () => props.objects.filter((o) => props.groupIds.includes(o.id) && o.visible && o.positionId === props.positionId)
+const groupPictures = () => props.images.filter((i) => props.groupIds.includes(i.id) && i.positionId === props.positionId)
+const groupActive = () => props.groupIds.length > 1 && groupModels().length + groupPictures().length > 1
+const pictureAcross = () => 2 * props.outerRadiusMm
+
+/** Stand the pivot at the middle of the picked things' box, unturned and unscaled; false when nothing is picked together. */
+function placeGroupPivot(): boolean {
+  if (!groupActive()) {
+    groupPivot?.removeFromParent()
+    return false
+  }
+  if (gizmoDragging) return true
+  const across = pictureAcross()
+  const centres = [
+    ...groupModels().map((o) => new Vector3(...o.positionMm)),
+    ...groupPictures().map((i) => new Vector3(i.x * across, -i.y * across, 0)),
+  ]
+  const lo = centres.reduce((a, c) => a.min(c), centres[0].clone())
+  const hi = centres.reduce((a, c) => a.max(c), centres[0].clone())
+  groupPivot ??= new Object3D()
+  const parent = groupFor(props.positionId)
+  if (groupPivot.parent !== parent) parent.add(groupPivot)
+  groupPivot.position.copy(lo.add(hi).multiplyScalar(0.5))
+  groupPivot.quaternion.identity()
+  groupPivot.scale.set(1, 1, 1)
+  groupPivot.updateMatrix()
+  return true
+}
+
+function startGroupTransform() {
+  if (!groupPivot) return
+  groupPivot.updateMatrix()
+  const across = pictureAcross()
+  groupStart = {
+    pivotInverse: groupPivot.matrix.clone().invert(),
+    models: groupModels().map((o) => ({
+      id: o.id,
+      position: new Vector3(...o.positionMm),
+      quaternion: new Quaternion().setFromEuler(new Euler(...(o.rotationDeg.map((d) => MathUtils.degToRad(d)) as Vec3), 'ZYX')),
+      scale: [...o.scaleMm] as Vec3,
+    })),
+    pictures: groupPictures().map((img) => ({ img: { ...img }, centre: new Vector3(img.x * across, -img.y * across, 0) })),
+  }
+}
+
+/**
+ * Carry everything from where it was by the pivot's change since the handles were taken. Models
+ * move, turn and scale with it. Pictures stay flat on the disc: their edges go through the same
+ * change and are seen from straight above, so a tilt shortens them across it, and a turn about the
+ * disc's axis turns them.
+ */
+function moveGroup() {
+  const start = groupStart
+  if (!groupPivot || !start) return
+  groupPivot.updateMatrix()
+  const change = groupPivot.matrix.clone().multiply(start.pivotInverse)
+  const turn = groupPivot.quaternion.clone()
+  const grow = groupPivot.scale
+  for (const m of start.models) {
+    const p = m.position.clone().applyMatrix4(change)
+    const e = new Euler().setFromQuaternion(turn.clone().multiply(m.quaternion), 'ZYX')
+    emit('transform-change', {
+      id: m.id,
+      positionMm: [
+        MathUtils.clamp(round1(p.x), -DISC_PHYSICAL_OUTER_MM, DISC_PHYSICAL_OUTER_MM),
+        MathUtils.clamp(round1(p.y), -DISC_PHYSICAL_OUTER_MM, DISC_PHYSICAL_OUTER_MM),
+        MathUtils.clamp(round1(p.z), -40, 40),
+      ],
+      rotationDeg: [round1(MathUtils.radToDeg(e.x)), round1(MathUtils.radToDeg(e.y)), round1(MathUtils.radToDeg(e.z))],
+      scaleMm: [0, 1, 2].map((i) => MathUtils.clamp(round1(m.scale[i] * [grow.x, grow.y, grow.z][i]), 1, 200)) as Vec3,
+    })
+  }
+  const linear = new Matrix3().setFromMatrix4(change)
+  const across = pictureAcross()
+  for (const { img, centre } of start.pictures) {
+    const c = centre.clone().applyMatrix4(change)
+    // The picture's own edges on the disc (y up), carried along and seen from above.
+    const a = MathUtils.degToRad(-img.rotationDeg)
+    const u = new Vector3(Math.cos(a), Math.sin(a), 0).applyMatrix3(linear)
+    const v = new Vector3(-Math.sin(a), Math.cos(a), 0).applyMatrix3(linear)
+    const along = Math.atan2(u.y, u.x)
+    const sx = Math.hypot(u.x, u.y)
+    // Across: what is square to the new width; any skew it would need is let go.
+    const sy = Math.abs(-Math.sin(along) * v.x + Math.cos(along) * v.y)
+    if (sx < 1e-4 || sy < 1e-4) continue
+    // Even growth goes to the size, the rest to the stretch, so the picture keeps its shape where it can.
+    const even = Math.sqrt(sx * sy)
+    const next = {
+      x: c.x / across,
+      y: -c.y / across,
+      size: MathUtils.clamp(img.size * even, 0.01, 4),
+      stretchX: img.stretchX * (sx / even),
+      stretchY: img.stretchY * (sy / even),
+      rotationDeg: round1(((((-MathUtils.radToDeg(along) + 180) % 360) + 360) % 360) - 180),
+    }
+    pictures?.place(img.id, next)
+    emit('image-transform', { id: img.id, ...next })
+  }
+}
+
 function syncPictureFrame() {
   if (pictureDrag) return
-  const img = props.images.find((i) => i.id === props.selectedImageId && i.positionId === props.positionId)
+  const img = groupActive() ? undefined : props.images.find((i) => i.id === props.selectedImageId && i.positionId === props.positionId)
   const crop = img ? null : selectedShapeCrop()
   const target = img ? pictureTargetFor(img) : crop ? cropTargetFor(crop) : null
   pictureFrame?.sync(target)
@@ -1020,6 +1145,11 @@ function syncPictureFrame() {
 function syncGizmoAttachment() {
   if (!gizmos) return
   syncPictureFrame()
+  if (placeGroupPivot()) {
+    attachGizmosTo(groupPivot!)
+    syncGizmoModeAndSnap()
+    return
+  }
   // Selected flat pictures and editable crop shapes use the 2D disc-plane frame instead of 3D TransformControls.
   const selectedImg = props.images.find((i) => i.id === props.selectedImageId && i.positionId === props.positionId)
   if ((selectedImg && pictures?.meshOf(selectedImg.id)) || selectedShapeCrop()) {
@@ -1043,7 +1173,12 @@ function syncGizmoAttachment() {
     detachGizmosFrom()
     return
   }
+  attachGizmosTo(entry.mesh)
+}
 
+/** The handles, as the mode has them, on `target`: a model's mesh, or the pivot of a group. */
+function attachGizmosTo(target: Object3D) {
+  if (!gizmos) return
   if (props.mode === 'all') {
     const { translate, rotate, scale } = gizmos
     translate.setSize(GIZMO_ALL_SIZES.translate)
@@ -1060,7 +1195,7 @@ function syncGizmoAttachment() {
     scale.showXY = scale.showYZ = scale.showXZ = false
 
     for (const g of [translate, rotate, scale]) {
-      if (g.object !== entry.mesh) g.attach(entry.mesh)
+      if (g.object !== target) g.attach(target)
       if (!gizmoDragging) g.enabled = true
     }
     return
@@ -1070,7 +1205,7 @@ function syncGizmoAttachment() {
   for (const m of modes) {
     const control = gizmos[m]
     if (m === props.mode) {
-      attachSingleGizmo(control, entry.mesh, GIZMO_SINGLE_SIZE)
+      attachSingleGizmo(control, target, GIZMO_SINGLE_SIZE)
     } else {
       if (control.object) control.detach()
       control.enabled = false
@@ -1082,7 +1217,8 @@ function syncGizmoModeAndSnap() {
   for (const g of gizmoList()) {
     g.setTranslationSnap(props.snap ? SNAP_TRANSLATE_MM : null)
     g.setRotationSnap(props.snap ? SNAP_ROTATE_RAD : null)
-    g.setScaleSnap(props.snap ? SNAP_SCALE_MM : null)
+    // A group's pivot starts at scale 1, so it snaps by tenths, not millimetres.
+    g.setScaleSnap(props.snap ? (g.object === groupPivot ? 0.1 : SNAP_SCALE_MM) : null)
   }
 }
 
@@ -1787,7 +1923,7 @@ watch(() => [props.mode, props.snap], () => {
   syncGizmoAttachment()
 })
 watch(() => props.previewT, () => syncMotionTransforms())
-watch(() => [props.objects, props.meshes, props.selectedId, props.selectedImageId, props.selectedCropId, props.isolate, props.positions, props.positionId], () => syncObjects(), { deep: true })
+watch(() => [props.objects, props.meshes, props.selectedId, props.selectedImageId, props.selectedCropId, props.isolate, props.positions, props.positionId, props.groupIds], () => syncObjects(), { deep: true })
 
 /** The selected model's or picture's id, when only it is to be shown. */
 const isolated = () => (props.isolate ? (props.selectedId && props.selectedId !== LAMP_ID ? props.selectedId : props.selectedImageId) : null)
@@ -1902,7 +2038,19 @@ function portraits(px: number, look: SimulatedLook | null): { design: HTMLCanvas
   const cam = new PerspectiveCamera(fov, 1, 1, 8000)
   cam.position.set(0, 0, (DISC_PHYSICAL_OUTER_MM * 1.02) / Math.tan(MathUtils.degToRad(fov / 2)))
   cam.lookAt(0, 0, 0)
-  const target = new WebGLRenderTarget(px, px, { samples: 4, colorSpace: renderer.outputColorSpace as ColorSpace })
+  // Each picture its own target: read back after a second render into the same multisampled
+  // target, three hands over the first picture again.
+  const shoot = (stage: Scene) => {
+    const target = new WebGLRenderTarget(px, px, { samples: 4, colorSpace: renderer!.outputColorSpace as ColorSpace })
+    try {
+      renderer!.setRenderTarget(target)
+      renderer!.clear()
+      renderer!.render(stage, cam)
+      return readTarget(target, px)
+    } finally {
+      target.dispose()
+    }
+  }
   const helpers = [usabilityMesh, markers, lampMesh, lampCone, eyeCamera?.group, dropLine, dropDot, pictureFrame?.root, ...gizmoList().map((g) => g.getHelper())]
   const shown = helpers.map((o) => o?.visible ?? false)
   const clear = renderer.getClearColor(new Color())
@@ -1911,11 +2059,8 @@ function portraits(px: number, look: SimulatedLook | null): { design: HTMLCanvas
   let sim: SimulatedDisc | null = null
   try {
     for (const o of helpers) if (o) o.visible = false
-    renderer.setRenderTarget(target)
     renderer.setClearColor(0x000000, 0)
-    renderer.clear()
-    renderer.render(scene, cam)
-    const design = readTarget(target, px)
+    const design = shoot(scene)
     let simulated: HTMLCanvasElement | null = null
     if (look) {
       sim = createSimulatedDisc()
@@ -1926,16 +2071,13 @@ function portraits(px: number, look: SimulatedLook | null): { design: HTMLCanvas
       sim.aim([0, 0, look.distanceMm], look.lampMm)
       const stage = new Scene()
       stage.add(sim.group)
-      renderer.clear()
-      renderer.render(stage, cam)
-      simulated = readTarget(target, px)
+      simulated = shoot(stage)
     }
     return { design, simulated }
   } finally {
     helpers.forEach((o, i) => o && (o.visible = shown[i]))
     renderer.setRenderTarget(was)
     renderer.setClearColor(clear, clearAlpha)
-    target.dispose()
     sim?.dispose()
   }
 }

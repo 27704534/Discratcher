@@ -91,8 +91,9 @@ export interface RecentDesign {
   openedMs: number
   /** The folder still holds a design. */
   found: boolean
-  /** Its thumbnail as a data URL, made when it was last saved. */
+  /** Its thumbnails as data URLs, made when it was last saved: as designed, and as solved and seen. */
   thumb?: string
+  thumbSeen?: string
 }
 
 /** Show a file or folder in Finder or the file manager. */
