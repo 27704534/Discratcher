@@ -113,6 +113,7 @@ export async function preset(id: string): Promise<DiscGeometryPreset> {
   return hit
 }
 declare global { var __mockOpened: string | undefined; var __mockExported: string | undefined }
+declare global { var __mockLocales: { name: string; content: string }[] | undefined }
 export const openUrl = (url: string) => {
   globalThis.__mockOpened = url
   // A contribution is a pre-filled issue form. Keep what it carries so a later search
@@ -136,6 +137,7 @@ export async function call(cmd: string, a: Record<string, any>): Promise<unknown
       return [{ id: '', vendor: 'HL-DT-ST', product: 'DVDRAM GUD1N', revision: '1.01', mediaPresent: m !== 'none', mediaType: m === 'none' ? 'None' : m === 'cd' ? 'CD-R' : m === 'rw' || probing ? 'DVD+RW' : 'DVD-R', mediaId: m === 'none' || probing ? '' : 'CMC MAG. AM3', totalSectors: m === 'cd' ? 359843 : 2295104, isBlank: m === 'blank' || m === 'cd', writeSpeeds: probing ? [] : m === 'cd' ? [10, 16, 24] : m === 'rw' ? [2, 4] : undefined, supported: m !== 'none' && !probing, disc: m === 'none' || probing ? 'none' : m === 'rw' ? 'erasable' : 'blank', rewritable: m === 'rw', probing }]
     }
     case 'eject_disc': setMockDisc('none'); return null
+    case 'user_locales': return { dir: '/Users/demo/Library/Application Support/discratcher/locales', files: globalThis.__mockLocales ?? [], problems: [] }
     case 'inspect_disc':
       return ({ none: 'none', cd: 'blank', blank: 'blank', written: 'calibration', rw: 'other' } as Record<string, string>)[media()] ?? 'none'
     case 'check_calibration_disc':

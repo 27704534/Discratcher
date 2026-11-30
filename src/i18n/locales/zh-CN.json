@@ -552,5 +552,12 @@
   "tuner.backTint": "背景色调",
   "tuner.backGain": "背景亮度",
   "tuner.backPool": "光晕",
-  "tuner.backDefault": "恢复默认背景"
+  "tuner.backDefault": "恢复默认背景",
+  "settings.languageSystem": "跟随系统",
+  "settings.languageHint": "可以使用别人的语言文件：放进语言文件夹后点刷新。文件里没写的项沿用基础语言。",
+  "settings.localeRefresh": "重新读取语言文件",
+  "settings.localeFolder": "打开语言文件夹",
+  "settings.localeInvalid": "这些语言文件读不出来：{files}",
+  "settings.localeMissing": "找不到语言文件 {file}，已改用系统语言。",
+  "settings.localeGone": "{file}（文件不存在）"
 }

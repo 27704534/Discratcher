@@ -296,6 +296,58 @@ async fn start_calibration(
     .await
 }
 
+/// Language files people made or were given, from the `locales` folder next to the app's
+/// data. The page reads them: this only lists the folder and hands back what each file says.
+#[derive(serde::Serialize)]
+struct UserLocales {
+    dir: String,
+    files: Vec<UserLocaleFile>,
+    /// Files that could not be read, each with why.
+    problems: Vec<String>,
+}
+
+#[derive(serde::Serialize)]
+struct UserLocaleFile {
+    name: String,
+    content: String,
+}
+
+/// Interface text is small: a file larger than this is not a language file.
+const MAX_LOCALE_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_LOCALE_FILES: usize = 64;
+
+#[tauri::command]
+fn user_locales(app: AppHandle) -> Result<UserLocales, String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("locales");
+    // Made at once, so there is a folder to open and drop files into.
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .map_err(|e| e.to_string())?
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| n.ends_with(".json") && n.len() > 5)
+        .collect();
+    names.sort();
+    let mut problems = Vec::new();
+    if names.len() > MAX_LOCALE_FILES {
+        problems.push(format!("only the first {MAX_LOCALE_FILES} files are read"));
+        names.truncate(MAX_LOCALE_FILES);
+    }
+    let mut files = Vec::new();
+    for name in names {
+        let path = dir.join(&name);
+        match std::fs::metadata(&path) {
+            Ok(m) if m.len() > MAX_LOCALE_BYTES => problems.push(format!("{name}: too large")),
+            _ => match std::fs::read_to_string(&path) {
+                Ok(content) => files.push(UserLocaleFile { name, content }),
+                Err(e) => problems.push(format!("{name}: {e}")),
+            },
+        }
+    }
+    Ok(UserLocales { dir: dir.to_string_lossy().into_owned(), files, problems })
+}
+
 /// Opens the tray. Writes nothing.
 #[tauri::command]
 async fn eject_disc(drive_id: String) -> Result<(), String> {
@@ -737,6 +789,7 @@ pub fn run() {
             start_calibration,
             inspect_disc,
             eject_disc,
+            user_locales,
             check_calibration_disc,
             analyze_artwork,
             simulate_disc_preview,

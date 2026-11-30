@@ -552,5 +552,12 @@
   "tuner.backTint": "Background tint",
   "tuner.backGain": "Background brightness",
   "tuner.backPool": "Glow",
-  "tuner.backDefault": "Restore default background"
+  "tuner.backDefault": "Restore default background",
+  "settings.languageSystem": "System",
+  "settings.languageHint": "You can use someone else's language file: put it in the languages folder and reload. Anything it leaves out keeps its base language.",
+  "settings.localeRefresh": "Reload language files",
+  "settings.localeFolder": "Open languages folder",
+  "settings.localeInvalid": "These language files could not be read: {files}",
+  "settings.localeMissing": "Language file {file} is missing; the system language is used instead.",
+  "settings.localeGone": "{file} (missing)"
 }

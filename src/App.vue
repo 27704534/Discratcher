@@ -38,6 +38,7 @@ import UiIcon from './components/UiIcon.vue'
 import { useProcess } from './stores/process'
 import { useStudio, type View } from './stores/studio'
 import { startUpdater } from './updater'
+import { reloadUserLocales } from './userLocales'
 import CalibrateView from './views/CalibrateView.vue'
 import CarveView from './views/CarveView.vue'
 import HomeView from './views/HomeView.vue'
@@ -80,6 +81,7 @@ const nav = computed<{ id: View; label: string; icon: string }[]>(() => [
 ])
 let poll = 0
 onMounted(async () => {
+  void reloadUserLocales()
   await s.refreshPresets()
   await s.refreshDrives(true)
   process.listen()

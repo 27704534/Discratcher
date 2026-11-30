@@ -11,11 +11,16 @@
           </header>
           <div class="card-body">
             <div class="setting-row">
-              <div class="setting-label">{{ t('settings.language') }}</div>
+              <div class="setting-label">
+                <span>{{ t('settings.language') }}</span>
+                <span class="small muted">{{ t('settings.languageHint') }}</span>
+              </div>
               <div class="setting-control">
+                <UiButton icon-only variant="ghost" :icon="mdiRefresh" :aria-label="t('settings.localeRefresh')" @click="reloadUserLocales" />
+                <UiButton icon-only variant="ghost" :icon="mdiFolderOpenOutline" :aria-label="t('settings.localeFolder')" :disabled="!localeDir" @click="revealPath(localeDir)" />
                 <UiSelect
                   class="control-wide"
-                  :model-value="locale"
+                  :model-value="preference"
                   :label="t('settings.language')"
                   :options="localeOptions"
                   @update:model-value="setLocale"
@@ -168,9 +173,9 @@
 </template>
 
 <script setup lang="ts">
-import { mdiAlertOctagonOutline, mdiCogOutline, mdiFolderOutline, mdiPaletteOutline, mdiShieldCheckOutline, mdiUpdate } from '@mdi/js'
+import { mdiAlertOctagonOutline, mdiCogOutline, mdiFolderOpenOutline, mdiFolderOutline, mdiPaletteOutline, mdiRefresh, mdiShieldCheckOutline, mdiUpdate } from '@mdi/js'
 import { computed, onMounted, ref } from 'vue'
-import { defaultDesignLocation, pickFolder } from '../api'
+import { defaultDesignLocation, pickFolder, revealPath } from '../api'
 import UiButton from '../components/UiButton.vue'
 import UiColorPicker from '../components/UiColorPicker.vue'
 import UiIcon from '../components/UiIcon.vue'
@@ -179,7 +184,8 @@ import UiSelect from '../components/UiSelect.vue'
 import UiSlider from '../components/UiSlider.vue'
 import UiSwitch from '../components/UiSwitch.vue'
 import { poseTuner } from '../discPose'
-import { locale, locales, setLocale, t } from '../i18n'
+import { locales, missingLocale, preference, setLocale, SYSTEM, t } from '../i18n'
+import { localeDir, reloadUserLocales } from '../userLocales'
 import { useProcess } from '../stores/process'
 import { useStudio } from '../stores/studio'
 import { accent, ACCENTS, themePreference, type ThemePreference } from '../theme'
@@ -192,7 +198,12 @@ const s = useStudio()
 const p = useProcess()
 const c = s.config
 
-const localeOptions = computed(() => locales.map((l) => ({ value: l.code, label: l.name })))
+const localeOptions = computed(() => [
+  { value: SYSTEM, label: t('settings.languageSystem') },
+  ...locales.value.map((l) => ({ value: l.code, label: l.name })),
+  // A chosen file that is gone stays chosen, and says so.
+  ...(missingLocale.value ? [{ value: missingLocale.value, label: t('settings.localeGone', { file: missingLocale.value }) }] : []),
+])
 const themeOptions = computed<{ value: ThemePreference; label: string }[]>(() => [
   { value: 'system', label: t('settings.themeSystem') },
   { value: 'light', label: t('settings.themeLight') },
