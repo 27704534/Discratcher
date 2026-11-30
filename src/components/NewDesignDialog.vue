@@ -12,6 +12,17 @@
               class="head-btn"
               variant="ghost"
               icon-only
+              :icon="mdiRefresh"
+              :disabled="community.state === 'loading'"
+              :aria-label="t('wizard.libraryRefresh')"
+              :data-tooltip="t('wizard.libraryRefresh')"
+              @click="loadCommunity(true)"
+            />
+            <UiButton
+              v-if="g.key === 'library'"
+              class="head-btn"
+              variant="ghost"
+              icon-only
               :icon="mdiOpenInNew"
               :aria-label="t('wizard.libraryPage')"
               @click="openInBrowser(TEMPLATES_REPOSITORY_URL)"
@@ -21,12 +32,12 @@
           <div v-if="g.key === 'library' && community.state === 'failed'" class="notice warn">
             <UiIcon :path="mdiCloudOffOutline" />
             <div class="grow">{{ t('wizard.communityFailed') }}</div>
-            <UiButton class="notice-btn" variant="ghost" :icon="mdiRefresh" @click="loadCommunity">{{ t('wizard.retry') }}</UiButton>
+            <UiButton class="notice-btn" variant="ghost" :icon="mdiRefresh" @click="loadCommunity()">{{ t('wizard.retry') }}</UiButton>
           </div>
           <div v-else-if="g.key === 'library' && community.state === 'offline'" class="notice warn">
             <UiIcon :path="mdiCloudOffOutline" />
             <div class="grow">{{ t('wizard.communityOffline') }}</div>
-            <UiButton class="notice-btn" variant="ghost" :icon="mdiRefresh" @click="loadCommunity">{{ t('wizard.retry') }}</UiButton>
+            <UiButton class="notice-btn" variant="ghost" :icon="mdiRefresh" @click="loadCommunity()">{{ t('wizard.retry') }}</UiButton>
           </div>
 
           <div v-if="g.cards.length || (g.key === 'library' && community.state === 'loading')" class="grid">
@@ -41,7 +52,7 @@
               :aria-selected="picked === c.key"
               :class="{ on: picked === c.key }"
               @click="picked = c.key"
-              @dblclick="create"
+              @dblclick="useCard"
             >
               <span class="figure">
                 <img v-if="c.thumb && thumbUrls[c.thumb]" :src="thumbUrls[c.thumb]" alt="" />
@@ -83,21 +94,30 @@
               @click="removing = current.local.name"
             />
           </div>
+          <!-- Where it comes from, and for one from the library, who gave it. -->
           <div class="meta">
-            <span>{{ current?.tag }}</span>
             <template v-if="current?.community">
-              <span class="sep" aria-hidden="true"></span>
-              <a role="button" tabindex="0" @click="openInBrowser(profileOf(current.community))" @keydown.enter="openInBrowser(profileOf(current.community))">{{ current.community.author.name || current.community.author.login }}</a>
+              <span class="fact" :data-tooltip="t('wizard.source')"><UiIcon :path="mdiBookshelf" :size="14" />{{ t('wizard.library') }}</span>
+              <a class="fact" role="button" tabindex="0" :data-tooltip="t('wizard.contributor')" @click="openInBrowser(profileOf(current.community))" @keydown.enter="openInBrowser(profileOf(current.community))"><UiIcon :path="mdiAccountOutline" :size="14" />{{ current.community.author.name || current.community.author.login }}</a>
             </template>
+            <span v-else>{{ current?.tag }}</span>
           </div>
           <p v-if="current?.description" class="desc">{{ current.description }}</p>
           <div v-if="current?.newer" class="notice info">
             <UiIcon :path="mdiInformationOutline" />
-            <div>{{ t('wizard.newer') }}</div>
+            <div class="grow">{{ t('wizard.newer') }}</div>
+            <UiButton class="notice-btn" variant="ghost" :icon="mdiDownload" :disabled="busy" @click="download(current.newer)">{{ t('wizard.update') }}</UiButton>
           </div>
         </div>
 
-        <div class="form">
+        <div v-if="inLibrary" class="form">
+          <p class="small muted">{{ t('wizard.downloadHint') }}</p>
+          <div v-if="error" class="notice danger">
+            <UiIcon :path="mdiAlertCircleOutline" />
+            <div>{{ error }}</div>
+          </div>
+        </div>
+        <div v-else class="form">
           <label class="field">
             <span class="label">{{ t('holo.designName') }}</span>
             <input v-model="name" class="text-input" autocomplete="off" spellcheck="false" @input="nameTouched = true" @keydown.enter.prevent="create" />
@@ -134,13 +154,14 @@
 
     <template #actions>
       <UiButton variant="ghost" :disabled="busy" @click="$emit('close')">{{ t('common.cancel') }}</UiButton>
-      <UiButton variant="solid" :disabled="!canCreate" @click="create">{{ busy ? t('wizard.creating') : t('wizard.create') }}</UiButton>
+      <UiButton v-if="inLibrary" variant="solid" :icon="mdiDownload" :disabled="busy" @click="download(current!.community!)">{{ busy ? t('wizard.downloading') : t('wizard.download') }}</UiButton>
+      <UiButton v-else variant="solid" :disabled="!canCreate" @click="create">{{ busy ? t('wizard.creating') : t('wizard.create') }}</UiButton>
     </template>
   </UiDialog>
 </template>
 
 <script setup lang="ts">
-import { mdiAlertCircleOutline, mdiCloudOffOutline, mdiEarth, mdiInformationOutline, mdiOpenInNew, mdiRefresh, mdiShapeOutline, mdiTrashCanOutline } from '@mdi/js'
+import { mdiAccountOutline, mdiAlertCircleOutline, mdiBookshelf, mdiCloudOffOutline, mdiDownload, mdiEarth, mdiInformationOutline, mdiOpenInNew, mdiRefresh, mdiShapeOutline, mdiTrashCanOutline } from '@mdi/js'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { call, defaultDesignLocation, openInBrowser, pickFolder } from '../api'
 import { communityThumb, fetchCommunity, profileOf, TEMPLATES_REPOSITORY_URL, type CommunityTemplate } from '../holo/community'
@@ -156,10 +177,8 @@ import UiIcon from './UiIcon.vue'
 /** Where a new design starts from. A template keeps its own lamp; a blank design starts under the default one. */
 export type DesignStart =
   | { kind: 'blank' }
-  /** A template on this machine, by its folder. */
+  /** A template on this machine, by its folder: the user's own, or one downloaded from the library. */
   | { kind: 'local'; name: string }
-  /** One from the library, downloaded first unless already here. */
-  | { kind: 'community'; template: CommunityTemplate }
 export interface DesignTarget {
   name: string
   dir: string
@@ -192,7 +211,7 @@ interface Card {
   local?: LocalTemplate
   /** From the library: where it came from, for one already here. */
   community?: CommunityTemplate
-  /** A newer version of one already here, used in its place. */
+  /** A newer version of one already here, there to download. */
   newer?: CommunityTemplate
 }
 const latest = computed(() => new Map(community.templates.map((c) => [c.id, c])))
@@ -228,6 +247,8 @@ const cards = computed(() => groups.value.flatMap((g) => g.cards))
 
 const picked = ref('blank')
 const current = computed(() => cards.value.find((c) => c.key === picked.value))
+/** One in the library and not yet here: it is looked at, and downloaded before it is used. */
+const inLibrary = computed(() => !!current.value?.key.startsWith('library:'))
 // One deleted is not left picked.
 watch(cards, (list) => {
   if (!list.some((c) => c.key === picked.value)) picked.value = list[0]?.key ?? ''
@@ -251,10 +272,10 @@ async function loadLocal() {
     local.value = []
   }
 }
-async function loadCommunity() {
+async function loadCommunity(latest = false) {
   community.state = 'loading'
   try {
-    const l = await fetchCommunity()
+    const l = await fetchCommunity(latest)
     community.templates = l.templates
     community.state = l.offline ? 'offline' : 'ready'
   } catch {
@@ -327,19 +348,35 @@ async function create() {
       error.value = t('wizard.folderTaken')
       return
     }
-    const start: DesignStart = c.key === 'blank'
-      ? { kind: 'blank' }
-      : c.newer
-        ? { kind: 'community', template: c.newer }
-        : c.local
-          ? { kind: 'local', name: c.local.name }
-          : { kind: 'community', template: c.community! }
+    const start: DesignStart = c.local ? { kind: 'local', name: c.local.name } : { kind: 'blank' }
     await props.create(start, target)
   } catch (e) {
     error.value = String(e)
   } finally {
     busy.value = false
   }
+}
+
+/** Keeps `template` on this machine, a version already here giving way, and picks it there. */
+async function download(template: CommunityTemplate) {
+  if (busy.value) return
+  busy.value = true
+  error.value = ''
+  try {
+    const name = await call<string>('community_template_download', { template })
+    await loadLocal()
+    picked.value = `local:${name}`
+  } catch (e) {
+    error.value = String(e)
+  } finally {
+    busy.value = false
+  }
+}
+
+/** What Enter or a double click does: download one from the library, create from any other. */
+function useCard() {
+  if (inLibrary.value && current.value?.community) void download(current.value.community)
+  else void create()
 }
 
 // ---- Keyboard: arrows move through the cards as laid out, Enter creates ----
@@ -366,7 +403,7 @@ function neighbour(from: number, key: string) {
 function onGridKey(e: KeyboardEvent) {
   if (e.key === 'Enter') {
     e.preventDefault()
-    void create()
+    useCard()
     return
   }
   if (!['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'].includes(e.key)) return
@@ -425,8 +462,8 @@ onMounted(async () => {
 .preview img { width: 100%; height: 100%; object-fit: contain; }
 .title-row { display: flex; align-items: center; gap: var(--oc-space-xs); min-height: var(--oc-size-md); }
 .detail-name { font-size: var(--oc-text-lg); font-weight: 600; color: var(--oc-fg-strong); overflow-wrap: anywhere; }
-.meta { display: flex; align-items: center; flex-wrap: wrap; gap: var(--oc-space-xs); font-size: var(--oc-text-sm); color: var(--oc-fg-muted); }
-.sep { width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: 0.6; }
+.meta { display: flex; align-items: center; flex-wrap: wrap; gap: var(--oc-space-xs) var(--oc-space-md); font-size: var(--oc-text-sm); color: var(--oc-fg-muted); }
+.fact { display: inline-flex; align-items: center; gap: 4px; }
 .desc { margin: var(--oc-space-2xs) 0 0; font-size: var(--oc-text-sm); line-height: 1.5; color: var(--oc-fg-default); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .form { flex: none; display: flex; flex-direction: column; gap: var(--oc-space-sm); padding-top: var(--oc-space-md); margin-top: var(--oc-space-sm); border-top: 1px solid var(--oc-border-muted); }

@@ -199,6 +199,10 @@ export async function call(cmd: string, a: Record<string, any>): Promise<unknown
     }
     case 'holo_scene_weights':
       return (globalThis as { __weights?: ArrayBuffer }).__weights ?? mockWeights(Number((a.options as { grid: number; stride?: number }).grid) / ((a.options as { stride?: number }).stride ?? 1))
+    case 'design_thumb_save':
+      return null
+    case 'dev_image_save':
+      return '/Users/demo/Library/Caches/dev/design.png'
     case 'holo_prepare':
       return null
     case 'holo_response_tables':
@@ -269,14 +273,14 @@ export async function call(cmd: string, a: Record<string, any>): Promise<unknown
       const hue = String(a.path).includes('3-') ? 260 : 30
       return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="hsl(${hue} 60% 40%)"/><circle cx="5" cy="5" r="3" fill="none" stroke="white" stroke-width="0.4"/></svg>`)}`
     }
-    case 'community_template_open': {
+    case 'community_template_download': {
       const scene = { version: 3, positions: [{ id: 'p1', name: '', phiDeg: 0, crops: [], items: [] }], lampMm: a.template.lampMm, distanceMm: a.template.distanceMm }
       // Kept beside the user's own, an older version giving way.
       for (const [k, v] of templateSources) if ((v as { id: string }).id === a.template.id) (templateSources.delete(k), templates.delete(k))
       const folder = `${a.template.id}-${a.template.version}`
       templates.set(folder, JSON.stringify(scene))
       templateSources.set(folder, a.template)
-      return { scene, dir: null }
+      return folder
     }
     case 'community_export':
       return `/Users/demo/Library/Caches/submissions/${a.name}.zip`

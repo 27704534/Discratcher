@@ -70,11 +70,34 @@ pub struct Listing {
     offline: bool,
 }
 
-/// The library's templates: fresh when a mirror answers, else as kept from last time.
+/// The commit `dist` is at now, from GitHub itself: a file read at a commit is never stale,
+/// where the mirrors keep a branch's for minutes.
+async fn dist_now(client: &reqwest::Client) -> Result<String, String> {
+    let r = client
+        .get(format!("https://api.github.com/repos/{REPOSITORY}/commits/{DIST}"))
+        .header("Accept", "application/vnd.github.sha")
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !r.status().is_success() {
+        return Err(format!("HTTP {}", r.status().as_u16()));
+    }
+    let sha = r.text().await.map_err(|e| e.to_string())?;
+    let sha = sha.trim();
+    if sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()) { Ok(sha.into()) } else { Err("无法读取模板库版本".into()) }
+}
+
+/// The library's templates: fresh when a mirror answers, else as kept from last time. `latest`,
+/// for a refresh asked for, reads them as they are this moment, past the mirrors' caches.
 #[tauri::command]
-pub async fn community_index(app: AppHandle) -> Result<Listing, String> {
+pub async fn community_index(app: AppHandle, latest: Option<bool>) -> Result<Listing, String> {
     let kept = root(&app)?.join("index.json");
-    let fresh = match fetch(&client()?, DIST, "index.json").await {
+    let client = client()?;
+    let at = match latest {
+        Some(true) => dist_now(&client).await.unwrap_or_else(|_| DIST.into()),
+        _ => DIST.into(),
+    };
+    let fresh = match fetch(&client, &at, "index.json").await {
         Ok(bytes) => Index::parse(&bytes).map(|i| (i, bytes)),
         Err(e) => Err(e),
     };
@@ -111,10 +134,11 @@ pub async fn community_thumb(app: AppHandle, path: String) -> Result<String, Str
     Ok(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
 }
 
-/// A template from the library as a new design: downloaded and checked once into the templates
-/// folder beside the user's own, then opened like them, its files staying there until the design is saved.
+/// A template from the library, downloaded and checked into the templates folder beside the
+/// user's own, where it is then used like them; an older version of it gives way. Returns the
+/// name it is kept under there.
 #[tauri::command]
-pub async fn community_template_open(app: AppHandle, template: Template) -> Result<crate::OpenedDesign, String> {
+pub async fn community_template_download(app: AppHandle, template: Template) -> Result<String, String> {
     let root = crate::templates_root(&app)?;
     let installed = community::installed_dir(&root, &template);
     if community::source_of(&installed).is_none() {
@@ -128,11 +152,7 @@ pub async fn community_template_open(app: AppHandle, template: Template) -> Resu
         let root = root.clone();
         crate::blocking(move || community::install(&root, &t, &mut |p| files.remove(p).ok_or_else(|| format!("模板文件缺失：{p}"))).map(|_| ())).await?;
     }
-    crate::blocking(move || {
-        let (scene, _) = disc_core::holo::project::open(&installed)?;
-        Ok(crate::OpenedDesign { scene, dir: None })
-    })
-    .await
+    installed.file_name().map(|n| n.to_string_lossy().into_owned()).ok_or_else(|| "模板路径无效".into())
 }
 
 /// Write a submission package for `scene` in the app's cache, for the user to drop into the

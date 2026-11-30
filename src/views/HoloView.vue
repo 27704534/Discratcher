@@ -27,7 +27,10 @@
               @click="r.found && openRecent(r)"
               @keydown.enter.self="r.found && openRecent(r)"
             >
-              <span class="lead" :class="{ missing: !r.found }"><UiIcon :path="r.found ? mdiFolderOutline : mdiFolderAlertOutline" /></span>
+              <span class="lead" :class="{ missing: !r.found, pictured: r.found && r.thumb }">
+                <img v-if="r.found && r.thumb" :src="r.thumb" alt="" />
+                <UiIcon v-else :path="r.found ? mdiFolderOutline : mdiFolderAlertOutline" />
+              </span>
               <div class="lines">
                 <div class="ellipsis">{{ fileName(r.dir) }}</div>
                 <div class="meta">
@@ -84,7 +87,6 @@
         <UiAccordion v-model="openGroup">
           <!-- Where on the disc this position is, how it is solved, its crops and what it shows. -->
           <UiSection name="positions" :icon="mdiCrosshairsGps" :title="t('holo.positions')">
-            <template #actions><a v-if="scene.positions.length > 1 && !manyPicked" class="action-link" role="button" tabindex="0" @click="removePosition" @keydown.enter="removePosition">{{ t('holo.removePosition') }}</a></template>
             <div ref="positionsRow" class="positions" role="tablist" :aria-label="t('holo.positions')">
               <UiButton
                 v-for="(q, i) in scene.positions"
@@ -104,6 +106,8 @@
                 @click="pickPosition($event, q.id)"
               >{{ i + 1 }}</UiButton>
               <UiButton icon-only variant="ghost" :icon="mdiPlus" :disabled="scene.positions.length >= MAX_POSITIONS" :aria-label="t('holo.addPosition')" :data-tooltip="t('holo.addPosition')" @click="addPosition" />
+              <UiButton icon-only variant="ghost" :icon="mdiContentCopy" :disabled="manyPicked || scene.positions.length >= MAX_POSITIONS" :aria-label="t('holo.duplicatePosition')" :data-tooltip="t('holo.duplicatePosition')" @click="duplicatePosition" />
+              <UiButton icon-only variant="ghost" :icon="mdiTrashCanOutline" :disabled="manyPicked || scene.positions.length < 2" :aria-label="t('holo.removePosition')" :data-tooltip="t('holo.removePosition')" @click="removePosition" />
             </div>
             <div v-if="manyPicked" class="small muted">{{ t('holo.pickedMany', { n: pickedIds.length }) }}</div>
             <UiSwitch :model-value="!!position.spin" :disabled="manyPicked" @update:model-value="setPositionSpin">{{ t('holo.positionSpin') }}</UiSwitch>
@@ -903,6 +907,10 @@
             :data-tooltip="t('holo.resetCamera')"
             @click="viewportRef?.resetCamera()"
           />
+          <template v-if="isDev">
+            <span class="sep" aria-hidden="true" />
+            <UiButton icon-only variant="ghost" :icon="mdiImageOutline" aria-label="Thumbnail (dev)" data-tooltip="Thumbnail (dev)" @click="devThumb" />
+          </template>
         </div>
 
         <div v-else class="toolbar">
@@ -1058,6 +1066,7 @@
 </template>
 
 <script setup lang="ts">
+import { composeThumb, THUMB_DISC } from '../holo/designThumb'
 import { mdiAlertOctagonOutline, mdiAlertOutline, mdiAxisArrow, mdiCircleOutline, mdiCircleSlice2, mdiClose, mdiCloseBoxOutline, mdiContentCopy, mdiContentCut, mdiContentSaveOutline, mdiCrosshairsGps, mdiCubeOutline, mdiCursorDefaultOutline, mdiCursorMove, mdiDotsHorizontal, mdiEarthArrowUp, mdiEyeOffOutline, mdiEyeOutline, mdiFire, mdiFolderAlertOutline, mdiFolderOpenOutline, mdiFolderOutline, mdiFolderSearchOutline, mdiGrid, mdiImageFilterBlackWhite, mdiImageFilterCenterFocus, mdiImageOutline, mdiImagePlusOutline, mdiLayersOutline, mdiLightbulbOutline, mdiMouse, mdiMouseLeftClickOutline, mdiMouseRightClickOutline, mdiMouseScrollWheel, mdiPencilOutline, mdiPentagonOutline, mdiPlus, mdiRedo, mdiResize, mdiRestore, mdiRotateOrbit, mdiShapePlusOutline, mdiTrashCanOutline, mdiUndo } from '@mdi/js'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowReactive, shallowRef, watch } from 'vue'
 import { call, on, defaultDesignLocation, pickDesign, pickFolder, pickImage, pickModel, pickSavePath, revealPath, openInBrowser, type RecentDesign } from '../api'
@@ -1764,14 +1773,28 @@ function addPosition() {
   goToPosition(q.id)
 }
 
+/** A copy of the current view group, with all it holds, just after it and at the widest free turn. */
+function duplicatePosition() {
+  if (scene.value.positions.length >= MAX_POSITIONS) return
+  const src = position.value
+  pushHistory()
+  const copy: HoloPosition = JSON.parse(JSON.stringify(src))
+  copy.id = makeObjectId()
+  if (!copy.spin) copy.phiDeg = freePhi(scene.value.positions)
+  copy.crops = copy.crops.map((c) => cloneCrop(c, true))
+  copy.items = copy.items.map((i) => ({ ...i, id: i.kind === 'model' ? makeObjectId() : crypto.randomUUID() }))
+  scene.value.positions.splice(scene.value.positions.indexOf(src) + 1, 0, copy)
+  goToPosition(copy.id)
+}
+
 function removePosition() {
   if (scene.value.positions.length < 2) return
   pushHistory()
   const id = position.value.id
   const at = scene.value.positions.findIndex((q) => q.id === id)
   // Its models and pictures go with it.
-  if (selectedImageId.value && !scenePictures.value.some((i) => i.id === selectedImageId.value)) selectedImageId.value = null
   scene.value.positions = scene.value.positions.filter((q) => q.id !== id)
+  if (selectedImageId.value && !scenePictures.value.some((i) => i.id === selectedImageId.value)) selectedImageId.value = null
   // The one before it, or the one that was after the first.
   goToPosition(scene.value.positions[Math.max(0, at - 1)].id)
 }
@@ -2767,7 +2790,7 @@ async function submitTemplate() {
   selectedImageId.value = null
   selectedCropId.value = null
   await nextTick()
-  const thumb = viewportRef.value?.snapshot(512) ?? ''
+  const thumb = (await designThumb(512)) ?? ''
   if (!thumb) {
     notifyError(t('holo.submitNoPicture'))
     return
@@ -2856,6 +2879,49 @@ async function chooseSaveLocation() {
   if (picked) saveDesignLocation.value = picked
 }
 
+/** The scene's weights once its solve has caught up with it; null when there is nothing to solve. */
+async function settledWeights(): Promise<ArrayBuffer | null> {
+  clearTimeout(previewTimer)
+  while (solvedVersion !== sceneVersion) {
+    if (solving) await new Promise((r) => setTimeout(r, 50))
+    else await solveScene()
+  }
+  return weights.value
+}
+
+/** The design's picture (holo/designThumb), `px` square, as a PNG data URL; null before the view is up. */
+async function designThumb(px: number): Promise<string | null> {
+  const solved = await settledWeights()
+  const q = position.value
+  const look = solved && tables.value
+    ? { weights: solved, tables: tables.value, innerRadiusMm: radii.value.inner, outerRadiusMm: radii.value.outer, turnDeg: q.spin ? 0 : q.phiDeg, lampMm: opts.lampMm, distanceMm: opts.distanceMm }
+    : null
+  const shot = viewportRef.value?.portraits(Math.round(px * THUMB_DISC), look)
+  return shot ? composeThumb(shot.design, shot.simulated, px) : null
+}
+
+/** A saved design's thumbnail, made once its solve is done; a failure only leaves the old one. */
+async function keepThumb(dir: string) {
+  try {
+    const png = await designThumb(256)
+    if (png && designDir.value === dir) await call('design_thumb_save', { dir, png })
+  } catch {
+    // The design is saved; its picture is only for the list of designs.
+  }
+}
+
+const isDev = import.meta.env.DEV
+/** Development: the current design's picture, large, written to the cache and shown in Finder. */
+async function devThumb() {
+  try {
+    const png = await designThumb(1024)
+    if (!png) return
+    await revealPath(await call<string>('dev_image_save', { png }))
+  } catch (e) {
+    notifyError(String(e))
+  }
+}
+
 async function commitSaveDesign(dir: string, rememberLocation?: string): Promise<boolean> {
   try {
     const saved = validateScene(await call<HoloScene>('design_save', { dir, scene: cloneScene(scene.value) }))
@@ -2875,6 +2941,7 @@ async function commitSaveDesign(dir: string, rememberLocation?: string): Promise
     if (rememberLocation) s.designLocation = rememberLocation
     markSaved()
     notifySuccess(t('holo.saved', { name: fileName(dir) }))
+    void keepThumb(dir)
     const next = afterSave
     afterSave = null
     next?.()
@@ -2961,9 +3028,7 @@ async function startDesign(start: DesignStart, target: DesignTarget) {
     fresh.distanceMm = DEFAULT_DISTANCE_MM
     await applyLoadedScene(fresh, null)
   } else {
-    const opened = start.kind === 'local'
-      ? await call<{ scene: unknown }>('design_template_open', { name: start.name })
-      : await call<{ scene: unknown }>('community_template_open', { template: start.template })
+    const opened = await call<{ scene: unknown }>('design_template_open', { name: start.name })
     await applyLoadedScene(validateScene(opened.scene), null)
   }
   if (target.description) scene.value.description = target.description
@@ -3320,6 +3385,9 @@ onBeforeUnmount(() => {
 .design-name .edit-input { flex: 1; height: var(--oc-size-md); }
 .start { flex: 1; min-width: 0; }
 .start .lead.missing, .start .said.missing { color: var(--oc-fg-warning); }
+/* A design's own picture, two discs on nothing, in place of the folder. */
+.start .lead.pictured { background: none; }
+.start .lead.pictured img { width: 100%; height: 100%; object-fit: contain; }
 .start .group { display: flex; flex-direction: column; gap: var(--oc-space-xs); }
 .image-controls { display: flex; flex-direction: column; gap: var(--oc-space-md); }
 .drop { position: relative; width: 100%; height: 148px; border: 1px dashed var(--oc-border-strong); border-radius: var(--oc-radius-control); background: var(--oc-bg-base); overflow: hidden; transition: height var(--oc-duration-layout) var(--oc-ease); }
@@ -3397,7 +3465,9 @@ img.thumb { object-fit: cover; }
 .scale { display: grid; grid-template-columns: repeat(3, 44px) 52px 64px; row-gap: var(--oc-space-2xs); text-align: center; }
 .scale.one-col { grid-template-columns: 64px; }
 .ramp, .unusable, .cropped { height: 8px; }
-.ramp { grid-column: span 3; border-radius: var(--oc-radius-pill) 0 0 var(--oc-radius-pill); background: linear-gradient(90deg, color-mix(in srgb, var(--oc-accent) 85%, transparent), color-mix(in srgb, var(--oc-accent) 8%, transparent)), var(--oc-3d-disc-face); }
+/* As the zones are drawn (usability.ts): good, fair and poor, the accent and then its hue turned by
+   half of ZONE_HUE_TURN_DEG and all of it, each fading into the next where they meet. */
+.ramp { grid-column: span 3; border-radius: var(--oc-radius-pill) 0 0 var(--oc-radius-pill); background: linear-gradient(in oklch 90deg, oklch(from var(--oc-accent) l c h / 0.85) 0% 25%, oklch(from var(--oc-accent) l c calc(h + 40) / 0.6) 42% 58%, oklch(from var(--oc-accent) l c calc(h + 80) / 0.35) 75% 100%), var(--oc-3d-disc-face); }
 .unusable { border-radius: 0 var(--oc-radius-pill) var(--oc-radius-pill) 0; background: repeating-linear-gradient(45deg, var(--oc-zone-hatch) 0 1px, var(--oc-zone-ground) 1px 4px); }
 /* The crop's outline on the disc. */
 .cropped { box-sizing: border-box; margin: 0 var(--oc-space-sm); border: 1.5px solid color-mix(in srgb, var(--oc-accent) 90%, transparent); border-radius: 2px; }

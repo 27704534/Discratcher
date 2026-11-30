@@ -719,6 +719,33 @@ async fn design_template_delete(app: AppHandle, name: String) -> Result<(), Stri
     blocking(move || disc_core::holo::project::delete_template(&root, &name)).await
 }
 
+/// A PNG data URL's bytes.
+fn png_of(data_url: &str) -> Result<Vec<u8>, String> {
+    use base64::Engine;
+    let b64 = data_url.strip_prefix("data:image/png;base64,").ok_or("缩略图无效")?;
+    base64::engine::general_purpose::STANDARD.decode(b64).map_err(|e| e.to_string())
+}
+
+/// Keep a saved design's thumbnail, a PNG data URL, in its folder.
+#[tauri::command]
+async fn design_thumb_save(dir: String, png: String) -> Result<(), String> {
+    blocking(move || disc_core::holo::project::save_thumb(Path::new(&dir), &png_of(&png)?)).await
+}
+
+/// A development aid: write a PNG data URL into the app's cache and say where.
+#[tauri::command]
+async fn dev_image_save(app: AppHandle, png: String) -> Result<String, String> {
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("dev");
+    blocking(move || {
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let out = dir.join(format!("design-{stamp}.png"));
+        std::fs::write(&out, png_of(&png)?).map_err(|e| e.to_string())?;
+        Ok(out.to_string_lossy().into_owned())
+    })
+    .await
+}
+
 /// A template's scene, as a design with no folder of its own yet: its files stay in the template's.
 #[tauri::command]
 async fn design_template_open(app: AppHandle, name: String) -> Result<OpenedDesign, String> {
@@ -825,9 +852,11 @@ pub fn run() {
             design_template_save,
             design_template_delete,
             design_template_open,
+            design_thumb_save,
+            dev_image_save,
             community::community_index,
             community::community_thumb,
-            community::community_template_open,
+            community::community_template_download,
             community::community_export,
             set_unsaved,
             quit_app,

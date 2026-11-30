@@ -26,9 +26,10 @@ let pulling: Promise<{ templates: CommunityTemplate[]; offline: boolean }> | nul
 /** As the calibration library: answer from memory, ask again once it is stale. */
 const TTL_MS = 10 * 60 * 1000
 
-export function fetchCommunity(): Promise<{ templates: CommunityTemplate[]; offline: boolean }> {
-  if (listing && !listing.offline && Date.now() - listing.at < TTL_MS) return Promise.resolve(listing)
-  pulling ??= call<{ templates: CommunityTemplate[]; offline: boolean }>('community_index')
+/** `latest` asks past every cache, for the refresh button. */
+export function fetchCommunity(latest = false): Promise<{ templates: CommunityTemplate[]; offline: boolean }> {
+  if (!latest && listing && !listing.offline && Date.now() - listing.at < TTL_MS) return Promise.resolve(listing)
+  pulling ??= call<{ templates: CommunityTemplate[]; offline: boolean }>('community_index', { latest })
     .then((l) => (listing = { at: Date.now(), ...l }))
     .finally(() => (pulling = null))
   return pulling

@@ -6,12 +6,12 @@
 </template>
 
 <script setup lang="ts">
-// The solved disc, drawn on the graphics card: every pixel adds up what its cell's sequences
-// look like from where the eye and the lamp are, the same sum as design::render.
-import { Camera, DataArrayTexture, DataTexture, DataUtils, GLSL3, Group, HalfFloatType, LinearFilter, Mesh, NearestFilter, PerspectiveCamera, RawShaderMaterial, RGBAFormat, RingGeometry, Scene, Vector3, WebGLRenderer } from 'three'
+// The solved disc as it would be seen (holo/simulatedDisc), turned and tilted by hand.
+import { Camera, PerspectiveCamera, Scene, WebGLRenderer } from 'three'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { DEFAULT_TRANSFORM_TILT_DEG, transformTiltDeg, type Vec3 } from '../holo/constants'
 import type { HoloMode } from '../holo/scene'
+import { createSimulatedDisc, type SimulatedDisc } from '../holo/simulatedDisc'
 import { t } from '../i18n'
 
 const props = withDefaults(defineProps<{
@@ -45,8 +45,7 @@ const error = ref('')
 let renderer: WebGLRenderer | null = null
 let scene: Scene | null = null
 let camera: PerspectiveCamera | null = null
-let disc: Group | null = null
-let material: RawShaderMaterial | null = null
+let disc: SimulatedDisc | null = null
 let observer: ResizeObserver | null = null
 let raf = 0
 let last = 0
@@ -56,120 +55,20 @@ let shownTurn = turn.value
 let dirty = true
 
 
-const VERTEX = `
-precision highp float;
-in vec3 position;
-uniform mat4 modelViewMatrix, projectionMatrix;
-out vec2 at;
-void main() { at = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
-`
-const FRAGMENT = `
-precision highp float;
-precision highp sampler2DArray;
-in vec2 at;
-out vec4 color;
-uniform sampler2DArray weights, looks;
-uniform sampler2D groove;
-uniform vec3 eye, lamp;
-uniform float outer, gMax, spread, plain, carveBase, carveLevels;
-uniform vec2 bins;
-void main() {
-  vec3 p = vec3(at, 0.0);
-  vec3 g = normalize(lamp - p) + normalize(eye - p);
-  vec2 r = normalize(at);
-  float gt = abs(-g.x * r.y + g.y * r.x), gr = abs(dot(g.xy, r));
-  vec2 cell = vec2(at.x / (2.0 * outer) + 0.5, 0.5 - at.y / (2.0 * outer));
-  // Bin centres, as Responses::at has them.
-  vec2 look = (min(vec2(gr, gt) / gMax, 1.0) * (bins - 1.0) + 0.5) / bins;
-  vec3 c = vec3(0.0);
-  for (int l = 0; l < LAYERS; l++) {
-    vec4 w = textureLod(weights, vec3(cell, float(l)), 0.0);
-    for (int i = 0; i < 4; i++) if (w[i] > 0.0) c += w[i] * textureLod(looks, vec3(look, float(l * 4 + i)), 0.0).rgb;
-  }
-  // What the drive writes of its own accord, which nobody chooses.
-  c = mix(c, textureLod(looks, vec3(look, plain), 0.0).rgb, 0.153);
-  // A flat position's picture: the carve page's dithered bytes at this spot's share of light
-  // bytes, as simulated through the same optics (design::carve_looks).
-  vec4 picture = textureLod(weights, vec3(cell, float(LAYERS)), 0.0);
-  if (picture.g > 0.5 && carveLevels > 1.0) {
-    float at = picture.r * (carveLevels - 1.0);
-    float i0 = min(floor(at), carveLevels - 2.0);
-    c = mix(textureLod(looks, vec3(look, carveBase + i0), 0.0).rgb, textureLod(looks, vec3(look, carveBase + i0 + 1.0), 0.0).rgb, at - i0);
-  }
-  c += textureLod(groove, vec2(min(gr / gMax, 1.0), 0.5), 0.0).rgb * exp(-gt * gt / (2.0 * spread * spread));
-  c = clamp(c, 0.0, 1.0);
-  color = vec4(mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)), 1.0);
-}
-`
-
-function halves(src: Float32Array, texels: number): Uint16Array {
-  const out = new Uint16Array(texels * 4)
-  for (let i = 0; i < texels; i++) {
-    for (let c = 0; c < 3; c++) out[i * 4 + c] = DataUtils.toHalfFloat(Math.min(src[i * 3 + c], 65000))
-    out[i * 4 + 3] = 0x3c00
-  }
-  return out
-}
-
-function dropTexture(name: string) {
-  ;(material?.uniforms[name]?.value as DataArrayTexture | null)?.dispose?.()
-}
-
 function loadWeights() {
-  if (!material || !props.weights) return
-  const [grid, options] = new Uint32Array(props.weights, 0, 2)
-  const layers = Math.ceil(options / 4)
-  // One more layer after the options: the flat positions' greys (`turntable::weight_layers`).
-  const tex = new DataArrayTexture(new Uint8Array(props.weights, 8), grid, grid, layers + 1)
-  tex.format = RGBAFormat
-  tex.minFilter = tex.magFilter = NearestFilter
-  tex.unpackAlignment = 1
-  tex.needsUpdate = true
-  dropTexture('weights')
-  material.uniforms.weights.value = tex
-  if (material.defines.LAYERS !== layers) {
-    material.defines.LAYERS = layers
-    material.needsUpdate = true
-  }
+  if (!disc || !props.weights) return
+  disc.setWeights(props.weights)
   dirty = true
 }
 
 function loadTables() {
-  if (!material || !props.tables) return
-  // `turntable::response_tables`: the options, then the carve page's bytes at each level.
-  const [options, gtBins, grBins, grooves, carveLevels] = new Uint32Array(props.tables, 0, 5)
-  const [gMax, spread] = new Float32Array(props.tables, 20, 2)
-  const layers = options + carveLevels
-  const texels = layers * gtBins * grBins
-  const looks = new DataArrayTexture(halves(new Float32Array(props.tables, 28, texels * 3), texels), grBins, gtBins, layers)
-  const groove = new DataTexture(halves(new Float32Array(props.tables, 28 + texels * 12, grooves * 3), grooves), grooves, 1)
-  for (const t of [looks, groove]) {
-    t.format = RGBAFormat
-    t.type = HalfFloatType
-    t.minFilter = t.magFilter = LinearFilter
-    t.needsUpdate = true
-  }
-  dropTexture('looks')
-  dropTexture('groove')
-  Object.assign(material.uniforms.looks, { value: looks })
-  Object.assign(material.uniforms.groove, { value: groove })
-  material.uniforms.gMax.value = gMax
-  material.uniforms.spread.value = spread
-  material.uniforms.plain.value = options - 1
-  material.uniforms.carveBase.value = options
-  material.uniforms.carveLevels.value = carveLevels
-  material.uniforms.bins.value = [grBins, gtBins]
+  if (!disc || !props.tables) return
+  disc.setTables(props.tables)
   dirty = true
 }
 
 function buildDisc() {
-  if (!disc || !material) return
-  for (const m of [...disc.children]) {
-    ;(m as Mesh).geometry.dispose()
-    m.removeFromParent()
-  }
-  disc.add(new Mesh(new RingGeometry(props.innerRadiusMm, props.outerRadiusMm, 192), material))
-  material.uniforms.outer.value = props.outerRadiusMm
+  disc?.setRing(props.innerRadiusMm, props.outerRadiusMm)
   dirty = true
 }
 
@@ -200,13 +99,10 @@ function tick(now: number) {
     shownTurn += dragging.value ? turnLeft : turnLeft * k
     dirty = true
   }
-  if (!dirty || !renderer || !scene || !camera || !disc || !material || !props.weights || !props.tables) return
+  if (!dirty || !renderer || !scene || !camera || !disc?.ready() || !props.weights) return
   dirty = false
-  disc.rotation.set(0, (tilt * Math.PI) / 180, (shownTurn * Math.PI) / 180, 'YXZ')
-  disc.updateMatrixWorld()
-  disc.worldToLocal((material.uniforms.eye.value as Vector3).set(0, 0, props.distanceMm))
-  const lamp = props.lampMm
-  disc.worldToLocal((material.uniforms.lamp.value as Vector3).set(...lamp))
+  disc.group.rotation.set(0, (tilt * Math.PI) / 180, (shownTurn * Math.PI) / 180, 'YXZ')
+  disc.aim([0, 0, props.distanceMm], props.lampMm)
   renderer.render(scene, camera as Camera)
 }
 
@@ -280,19 +176,8 @@ onMounted(() => {
   }
   scene = new Scene()
   camera = new PerspectiveCamera(20, 1, 1, 4000)
-  disc = new Group()
-  scene.add(disc)
-  material = new RawShaderMaterial({
-    glslVersion: GLSL3,
-    vertexShader: VERTEX,
-    fragmentShader: FRAGMENT,
-    defines: { LAYERS: 7 },
-    uniforms: {
-      weights: { value: null }, looks: { value: null }, groove: { value: null },
-      eye: { value: new Vector3() }, lamp: { value: new Vector3() },
-      outer: { value: 1 }, gMax: { value: 2 }, spread: { value: 0.01 }, plain: { value: 0 }, carveBase: { value: 0 }, carveLevels: { value: 0 }, bins: { value: [1, 1] },
-    },
-  })
+  disc = createSimulatedDisc()
+  scene.add(disc.group)
   buildDisc()
   loadTables()
   loadWeights()
@@ -327,9 +212,7 @@ watch(() => [props.lampMm, props.distanceMm], resize, { deep: true })
 onBeforeUnmount(() => {
   cancelAnimationFrame(raf)
   observer?.disconnect()
-  for (const n of ['weights', 'looks', 'groove']) dropTexture(n)
-  disc?.children.forEach((m) => (m as Mesh).geometry.dispose())
-  material?.dispose()
+  disc?.dispose()
   renderer?.dispose()
   // dispose() keeps the WebGL context; WebKit allows only a few, and every hot reload or remount
   // would leak one until the page stalls.

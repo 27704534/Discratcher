@@ -30,6 +30,7 @@ import {
   BufferGeometry,
   CircleGeometry,
   Color,
+  type ColorSpace,
   DirectionalLight,
   DoubleSide,
   Float32BufferAttribute,
@@ -60,6 +61,7 @@ import {
   Vector2,
   Vector3,
   WebGLRenderer,
+  WebGLRenderTarget,
 } from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js'
@@ -78,6 +80,7 @@ import {
 import { createAxesGizmo } from '../holo/axesGizmo'
 import { createEyeCamera, type EyeCamera } from '../holo/eyeCamera'
 import { createFlatPictures } from '../holo/flatPictures'
+import { createSimulatedDisc, type SimulatedDisc, type SimulatedLook } from '../holo/simulatedDisc'
 import { sampleMotion } from '../holo/motion'
 import {
   createPictureFrame,
@@ -1866,26 +1869,78 @@ onBeforeUnmount(() => {
   orbit = null
 })
 
-/** The view as it stands, cut square from the middle, at most `px` across, as a PNG data URL. */
-function snapshot(px = 512): string {
-  if (!renderer || !scene || !camera) return ''
-  pictureFrame?.updateForCamera(camera)
-  renderer.render(scene, camera)
-  const src = renderer.domElement
-  const side = Math.min(src.width, src.height)
-  if (!side) return ''
+/** `px` square of what the target holds, as a canvas the right way up and not premultiplied. */
+function readTarget(target: WebGLRenderTarget, px: number): HTMLCanvasElement {
+  const raw = new Uint8Array(px * px * 4)
+  renderer!.readRenderTargetPixels(target, 0, 0, px, px, raw)
   const out = document.createElement('canvas')
-  out.width = out.height = Math.min(px, side)
-  const g = out.getContext('2d')
-  if (!g) return ''
-  g.fillStyle = getComputedStyle(host.value ?? src).backgroundColor || getComputedStyle(document.documentElement).getPropertyValue('--oc-bg-base')
-  g.fillRect(0, 0, out.width, out.height)
-  // Read straight after drawing: the buffer is only kept until the frame is shown.
-  g.drawImage(src, (src.width - side) / 2, (src.height - side) / 2, side, side, 0, 0, out.width, out.height)
-  return out.toDataURL('image/png')
+  out.width = out.height = px
+  const img = new ImageData(px, px)
+  for (let y = 0; y < px; y++) {
+    for (let x = 0; x < px; x++) {
+      const from = ((px - 1 - y) * px + x) * 4
+      const to = (y * px + x) * 4
+      const a = raw[from + 3]
+      // Blended over nothing, a colour comes out already multiplied by how much of it there is.
+      const k = a ? 255 / a : 0
+      for (let c = 0; c < 3; c++) img.data[to + c] = Math.min(255, Math.round(raw[from + c] * k))
+      img.data[to + 3] = a
+    }
+  }
+  out.getContext('2d')!.putImageData(img, 0, 0)
+  return out
 }
 
-defineExpose({ resetCamera, focusSelected, faceOn, faceOff, snapshot })
+/**
+ * The disc face on, `px` square on nothing, upright as the current position is: as designed, with
+ * what helps to edit it left out, and with `look`, as solved and seen. Null before the view is up.
+ */
+function portraits(px: number, look: SimulatedLook | null): { design: HTMLCanvasElement; simulated: HTMLCanvasElement | null } | null {
+  if (!renderer || !scene) return null
+  // Narrow, so that the disc is seen nearly flat, and framed to its rim.
+  const fov = 12
+  const cam = new PerspectiveCamera(fov, 1, 1, 8000)
+  cam.position.set(0, 0, (DISC_PHYSICAL_OUTER_MM * 1.02) / Math.tan(MathUtils.degToRad(fov / 2)))
+  cam.lookAt(0, 0, 0)
+  const target = new WebGLRenderTarget(px, px, { samples: 4, colorSpace: renderer.outputColorSpace as ColorSpace })
+  const helpers = [usabilityMesh, markers, lampMesh, lampCone, eyeCamera?.group, dropLine, dropDot, pictureFrame?.root, ...gizmoList().map((g) => g.getHelper())]
+  const shown = helpers.map((o) => o?.visible ?? false)
+  const clear = renderer.getClearColor(new Color())
+  const clearAlpha = renderer.getClearAlpha()
+  const was = renderer.getRenderTarget()
+  let sim: SimulatedDisc | null = null
+  try {
+    for (const o of helpers) if (o) o.visible = false
+    renderer.setRenderTarget(target)
+    renderer.setClearColor(0x000000, 0)
+    renderer.clear()
+    renderer.render(scene, cam)
+    const design = readTarget(target, px)
+    let simulated: HTMLCanvasElement | null = null
+    if (look) {
+      sim = createSimulatedDisc()
+      sim.setWeights(look.weights)
+      sim.setTables(look.tables)
+      sim.setRing(look.innerRadiusMm, look.outerRadiusMm)
+      sim.group.rotation.set(0, 0, MathUtils.degToRad(look.turnDeg))
+      sim.aim([0, 0, look.distanceMm], look.lampMm)
+      const stage = new Scene()
+      stage.add(sim.group)
+      renderer.clear()
+      renderer.render(stage, cam)
+      simulated = readTarget(target, px)
+    }
+    return { design, simulated }
+  } finally {
+    helpers.forEach((o, i) => o && (o.visible = shown[i]))
+    renderer.setRenderTarget(was)
+    renderer.setClearColor(clear, clearAlpha)
+    target.dispose()
+    sim?.dispose()
+  }
+}
+
+defineExpose({ resetCamera, focusSelected, faceOn, faceOff, portraits })
 </script>
 
 <style scoped>

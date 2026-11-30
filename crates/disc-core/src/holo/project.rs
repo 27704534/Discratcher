@@ -10,6 +10,8 @@ use std::path::{Component, Path, PathBuf};
 
 pub const DESIGN_FILE: &str = "design.json";
 pub const ASSETS_DIR: &str = "assets";
+/// A small picture of the design, made by the app when it is saved: what lists of designs show.
+pub const THUMB_FILE: &str = "thumb.png";
 
 /// What sits at a candidate path before saving a design there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -313,6 +315,9 @@ pub struct Recent {
     /// Whether the folder still holds a design; worked out on reading, never stored.
     #[serde(default, skip_deserializing)]
     pub found: bool,
+    /// Its `THUMB_FILE` as a data URL, when it has one; read with the list, never stored.
+    #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub thumb: Option<String>,
 }
 
 fn now_ms() -> u64 {
@@ -333,8 +338,26 @@ pub fn recents(file: &Path) -> Vec<Recent> {
     let mut list = read_recents(file);
     for r in &mut list {
         r.found = folder_state(Path::new(&r.dir)) == Ok(FolderState::Design);
+        r.thumb = r.found.then(|| thumb_of(Path::new(&r.dir))).flatten();
     }
     list
+}
+
+fn thumb_of(dir: &Path) -> Option<String> {
+    use base64::Engine;
+    let png = std::fs::read(dir.join(THUMB_FILE)).ok()?;
+    png.starts_with(b"\x89PNG").then(|| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
+}
+
+/// Keep `png` as the design in `dir`'s thumbnail; only a design folder takes one.
+pub fn save_thumb(dir: &Path, png: &[u8]) -> Result<(), String> {
+    if folder_state(dir)? != FolderState::Design {
+        return Err("不是设计文件夹".into());
+    }
+    if !png.starts_with(b"\x89PNG") {
+        return Err("缩略图无效".into());
+    }
+    std::fs::write(dir.join(THUMB_FILE), png).map_err(|e| e.to_string())
 }
 
 /// Put `dir` at the top of the list, as just opened or saved.
@@ -342,7 +365,7 @@ pub fn remember_recent(file: &Path, dir: &Path) -> Result<(), String> {
     let dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf()).to_string_lossy().into_owned();
     let mut list = read_recents(file);
     list.retain(|r| r.dir != dir);
-    list.insert(0, Recent { dir, opened_ms: now_ms(), found: true });
+    list.insert(0, Recent { dir, opened_ms: now_ms(), found: true, thumb: None });
     list.truncate(MAX_RECENTS);
     write_recents(file, &list)
 }
@@ -365,7 +388,7 @@ pub fn relocate_recent(file: &Path, old: &str, new: &Path) -> Result<Vec<Recent>
     list.retain(|r| r.dir != new || r.dir == old);
     match list.iter_mut().find(|r| r.dir == old) {
         Some(r) => r.dir = new,
-        None => list.insert(0, Recent { dir: new, opened_ms: now_ms(), found: true }),
+        None => list.insert(0, Recent { dir: new, opened_ms: now_ms(), found: true, thumb: None }),
     }
     write_recents(file, &list)?;
     Ok(recents(file))

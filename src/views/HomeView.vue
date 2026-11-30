@@ -8,7 +8,7 @@
       <p class="lede">{{ t('home.lede') }}</p>
       <div class="actions">
         <UiButton variant="solid" size="lg" :icon="mdiMagnify" @click="s.view = 'models'">{{ t('home.search') }}</UiButton>
-        <UiButton size="lg" :icon="mdiImageEditOutline" @click="s.view = 'carve'">{{ t('home.create') }}</UiButton>
+        <UiButton size="lg" :icon="mdiProgressPencil" @click="s.view = 'holo'">{{ t('home.create') }}</UiButton>
       </div>
     </div>
     <dl class="specs mono">
@@ -22,7 +22,7 @@
 </template>
 
 <script setup lang="ts">
-import { mdiImageEditOutline, mdiMagnify } from '@mdi/js'
+import { mdiProgressPencil, mdiMagnify } from '@mdi/js'
 import { t } from '../i18n'
 import BrandMark from '../components/BrandMark.vue'
 import UiButton from '../components/UiButton.vue'

@@ -7,7 +7,7 @@
 
     <div class="middle">
       <div class="brand" :class="{ busy: tasks.length }" :tabindex="tasks.length ? 0 : undefined" @pointerenter="openTasks" @pointerleave="closeTasks" @focusin="openTasks" @focusout="closeTasks" @click="tasks.length && (s.view = 'process')">
-        <BrandMark class="mark" />
+        <BrandMark class="mark" colourful />
         <span>Discratcher</span>
         <section v-if="taskPanel && tasks.length" class="panel tasks" aria-live="polite" data-tauri-drag-region="false">
           <div v-for="t in tasks" :key="t.key" class="task">

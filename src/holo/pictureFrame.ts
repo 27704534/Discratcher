@@ -306,5 +306,5 @@ export function createPictureFrame(groupFor: (positionId: string) => Group) {
     hitMeshes.length = 0
   }
 
-  return { sync, updateForCamera, pickHandle, setHovered, cornerCursor, edgeCursor, dispose }
+  return { root, sync, updateForCamera, pickHandle, setHovered, cornerCursor, edgeCursor, dispose }
 }
