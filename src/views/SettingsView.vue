@@ -76,6 +76,16 @@
                 </div>
               </div>
             </div>
+
+            <div class="setting-row">
+              <div class="setting-label">
+                <span>{{ t('settings.discTuner') }}</span>
+                <span class="small muted">{{ t('settings.discTunerHint') }}</span>
+              </div>
+              <div class="setting-control">
+                <UiSwitch v-model="poseTuner.open" :aria-label="t('settings.discTuner')" />
+              </div>
+            </div>
           </div>
         </section>
 
@@ -130,7 +140,7 @@
             <div class="setting-row">
               <div class="setting-label">{{ t('settings.version') }}</div>
               <div class="setting-control">
-                <span class="mono muted selectable" @click="tapVersion">{{ appVersion || '—' }}</span>
+                <span class="mono muted selectable">{{ appVersion || '—' }}</span>
                 <UiButton
                   v-if="update"
                   variant="soft"
@@ -148,15 +158,6 @@
                 >
                   {{ t(checking ? 'update.checking' : 'update.check') }}
                 </UiButton>
-              </div>
-            </div>
-            <div v-if="poseTuner.unlocked" class="setting-row">
-              <div class="setting-label">
-                <span>{{ t('settings.discTuner') }}</span>
-                <span class="small muted">{{ t('settings.discTunerHint') }}</span>
-              </div>
-              <div class="setting-control">
-                <UiSwitch v-model="poseTuner.open" :aria-label="t('settings.discTuner')" />
               </div>
             </div>
           </div>
@@ -178,7 +179,6 @@ import UiSelect from '../components/UiSelect.vue'
 import UiSlider from '../components/UiSlider.vue'
 import UiSwitch from '../components/UiSwitch.vue'
 import { poseTuner } from '../discPose'
-import { notifySuccess } from '../notices'
 import { locale, locales, setLocale, t } from '../i18n'
 import { useProcess } from '../stores/process'
 import { useStudio } from '../stores/studio'
@@ -219,20 +219,6 @@ onMounted(async () => {
   fallbackLocation.value = await defaultDesignLocation()
 })
 
-/** Seven taps on the version, quickly, reveal the disc pose tuner. */
-const UNLOCK_TAPS = 7
-const TAP_GAP_MS = 600
-let taps = 0
-let lastTap = 0
-function tapVersion() {
-  if (poseTuner.unlocked) return
-  const now = performance.now()
-  taps = now - lastTap < TAP_GAP_MS ? taps + 1 : 1
-  lastTap = now
-  if (taps < UNLOCK_TAPS) return
-  poseTuner.unlocked = true
-  notifySuccess(t('settings.discTunerUnlocked'))
-}
 </script>
 
 <style scoped>

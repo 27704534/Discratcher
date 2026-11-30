@@ -1,6 +1,6 @@
-// The decorative disc's pose tuner, a hidden extra: sliders for where the disc sits on each
+// The decorative disc's pose tuner, switched on in Settings: sliders for where the disc sits on each
 // page, how it answers the pointer and how its face is coloured, and poses saved per page
-// that replace the built-in ones. Unlocked from Settings; always there in dev builds.
+// that replace the built-in ones.
 import { reactive, watch } from 'vue'
 
 export interface PoseTune {
@@ -32,7 +32,6 @@ export interface PoseTune {
 export const tunable = (view: string) => view !== 'carve'
 
 const SAVED_KEY = 'discratcher.discPoses'
-const UNLOCKED_KEY = 'discratcher.discTuner'
 
 function read<T>(key: string, fallback: T): T {
   try {
@@ -51,8 +50,6 @@ function write(key: string, value: unknown) {
 }
 
 export const poseTuner = reactive({
-  /** The Settings switch has been revealed by the easter egg. */
-  unlocked: read(UNLOCKED_KEY, false) || import.meta.env.DEV,
   open: false,
   /** The page's pose when tuning began, saved one included; Reset goes back to it. */
   base: null as PoseTune | null,
@@ -61,7 +58,6 @@ export const poseTuner = reactive({
   saved: read<Record<string, PoseTune>>(SAVED_KEY, {}),
 })
 
-watch(() => poseTuner.unlocked, (v) => write(UNLOCKED_KEY, v))
 watch(() => poseTuner.saved, (v) => write(SAVED_KEY, v), { deep: true })
 
 export function savePose(view: string) {

@@ -22,7 +22,7 @@
         <SettingsView v-if="s.view === 'settings'" />
         <ProcessView v-if="s.view === 'process'" />
       </main>
-      <DiscPosePanel v-if="poseTuner.unlocked && poseTuner.open" />
+      <DiscPosePanel v-if="poseTuner.open" />
     </div>
   </div>
 </template>
@@ -47,7 +47,7 @@ import SettingsView from './views/SettingsView.vue'
 
 // Lazy-loaded so Three.js is split into its own chunk and never slows app startup.
 const HoloView = defineAsyncComponent(() => import('./views/HoloView.vue'))
-// The decorative disc's pose tuner, a hidden extra: loaded only once someone opens it.
+// The decorative disc's pose tuner: loaded only once someone opens it.
 const DiscPosePanel = defineAsyncComponent(() => import('./components/DiscPosePanel.vue'))
 
 /** Often enough that inserting a disc feels noticed, with no refresh button to press. */

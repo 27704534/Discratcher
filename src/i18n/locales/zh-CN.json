@@ -545,7 +545,6 @@
   "tuner.default": "恢复默认",
   "settings.discTuner": "光盘位置调节",
   "settings.discTunerHint": "在每一页调整装饰光盘的位置和外观",
-  "settings.discTunerUnlocked": "已解锁隐藏功能：光盘位置调节",
   "tuner.close": "关闭",
   "tuner.process": "任务进度"
 }
