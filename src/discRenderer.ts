@@ -240,10 +240,19 @@ void main() {
   float aa = max(fwidth(rr), 0.02);
   vec2 shownArt = carvedAt(local.xy);
 
-  // Shadow thrown on the wall behind, offset away from the key light.
+  // Shadow thrown on the wall behind. From each point of the wall, look back towards the
+  // key light: the point is in shadow where that line passes through the disc. A disc
+  // turned edge-on to the light casts a thin shadow, never a wide one; facing the viewer
+  // it lands offset away from the light, as before.
   vec3 wallHit = ro + rd * ((uCenter.z - 0.75 - ro.z) / rd.z);
-  vec3 wall = transpose(uRot) * (wallHit - uCenter - vec3(0.2, -0.26, -0.75)) / uScale;
-  float shadow = 1.0 - 0.8 * smoothstep(1.45, 0.72, length(wall.xy));
+  vec3 toLight = normalize(vec3(-0.2, 0.26, 0.75));
+  float facing = dot(toLight, n);
+  float shadow = 1.0;
+  if (abs(facing) > 1e-3) {
+    vec3 through = wallHit + toLight * (dot(uCenter - wallHit, n) / facing);
+    vec3 wall = transpose(uRot) * (through - uCenter) / uScale;
+    shadow = 1.0 - 0.8 * smoothstep(1.45, 0.72, length(wall.xy));
+  }
   vec3 color = backdrop(p) * shadow;
 
   float solid = smoothstep(7.5 - aa, 7.5 + aa, rr) * (1.0 - smoothstep(60.0 - aa, 60.0 + aa, rr));
