@@ -83,6 +83,8 @@ uniform float uSeed;
 uniform float uDim;
 // 0 for the dark room, 1 for the light one: the backdrop and what the disc mirrors.
 uniform float uLight;
+// The backdrop's tint times its brightness, and how strong the glow behind the disc is.
+uniform vec4 uBack;
 uniform float uFx;
 uniform float uEtchMix;
 uniform float uArtMix;
@@ -159,12 +161,12 @@ vec3 diffraction(vec3 lightDir, vec3 view, vec3 radial, vec3 along, float source
 
 vec3 backdrop(vec2 p) {
   vec2 q = p - uCenter.xy - vec2(0.05, 0.3);
-  float pool = exp(-dot(q, q) * 0.9);
+  float pool = clamp(exp(-dot(q, q) * 0.9) * uBack.w, 0.0, 1.0);
   vec3 dark = mix(vec3(0.010, 0.010, 0.013), vec3(0.042, 0.036, 0.066), pool);
   // Past 1 on purpose: the tone curve below brings it down to a near-white page.
   vec3 light = mix(vec3(1.30, 1.31, 1.35), vec3(1.42, 1.42, 1.46), pool);
   vec3 c = mix(dark, light, uLight);
-  return c;
+  return c * uBack.rgb;
 }
 
 ${RING_GLSL}
@@ -416,6 +418,8 @@ export interface DiscState {
   pointerY: number
   spin: number
   time: number
+  /** The backdrop's tint (already times its brightness) and its glow; plain when left out. */
+  back?: [number, number, number, number]
 }
 
 /** A picture squeezed onto a square: per pixel its luma, then its coverage. */
@@ -528,7 +532,7 @@ export function createDiscRenderer(canvas: HTMLCanvasElement) {
   const u = {
     res: at('uRes'), rot: at('uRot'), center: at('uCenter'), pointer: at('uPointer'), spin: at('uSpin'), time: at('uTime'),
     scale: at('uScale'), light: at('uLight'), win: at('uWin'), pitch: at('uPitch'), seed: at('uSeed'), dim: at('uDim'), fx: at('uFx'), etchMix: at('uEtchMix'), artMix: at('uArtMix'),
-    artGeo: at('uArtGeo'), artTurn: at('uArtTurn'), layers: at('uLayers'), layerA: at('uLayerA'), layerB: at('uLayerB'), layerC: at('uLayerC'), layerD: at('uLayerD'), codeLight: at('uCodeLight'), dye: at('uDye'), etchA: at('uEtchA'), etchB: at('uEtchB'), art: at('uArt'),
+    artGeo: at('uArtGeo'), artTurn: at('uArtTurn'), layers: at('uLayers'), layerA: at('uLayerA'), layerB: at('uLayerB'), layerC: at('uLayerC'), layerD: at('uLayerD'), codeLight: at('uCodeLight'), dye: at('uDye'), back: at('uBack'), etchA: at('uEtchA'), etchB: at('uEtchB'), art: at('uArt'),
   }
   gl.uniform1i(u.art, 2)
 
@@ -549,6 +553,7 @@ export function createDiscRenderer(canvas: HTMLCanvasElement) {
     gl!.uniform1f(u.light, scheme.value === 'light' ? 1 : 0)
     gl!.uniform1f(u.fx, s.fx)
     gl!.uniform3f(u.dye, ...s.dye)
+    gl!.uniform4f(u.back, ...(s.back ?? [1, 1, 1, 1]))
     gl!.uniform1f(u.pitch, s.pitch)
     gl!.uniform1f(u.seed, s.seed)
     gl!.uniform1f(u.etchMix, s.etchMix)

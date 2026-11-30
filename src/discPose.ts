@@ -32,6 +32,17 @@ export interface PoseTune {
 export const tunable = (view: string) => view !== 'carve'
 
 const SAVED_KEY = 'discratcher.discPoses'
+const BACKDROP_KEY = 'discratcher.backdrop'
+
+/** The page background the disc sits on, one per theme, the same on every page. */
+export interface Backdrop {
+  tint: string
+  /** Brightness, times the tint. */
+  gain: number
+  /** The glow behind the disc. */
+  pool: number
+}
+export const PLAIN_BACKDROP: Backdrop = { tint: '#ffffff', gain: 1, pool: 1 }
 
 function read<T>(key: string, fallback: T): T {
   try {
@@ -56,9 +67,17 @@ export const poseTuner = reactive({
   tune: null as PoseTune | null,
   /** Poses saved per page, used in place of the built-in ones. */
   saved: read<Record<string, PoseTune>>(SAVED_KEY, {}),
+  backdrop: read<Record<'light' | 'dark', Backdrop>>(BACKDROP_KEY, { light: { ...PLAIN_BACKDROP }, dark: { ...PLAIN_BACKDROP } }),
 })
 
 watch(() => poseTuner.saved, (v) => write(SAVED_KEY, v), { deep: true })
+watch(() => poseTuner.backdrop, (v) => write(BACKDROP_KEY, v), { deep: true })
+
+/** As the shader takes it: tint times brightness, then the glow. */
+export function backdropUniform(b: Backdrop): [number, number, number, number] {
+  const [r, g, bl] = hexToRgb(b.tint)
+  return [r * b.gain, g * b.gain, bl * b.gain, b.pool]
+}
 
 export function savePose(view: string) {
   if (poseTuner.tune) poseTuner.saved[view] = { ...poseTuner.tune }

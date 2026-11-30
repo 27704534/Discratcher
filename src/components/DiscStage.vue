@@ -15,7 +15,7 @@ import { useComposition } from '../stores/composition'
 import { useProcess } from '../stores/process'
 import { useStudio } from '../stores/studio'
 import { scheme } from '../theme'
-import { hexToRgb, poseTuner, rgbToHex, tunable, type PoseTune } from '../discPose'
+import { backdropUniform, hexToRgb, poseTuner, rgbToHex, tunable, type PoseTune } from '../discPose'
 
 interface Pose {
   x: number
@@ -254,6 +254,7 @@ function advance(now: number, dt: number) {
   state.dye = state.dye.map((v, i) => v + (dye[i] - v) * kLook) as DiscState['dye']
   state.pitch += ((pose.pitch ?? l.pitch) - state.pitch) * kLook
   state.seed += (l.seed - state.seed) * kLook
+  state.back = backdropUniform(poseTuner.backdrop[scheme.value])
   state.art = placement()
   state.artMix += ((hasArt.value && (s.view === 'carve' || revealing()) ? 1 : 0) - state.artMix) * kArt
   lensMix += ((lensWanted() ? 1 : 0) - lensMix) * (1 - Math.exp(-dt * LENS_RATE))
@@ -286,6 +287,7 @@ function snap() {
 
 // A still disc is drawn again when the room turns light or dark.
 watch(scheme, snap)
+watch(() => poseTuner.backdrop, snap, { deep: true })
 
 watch(() => look.value.code, (code) => {
   if (fading) {
@@ -326,7 +328,7 @@ onMounted(() => {
   renderer.resize()
   const box = canvas.value!.getBoundingClientRect()
   const { x, y, scale, tiltX, tiltY, dim, fx } = tunedPose(box.width / Math.max(box.height, 1))
-  Object.assign(state, { x, y, scale, tiltX, tiltY, dim, fx })
+  Object.assign(state, { x, y, scale, tiltX, tiltY, dim, fx, back: backdropUniform(poseTuner.backdrop[scheme.value]) })
   renderer.draw(state)
   last = performance.now()
   if (reduced) return

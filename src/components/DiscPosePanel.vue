@@ -5,9 +5,9 @@
       <span class="muted small">{{ pageName }}</span>
       <UiButton icon-only variant="ghost" :icon="mdiClose" :aria-label="t('tuner.close')" @click="close" />
     </div>
-    <p v-if="!tunable(s.view)" class="small muted">{{ t('tuner.carve') }}</p>
-    <template v-else-if="poseTuner.tune">
-      <div class="fields">
+    <div class="fields">
+      <p v-if="!tunable(s.view)" class="small muted">{{ t('tuner.carve') }}</p>
+      <template v-else-if="poseTuner.tune">
         <template v-for="g in GROUPS" :key="g.label">
           <div class="group small muted">{{ t(g.label) }}</div>
           <UiSlider
@@ -25,7 +25,20 @@
           <span class="small">{{ t('tuner.dyeColor') }}</span>
           <UiColorPicker v-model="poseTuner.tune.dyeColor" :label="t('tuner.dyeColor')" class="swatch" :style="{ '--swatch': poseTuner.tune.dyeColor }" />
         </div>
+      </template>
+      <div class="group small muted">{{ t(scheme === 'light' ? 'tuner.backLight' : 'tuner.backDark') }}</div>
+      <div class="dye">
+        <span class="small">{{ t('tuner.backTint') }}</span>
+        <UiColorPicker v-model="back.tint" :label="t('tuner.backTint')" class="swatch" :style="{ '--swatch': back.tint }" />
       </div>
+      <UiSlider v-model="back.gain" :label="t('tuner.backGain')" :min="0.3" :max="1.6" :step="0.01" :format="(v) => v.toFixed(2)" />
+      <UiSlider v-model="back.pool" :label="t('tuner.backPool')" :min="0" :max="3" :step="0.05" :format="(v) => v.toFixed(2)" />
+      <div class="row">
+        <span class="grow" />
+        <UiButton variant="ghost" @click="poseTuner.backdrop[scheme] = { ...PLAIN_BACKDROP }">{{ t('tuner.backDefault') }}</UiButton>
+      </div>
+    </div>
+    <template v-if="tunable(s.view) && poseTuner.tune">
       <code class="mono small selectable">{{ poseSource(poseTuner.tune) }}</code>
       <div class="row">
         <UiButton variant="solid" @click="save">{{ saved ? t('tuner.saved') : t('tuner.save') }}</UiButton>
@@ -42,7 +55,8 @@
 // The disc pose tuner: sliders for the decorative disc on the current page, saved per page.
 import { mdiClose } from '@mdi/js'
 import { computed, ref } from 'vue'
-import { forgetPose, poseSource, poseTuner, savePose, tunable, type PoseTune } from '../discPose'
+import { forgetPose, PLAIN_BACKDROP, poseSource, poseTuner, savePose, tunable, type PoseTune } from '../discPose'
+import { scheme } from '../theme'
 import { t } from '../i18n'
 import { useStudio } from '../stores/studio'
 import UiButton from './UiButton.vue'
@@ -50,6 +64,8 @@ import UiColorPicker from './UiColorPicker.vue'
 import UiSlider from './UiSlider.vue'
 
 const s = useStudio()
+/** The background being tuned: the current theme's, kept as it is changed. */
+const back = computed(() => poseTuner.backdrop[scheme.value])
 type NumberKey = Exclude<keyof PoseTune, 'dyeColor'>
 interface Field { key: NumberKey; min: number; max: number; step?: number; digits?: number }
 const GROUPS: { label: string; fields: Field[] }[] = [

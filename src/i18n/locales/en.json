@@ -546,5 +546,11 @@
   "settings.discTuner": "Disc pose tuner",
   "settings.discTunerHint": "Adjust where the decorative disc sits on each page and how it looks",
   "tuner.close": "Close",
-  "tuner.process": "Job progress"
+  "tuner.process": "Job progress",
+  "tuner.backLight": "Background (light theme)",
+  "tuner.backDark": "Background (dark theme)",
+  "tuner.backTint": "Background tint",
+  "tuner.backGain": "Background brightness",
+  "tuner.backPool": "Glow",
+  "tuner.backDefault": "Restore default background"
 }

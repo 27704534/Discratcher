@@ -546,5 +546,11 @@
   "settings.discTuner": "光盘位置调节",
   "settings.discTunerHint": "在每一页调整装饰光盘的位置和外观",
   "tuner.close": "关闭",
-  "tuner.process": "任务进度"
+  "tuner.process": "任务进度",
+  "tuner.backLight": "背景（浅色主题）",
+  "tuner.backDark": "背景（深色主题）",
+  "tuner.backTint": "背景色调",
+  "tuner.backGain": "背景亮度",
+  "tuner.backPool": "光晕",
+  "tuner.backDefault": "恢复默认背景"
 }
