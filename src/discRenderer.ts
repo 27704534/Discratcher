@@ -83,7 +83,7 @@ uniform float uSeed;
 uniform float uDim;
 // 0 for the dark room, 1 for the light one: the backdrop and what the disc mirrors.
 uniform float uLight;
-// The backdrop's tint times its brightness, and how strong the glow behind the disc is.
+// The background's tint times its brightness, as shown on screen, and how strong the glow behind the disc is.
 uniform vec4 uBack;
 uniform float uFx;
 uniform float uEtchMix;
@@ -166,7 +166,7 @@ vec3 backdrop(vec2 p) {
   // Past 1 on purpose: the tone curve below brings it down to a near-white page.
   vec3 light = mix(vec3(1.30, 1.31, 1.35), vec3(1.42, 1.42, 1.46), pool);
   vec3 c = mix(dark, light, uLight);
-  return c * uBack.rgb;
+  return c;
 }
 
 ${RING_GLSL}
@@ -352,6 +352,9 @@ void main() {
   float vignette = 1.0 - mix(0.34, 0.08, uLight) * smoothstep(0.7, 2.3, length(p * vec2(0.8, 1.0)));
   color = aces(color * vignette * 1.05);
   color = pow(color, vec3(1.0 / 2.2));
+  // The background's tint and brightness act on the colour as shown, after the tone curve:
+  // before it, no brightness could reach white, the curve only nearing 1.
+  color *= mix(uBack.rgb, vec3(1.0), solid * step(0.0, t));
   // With the lights off the preview must show the image's own grey levels, untouched.
   color = mix(color, shownArt.xxx, plain);
   color += (hash(gl_FragCoord.xy + fract(uTime)) - 0.5) / 255.0;
