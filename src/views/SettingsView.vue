@@ -228,7 +228,6 @@ onMounted(async () => {
   min-height: 0;
   overflow-y: auto;
   display: block;
-  background: var(--oc-bg-base);
 }
 
 .settings-content {
