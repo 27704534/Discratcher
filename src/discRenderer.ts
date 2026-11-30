@@ -18,12 +18,39 @@ const lobe = (nm: number, mean: number, low: number, high: number) => {
   return Math.exp(-0.5 * d * d)
 }
 
-/** CIE 1931 observer (Wyman, Sloan and Shirley's fit), converted to linear sRGB. */
-function observer(nm: number) {
-  const x = 1.056 * lobe(nm, 599.8, 37.9, 31) + 0.362 * lobe(nm, 442, 16, 26.7) - 0.065 * lobe(nm, 501.1, 20.4, 26.2)
-  const y = 0.821 * lobe(nm, 568.8, 46.9, 40.5) + 0.286 * lobe(nm, 530.9, 16.3, 31.1)
-  const z = 1.217 * lobe(nm, 437, 11.8, 36) + 0.681 * lobe(nm, 459, 26, 13.8)
-  return [3.2406 * x - 1.5372 * y - 0.4986 * z, -0.9689 * x + 1.8758 * y + 0.0415 * z, 0.0557 * x - 0.204 * y + 1.057 * z]
+/** CIE 1931 observer as XYZ (Wyman, Sloan and Shirley's fit). */
+function cieXyz(nm: number): Vec3 {
+  return [
+    1.056 * lobe(nm, 599.8, 37.9, 31) + 0.362 * lobe(nm, 442, 16, 26.7) - 0.065 * lobe(nm, 501.1, 20.4, 26.2),
+    0.821 * lobe(nm, 568.8, 46.9, 40.5) + 0.286 * lobe(nm, 530.9, 16.3, 31.1),
+    1.217 * lobe(nm, 437, 11.8, 36) + 0.681 * lobe(nm, 459, 26, 13.8),
+  ]
+}
+
+type Vec3 = [number, number, number]
+type Mat3 = [Vec3, Vec3, Vec3]
+const apply = (m: Mat3, v: Vec3): Vec3 => m.map((row) => row[0] * v[0] + row[1] * v[1] + row[2] * v[2]) as Vec3
+const BRADFORD: Mat3 = [[0.8951, 0.2664, -0.1614], [-0.7502, 1.7135, 0.0367], [0.0389, -0.0685, 1.0296]]
+const BRADFORD_INV: Mat3 = [[0.9869929, -0.1470543, 0.1599627], [0.4323053, 0.5183603, 0.0492912], [-0.0085287, 0.0400428, 0.9684867]]
+const D65: Vec3 = [0.95047, 1, 1.08883]
+const XYZ_TO_SRGB: Mat3 = [[3.2406, -1.5372, -0.4986], [-0.9689, 1.8758, 0.0415], [0.0557, -0.204, 1.057]]
+
+/** What each wavelength sample adds to the eye, in linear sRGB. The lamp's own white (an
+ *  even spectrum) is what the eye adapts to, so it comes out grey: the same Bradford
+ *  adaptation as optics::seen_rgb, which the hologram preview's tables are made with. A
+ *  groove line is blurred in angle by the lamp's size, so it needs no per-wavelength
+ *  factor beyond this (see holo/optics.rs). */
+function observerTable(nms: number[]): Vec3[] {
+  const xyz = nms.map(cieXyz)
+  const white = xyz.reduce<Vec3>((w, v) => [w[0] + v[0], w[1] + v[1], w[2] + v[2]], [0, 0, 0])
+  // Cone responses scaled from the lamp's white to D65 at the white's own luminance.
+  const from = apply(BRADFORD, white)
+  const to = apply(BRADFORD, D65.map((v) => v * white[1]) as Vec3)
+  return xyz.map((v) => {
+    const cone = apply(BRADFORD, v)
+    const adapted = apply(BRADFORD_INV, [0, 1, 2].map((i) => (cone[i] * to[i]) / from[i]) as Vec3)
+    return apply(XYZ_TO_SRGB, adapted)
+  })
 }
 
 const glslFloat = (v: number) => v.toFixed(5)
@@ -31,7 +58,7 @@ const wavelengths = Array.from({ length: SPECTRAL_SAMPLES }, (_, i) => NM_LOW + 
 const SPECTRUM_TABLE = `
 const int SPECTRAL = ${SPECTRAL_SAMPLES};
 const float LAMBDA_UM[SPECTRAL] = float[](${wavelengths.map((nm) => glslFloat(nm / 1000)).join(', ')});
-const vec3 OBSERVER[SPECTRAL] = vec3[](${wavelengths.map((nm) => `vec3(${observer(nm).map(glslFloat).join(', ')})`).join(', ')});
+const vec3 OBSERVER[SPECTRAL] = vec3[](${observerTable(wavelengths).map((c) => `vec3(${c.map(glslFloat).join(', ')})`).join(', ')});
 `
 
 const VERTEX = `#version 300 es
