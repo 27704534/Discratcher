@@ -3216,6 +3216,7 @@ onMounted(async () => {
     openDesign: () => guardUnsaved(openDesign),
     save: () => void saveDesign(false),
     saveAs: () => void saveDesign(true),
+    close: () => guardUnsaved(closeDesign),
     exportIso: () => void exportDesignIso(),
     burn: burnDesign,
     editing: () => !home.value,

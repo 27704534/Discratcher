@@ -56,6 +56,8 @@ export interface HoloCommands {
   openDesign: () => void
   save: () => void
   saveAs: () => void
+  /** Back to the designer's start page, asking first about unsaved changes. */
+  close: () => void
   exportIso: () => void
   burn: () => void
   /** A design is open, not the designer's start page. */

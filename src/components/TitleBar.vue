@@ -75,7 +75,7 @@
 </template>
 
 <script setup lang="ts">
-import { mdiArrowLeft, mdiArrowUpCircleOutline, mdiPlus, mdiClose, mdiContentSaveOutline, mdiEject, mdiExportVariant, mdiFire, mdiFolderOpenOutline, mdiGithub, mdiHomeOutline, mdiImageEditOutline, mdiImagePlusOutline, mdiMagnify, mdiMessageAlertOutline, mdiRulerSquareCompass, mdiTrashCanOutline, mdiWindowMaximize, mdiWindowMinimize, mdiWindowRestore } from '@mdi/js'
+import { mdiArrowLeft, mdiArrowUpCircleOutline, mdiPlus, mdiClose, mdiCloseBoxOutline, mdiContentSaveOutline, mdiEject, mdiExportVariant, mdiFire, mdiFolderOpenOutline, mdiGithub, mdiHomeOutline, mdiImageEditOutline, mdiImagePlusOutline, mdiMagnify, mdiMessageAlertOutline, mdiRulerSquareCompass, mdiTrashCanOutline, mdiWindowMaximize, mdiWindowMinimize, mdiWindowRestore } from '@mdi/js'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { call, isWindowMaximized, openInBrowser, windowControl } from '../api'
 import { labelOf, REPOSITORY_URL } from '../catalog'
@@ -198,6 +198,8 @@ const fileMenu = computed<Menu>(() => {
         { key: 'saveAs', title: t('menu.saveDesignAs'), shortcut: `${mac ? '⇧⌘' : 'Ctrl+Shift+'}S`, disabled: !editing, run: h.saveAs },
         { key: 'd2', divider: true },
         { key: 'export', title: t('menu.export'), icon: mdiExportVariant, disabled: !editing || !h.canBurn(), run: h.exportIso },
+        { key: 'd3', divider: true },
+        { key: 'close', title: t('holo.closeDesign'), icon: mdiCloseBoxOutline, disabled: !editing, run: h.close },
       ],
     }
   }
