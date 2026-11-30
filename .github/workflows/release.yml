@@ -13,7 +13,26 @@ permissions:
   contents: write
 
 jobs:
+  # One draft release for the tag, made before any platform builds: left to each build, two that
+  # start together each made their own, and one platform's files ended up in a release never published.
+  release:
+    runs-on: ubuntu-latest
+    outputs:
+      id: ${{ steps.draft.outputs.id }}
+    steps:
+      - id: draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          id="$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq ".[] | select(.tag_name == \"$TAG\") | .id" | head -n 1)"
+          if [ -z "$id" ]; then
+            id="$(gh api "repos/$GITHUB_REPOSITORY/releases" -f tag_name="$TAG" -f name="Discratcher $TAG" -F draft=true --jq .id)"
+          fi
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: release
     strategy:
       fail-fast: false
       matrix:
@@ -58,6 +77,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
         with:
+          releaseId: ${{ needs.release.outputs.id }}
           tagName: ${{ github.ref_name }}
           releaseName: Discratcher ${{ github.ref_name }}
           releaseDraft: true
