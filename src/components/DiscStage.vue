@@ -15,6 +15,7 @@ import { useComposition } from '../stores/composition'
 import { useProcess } from '../stores/process'
 import { useStudio } from '../stores/studio'
 import { scheme } from '../theme'
+import { poseTuner } from '../devPose'
 
 interface Pose {
   x: number
@@ -130,6 +131,7 @@ watch(revealing, (on) => on && (spinAtBurn = state.spin))
 
 let carveSince = 0
 watch(() => s.view, (v) => v === 'carve' && (carveSince = performance.now()))
+watch(() => s.view, () => (poseTuner.tune = null))
 const hasArt = computed(() => shownLayers.value.length > 0)
 
 function carvePose(fallback: Pose): Pose {
@@ -180,9 +182,22 @@ function aim(e: PointerEvent) {
 }
 const release = () => (target = null)
 
+/** The page's pose, with the dev tuner's values on top while it is open. */
+function tunedPose(aspect: number): Pose {
+  const pose = poseFor(aspect)
+  if (!import.meta.env.DEV || !poseTuner.open) return pose
+  if (!poseTuner.tune) {
+    const { x, y, scale, tiltX, tiltY, dim, lean } = pose
+    poseTuner.base = { xShare: x / aspect, y, scale, tiltX, tiltY, dim, lean }
+    poseTuner.tune = { ...poseTuner.base }
+  }
+  const { xShare, ...rest } = poseTuner.tune
+  return { ...pose, ...rest, x: xShare * aspect }
+}
+
 function advance(now: number, dt: number) {
   const box = canvas.value!.getBoundingClientRect()
-  const pose = poseFor(box.width / Math.max(box.height, 1))
+  const pose = tunedPose(box.width / Math.max(box.height, 1))
   // Frame-rate independent, so the glide feels the same on any display.
   const settled = s.view === 'carve' && now - carveSince > CARVE_SETTLE_MS
   const k = 1 - Math.exp(-dt * POSE_RATE)
