@@ -328,6 +328,7 @@ pub fn run_ladder(
         media_id: String::new(),
         stamper_code: String::new(),
         brand: String::new(),
+        color: String::new(),
         burned_at: String::new(),
         media,
         along_track_frames: None,

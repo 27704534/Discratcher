@@ -34,7 +34,7 @@
             @pointerenter="s.discPreview = r.look"
             @pointerleave="s.discPreview = null"
           >
-            <span class="lead disc" aria-hidden="true">
+            <span class="lead disc-thumb" :style="{ '--dye': dyeOf(r.look) }" aria-hidden="true">
               <span class="state" :class="r.state" :data-tooltip="stateLabel[r.state]"><UiIcon :path="stateIcon[r.state]" /></span>
             </span>
             <div class="lines">
@@ -81,6 +81,7 @@
         <span class="small muted">{{ t('share.brand') }}</span>
         <input v-model.trim="editBrand" :placeholder="t('share.brandHint')" spellcheck="false" autocomplete="off" @keydown.enter="saveEdit" />
       </label>
+      <DiscColorField v-model="editColor" />
       <template #actions>
         <UiButton variant="ghost" @click="editTarget = null">{{ t('common.cancel') }}</UiButton>
         <UiButton variant="solid" @click="saveEdit">{{ t('models.save') }}</UiButton>
@@ -102,6 +103,7 @@ import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { call, loadIndex, loadPreset, openInBrowser, pickDataPath } from '../api'
 import { byRating, issueOf, issueUrl, labelOf, matches, normalizeCode, sizeCm, sizeLabel, type CatalogEntry, type Rating } from '../catalog'
 import ContributeDialog from '../components/ContributeDialog.vue'
+import DiscColorField from '../components/DiscColorField.vue'
 import UiDialog from '../components/UiDialog.vue'
 import UiButton from '../components/UiButton.vue'
 import UiAdvanced from '../components/UiAdvanced.vue'
@@ -111,8 +113,19 @@ import UiSegmented from '../components/UiSegmented.vue'
 import { t } from '../i18n'
 import { notifyError, notifySuccess } from '../notices'
 import { flip } from '../flip'
+import { lookOf } from '../discLook'
 import { useStudio } from '../stores/studio'
 import type { DiscGeometryPreset, PresetLook } from '../types'
+
+/** The colour the big disc takes when the row is pointed at, laid over the sheen. A disc's
+ *  own colour, given with its calibration, nearly covers it; one made up from its code is
+ *  thin, a hint that tells one disc from the next on a closer look. */
+const CHOSEN_COVER = 0.85
+const MADE_UP_COVER = 0.3
+function dyeOf(look: PresetLook) {
+  const { tint, chosen } = lookOf(look)
+  return `rgb(${tint.map((v) => Math.round(v * 255)).join(' ')} / ${chosen ? CHOSEN_COVER : MADE_UP_COVER})`
+}
 
 /** Typing settles before the list is rebuilt, so it never flickers through half-typed codes. */
 const DEBOUNCE_MS = 200
@@ -178,6 +191,7 @@ const deleteTarget = ref<DiscGeometryPreset | null>(null)
 const editTarget = ref<DiscGeometryPreset | null>(null)
 const editCode = ref('')
 const editBrand = ref('')
+const editColor = ref('')
 
 let typing = 0
 watch(query, (v) => {
@@ -320,6 +334,7 @@ function startEdit(preset: DiscGeometryPreset) {
   editTarget.value = preset
   editCode.value = preset.stamperCode
   editBrand.value = preset.brand ?? ''
+  editColor.value = preset.color ?? ''
 }
 
 async function saveEdit() {
@@ -327,7 +342,7 @@ async function saveEdit() {
   if (!preset) return
   editTarget.value = null
   try {
-    await call('save_preset', { preset: { ...preset, stamperCode: editCode.value, brand: editBrand.value } })
+    await call('save_preset', { preset: { ...preset, stamperCode: editCode.value, brand: editBrand.value, color: editColor.value } })
     await s.refreshPresets()
   } catch (e) {
     notifyError(String(e))
@@ -360,7 +375,6 @@ input:focus-visible { box-shadow: var(--oc-focus-ring); }
 input::placeholder { color: var(--oc-fg-muted); }
 .group { display: flex; flex-direction: column; gap: var(--oc-space-xs); }
 /* A small disc for each row; its badge says how far the calibration has come. */
-.lead.disc { border-radius: 50%; background: radial-gradient(circle, var(--oc-bg-base) 0 18%, transparent 19%), var(--oc-disc-thumb); box-shadow: inset 0 0 0 1px var(--oc-border-default); }
 .state { position: absolute; right: -3px; bottom: -3px; width: 16px; height: 16px; display: grid; place-items: center; border-radius: 50%; background: var(--oc-bg-surface); color: var(--oc-fg-muted); }
 .state svg { width: 12px; height: 12px; }
 .state.contributed, .said.contributed { color: var(--oc-fg-success); }

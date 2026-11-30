@@ -75,7 +75,9 @@
   /* A list row on the stage: one height whatever it holds, and the small disc at its start. */
   --oc-row-height: 52px;
   --oc-row-disc: 36px;
+  /* The light the tracks send back, laid over the small disc: either side of the light's axis, pink through green and blue to violet. */
   --oc-disc-thumb: conic-gradient(from 30deg, #3a3a44, #6d6a80, #4b5a70, #7a6b55, #3a3a44);
+  --oc-disc-rainbow: repeating-conic-gradient(from -25deg, transparent 0deg 40deg, rgb(201 160 160 / 0.42) 54deg, rgb(156 198 144 / 0.6) 62deg, rgb(70 180 210 / 0.6) 70deg, rgb(59 95 214 / 0.6) 77deg, rgb(58 31 154 / 0.6) 84deg, rgb(20 18 38 / 0.6) 90deg, rgb(58 31 154 / 0.6) 96deg, rgb(59 95 214 / 0.6) 103deg, rgb(70 180 210 / 0.6) 110deg, rgb(156 198 144 / 0.6) 118deg, rgb(201 160 160 / 0.42) 126deg, transparent 140deg 180deg);
   --oc-scrollbar-thumb: rgba(156, 156, 156, 0.32);
   --oc-scrollbar-thumb-hover: rgba(186, 186, 186, 0.48);
   /* The close button of the window, as the system draws it. */
@@ -187,6 +189,7 @@
   --oc-disc-thumb: conic-gradient(from 30deg, #d9dbe4, #f3f1fb, #dfe6f0, #f1ebdf, #d9dbe4);
   --oc-hero-text-shadow: 0 1px 0 rgba(255, 255, 255, 0.95), 0 -1px 0 rgba(29, 33, 48, 0.18);
   --oc-hero-press-filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.95)) drop-shadow(0 -1px 0 rgba(29, 33, 48, 0.18));
+  --oc-disc-rainbow: repeating-conic-gradient(from -25deg, transparent 0deg 40deg, rgb(227 188 184 / 0.385) 54deg, rgb(184 220 174 / 0.55) 62deg, rgb(127 205 224 / 0.55) 70deg, rgb(125 149 230 / 0.55) 77deg, rgb(122 100 200 / 0.55) 84deg, rgb(74 67 120 / 0.55) 90deg, rgb(122 100 200 / 0.55) 96deg, rgb(125 149 230 / 0.55) 103deg, rgb(127 205 224 / 0.55) 110deg, rgb(184 220 174 / 0.55) 118deg, rgb(227 188 184 / 0.385) 126deg, transparent 140deg 180deg);
   --oc-hero-gradient: linear-gradient(100deg, #7b4df5, #3a7bf0 25%, #13a6a0 45%, #d6a21c 62%, #e0567f 80%, #7b4df5);
   --oc-scrollbar-thumb: rgba(96, 108, 138, 0.3);
   --oc-scrollbar-thumb-hover: rgba(72, 84, 116, 0.46);

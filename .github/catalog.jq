@@ -21,6 +21,7 @@ def preset($issue):
       id: "issue-\($issue.number)",
       mediaId: ($p.mediaId // "" | tostring),
       brand: ($p.brand // "" | tostring | .[0:40]),
+      color: ($p.color // "" | tostring | if test("^#[0-9a-fA-F]{6}$") then ascii_downcase else "" end),
       driveModel: ($p.driveModel // "" | tostring),
       createdAt: ($p.createdAt // "" | tostring)
     };
@@ -67,6 +68,7 @@ def images($issue):
         stamperCode: $p.stamperCode,
         mediaId: $p.mediaId,
         brand: $p.brand,
+        color: $p.color,
         basePitchUm: $p.basePitchUm,
         size: (if $p.outerRadiusMm > 45 then 12 else 8 end),
         createdAt: $p.createdAt,

@@ -559,5 +559,9 @@
   "settings.localeFolder": "打开语言文件夹",
   "settings.localeInvalid": "这些语言文件读不出来：{files}",
   "settings.localeMissing": "找不到语言文件 {file}，已改用系统语言。",
-  "settings.localeGone": "{file}（文件不存在）"
+  "settings.localeGone": "{file}（文件不存在）",
+  "share.color": "盘面颜色（选填）",
+  "share.colorNone": "未设置",
+  "share.colorClear": "清除",
+  "share.colorHint": "在白光下看可刻录面的底色。标定库和预览中的光盘会使用这个颜色。"
 }

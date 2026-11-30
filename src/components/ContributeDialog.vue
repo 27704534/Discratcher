@@ -8,6 +8,7 @@
       <span class="small muted">{{ t('share.brand') }}</span>
       <input v-model.trim="brand" :placeholder="t('share.brandHint')" spellcheck="false" autocomplete="off" />
     </label>
+    <DiscColorField v-model="color" />
     <label class="pledge small">
       <input v-model="pledged" type="checkbox" />
       <span>{{ t('share.pledge') }}</span>
@@ -26,6 +27,7 @@ import { contributionUrl } from '../catalog'
 import { t } from '../i18n'
 import { notifyError, notifySuccess } from '../notices'
 import type { DiscGeometryPreset } from '../types'
+import DiscColorField from './DiscColorField.vue'
 import UiButton from './UiButton.vue'
 import UiDialog from './UiDialog.vue'
 
@@ -36,6 +38,7 @@ const emit = defineEmits<{ close: [] }>()
 
 const code = ref(props.preset.stamperCode)
 const brand = ref(props.preset.brand || readBrand())
+const color = ref(props.preset.color ?? '')
 const pledged = ref(false)
 
 function readBrand() {
@@ -47,7 +50,7 @@ function readBrand() {
 }
 
 async function contribute() {
-  const shared = { ...props.preset, brand: brand.value, stamperCode: code.value }
+  const shared = { ...props.preset, brand: brand.value, stamperCode: code.value, color: color.value }
   try {
     localStorage.setItem(BRAND_KEY, brand.value)
   } catch {

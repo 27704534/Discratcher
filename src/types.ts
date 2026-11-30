@@ -19,6 +19,8 @@ export interface DiscGeometryPreset {
   id: string; driveModel: string; mediaId: string; stamperCode: string
   /** Disc brand, filled in by whoever shares the calibration. */
   brand?: string
+  /** The recordable side's colour, `#rrggbb`, as whoever made or shared the calibration saw it. */
+  color?: string
   /** Set locally when a real burn with this geometry has finished; sharing needs it. */
   burnedAt?: string
   /** Left out for a DVD. */
@@ -30,7 +32,7 @@ export interface DiscGeometryPreset {
   rmsResidualDeg: number; measuredSpanMm: [number, number]; createdAt: string
 }
 /** What previewing a disc needs; the library index carries it, so a row can be previewed before it is downloaded. */
-export type PresetLook = Pick<DiscGeometryPreset, 'stamperCode' | 'mediaId' | 'basePitchUm'>
+export type PresetLook = Pick<DiscGeometryPreset, 'stamperCode' | 'mediaId' | 'basePitchUm' | 'color'>
 export interface CalibRungEvent {
   rungIndex: number; totalRungs: number; lba: number; radiusMm: number; phaseDeg: number
   sigmaDeg: number; unwrappedTurns: number; constPitchResidualDeg: number

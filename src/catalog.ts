@@ -23,6 +23,8 @@ export interface Rating {
 export interface CatalogEntry extends PresetLook {
   id: string
   brand: string
+  /** The recordable side's colour, when the contributor gave one. */
+  color?: string
   /** Disc diameter, worked out by the workflow so searching never loads the geometry. */
   size: 8 | 12
   /** The GitHub account that opened the issue: nobody types it, so nobody can fake it. */

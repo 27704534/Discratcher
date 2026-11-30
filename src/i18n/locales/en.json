@@ -559,5 +559,9 @@
   "settings.localeFolder": "Open languages folder",
   "settings.localeInvalid": "These language files could not be read: {files}",
   "settings.localeMissing": "Language file {file} is missing; the system language is used instead.",
-  "settings.localeGone": "{file} (missing)"
+  "settings.localeGone": "{file} (missing)",
+  "share.color": "Disc colour (optional)",
+  "share.colorNone": "Not set",
+  "share.colorClear": "Clear",
+  "share.colorHint": "The base colour of the recordable side under white light. The library and the preview show the disc in this colour."
 }

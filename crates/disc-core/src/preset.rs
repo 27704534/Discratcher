@@ -13,6 +13,9 @@ pub struct DiscGeometryPreset {
     pub stamper_code: String,
     #[serde(default)]
     pub brand: String,
+    /// The recordable side's colour as the contributor sees it, `#rrggbb`; empty when not given.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub color: String,
     /// Local only: when a real burn with this geometry last finished.
     #[serde(default)]
     pub burned_at: String,
@@ -93,6 +96,7 @@ pub fn reference_preset() -> DiscGeometryPreset {
         media_id: "CMC MAG. AM3".into(),
         stamper_code: "CMDR47G-CFMWMO3-0237 L110".into(),
         brand: String::new(),
+        color: String::new(),
         burned_at: String::new(),
         media: Media::Dvd,
         along_track_frames: None,
