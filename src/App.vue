@@ -30,7 +30,7 @@
 <script setup lang="ts">
 import { mdiAlertCircleOutline, mdiBookshelf, mdiCheckCircleOutline, mdiCogOutline, mdiHomeOutline, mdiLaserPointer, mdiProgressPencil, mdiRulerSquareCompass } from '@mdi/js'
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { t } from './i18n'
+import { say, t } from './i18n'
 import DiscStage from './components/DiscStage.vue'
 import TitleBar from './components/TitleBar.vue'
 import { poseTuner } from './discPose'
@@ -76,7 +76,7 @@ const nav = computed<{ id: View; label: string; icon: string }[]>(() => [
   { id: 'models', label: t('nav.models'), icon: mdiBookshelf },
   { id: 'calibrate', label: t('nav.calibrate'), icon: mdiRulerSquareCompass },
   { id: 'holo', label: t('nav.holo'), icon: mdiProgressPencil },
-  ...(jobIcon.value && process.request ? [{ id: 'process' as View, label: process.request.title, icon: jobIcon.value }] : []),
+  ...(jobIcon.value && process.request ? [{ id: 'process' as View, label: say(process.request.title), icon: jobIcon.value }] : []),
 ])
 let poll = 0
 onMounted(async () => {

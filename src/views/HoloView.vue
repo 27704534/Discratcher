@@ -3079,14 +3079,16 @@ function discImage() {
   const guidePos = positionObjects.value.some((o) => o.visible)
     ? position.value
     : sceneSnapshot.positions.find((q) => q.items.some((o) => isModel(o) && o.visible)) ?? null
-  const baseNote = visibleObjects.value.length
-    ? t('holo.burnNoteModels', { n: visibleObjects.value.length })
-    : t('holo.burnNoteImages', { n: scenePictures.value.length })
-  const note = allPictures(sceneSnapshot).some((img) => img.colour)
-    ? `${baseNote}\n${t('holo.burnNoteColour')}`
-    : baseNote
+  // Counted now, worded when shown, so a change of language reaches the burn page.
+  const models = visibleObjects.value.length
+  const pictures = scenePictures.value.length
+  const colour = allPictures(sceneSnapshot).some((img) => img.colour)
+  const note = () => {
+    const base = models ? t('holo.burnNoteModels', { n: models }) : t('holo.burnNoteImages', { n: pictures })
+    return colour ? `${base}\n${t('holo.burnNoteColour')}` : base
+  }
   const build = async (path: string, ctx: StepContext) => {
-    ctx.report(5, t('holo.previewSolve'))
+    ctx.report(5, () => t('holo.previewSolve'))
     await call('holo_build_scene_iso', { preset, scene: sceneSnapshot, options: sceneOpts, tone, outputIsoPath: path })
   }
   return { guidePos, note, build }
@@ -3095,10 +3097,10 @@ function discImage() {
 function burnDesign() {
   const { guidePos, note, build } = discImage()
   p.openBurn({
-    title: t('holo.burnTitle'),
+    title: () => t('holo.burnTitle'),
     note,
     fileName: 'holo.iso',
-    prepareLabel: t('holo.compose'),
+    prepareLabel: () => t('holo.compose'),
     viewingGuide: guidePos ? lookOf(guidePos).mode : false,
     viewingTiltDeg: guidePos ? lookOf(guidePos).tiltDeg : DEFAULT_TRANSFORM_TILT_DEG,
     prepare: build,
@@ -3111,11 +3113,11 @@ async function exportDesignIso() {
   const out = await pickSavePath(`${designName.value}.iso`)
   if (!out) return
   p.open({
-    title: t('carve.exportTitle'),
+    title: () => t('carve.exportTitle'),
     note: fileName(out),
     writes: false,
-    doneMessage: t('carve.exported', { name: fileName(out) }),
-    steps: [{ label: t('holo.compose'), estimate: () => COMPOSE_SECONDS, run: (ctx) => build(out, ctx) }],
+    doneMessage: () => t('carve.exported', { name: fileName(out) }),
+    steps: [{ label: () => t('holo.compose'), estimate: () => COMPOSE_SECONDS, run: (ctx) => build(out, ctx) }],
   })
 }
 

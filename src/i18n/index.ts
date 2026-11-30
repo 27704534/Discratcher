@@ -56,3 +56,9 @@ export function t(key: string, params?: Record<string, string | number>): string
   const text = dictionaries[locale.value]?.[key] ?? dictionaries[SOURCE]?.[key] ?? key
   return params ? text.replace(/\{(\w+)\}/g, (whole, name) => (name in params ? String(params[name]) : whole)) : text
 }
+
+/** Text a page shows later than it is made: a function is asked again each time it is
+ *  shown, so a change of language reaches it. A plain string stays as it is: a file name,
+ *  or a tool's own words. */
+export type Text = string | (() => string)
+export const say = (text: Text) => (typeof text === 'function' ? text() : text)

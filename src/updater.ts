@@ -105,12 +105,12 @@ export function installUpdate() {
   const next = update.value
   if (!next) return
   useProcess().open({
-    title: t('update.title', { version: next.version }),
-    note: t('update.note'),
+    title: () => t('update.title', { version: next.version }),
+    note: () => t('update.note'),
     writes: false,
     steps: [
-      { label: t('update.download'), estimate: () => DOWNLOAD_SECONDS, run: (ctx) => download(next, ctx) },
-      { label: t('update.install'), estimate: () => INSTALL_SECONDS, run: () => next.install() },
+      { label: () => t('update.download'), estimate: () => DOWNLOAD_SECONDS, run: (ctx) => download(next, ctx) },
+      { label: () => t('update.install'), estimate: () => INSTALL_SECONDS, run: () => next.install() },
     ],
     // The made-up release of development is not restarted into.
     onDone: () => void (import.meta.env.DEV ? notifySuccess(t('update.previewDone')) : relaunch()),

@@ -163,7 +163,7 @@ async function waitForDisc(step: StepContext) {
     if (p.stopping) throw CANCELLED
     await s.refreshDrives(true).catch(() => {})
     if (s.drive?.probing) {
-      step.report(null, t('drive.probing'))
+      step.report(null, () => t('drive.probing'))
       await sleep(2000)
       continue
     }
@@ -173,14 +173,15 @@ async function waitForDisc(step: StepContext) {
     const waited = Date.now() - began
     if (kind === 'unreadable' && waited > UNREADABLE_MS) throw t('cal.burnedUnreadable')
     // Only a disc gone for longer than the drive's own settling was really ejected.
-    step.report(null, t(kind === 'none' && waited > SETTLE_MS ? 'cal.reinsert' : 'cal.waitDisc'))
+    const waiting = kind === 'none' && waited > SETTLE_MS ? 'cal.reinsert' : 'cal.waitDisc'
+    step.report(null, () => t(waiting))
     await sleep(2000)
   }
 }
 
 let checkCtx: StepContext | null = null
 const checkStep: ProcessStep = {
-  label: t('cal.checkStep'),
+  label: () => t('cal.checkStep'),
   estimate: () => 20,
   run: async (step) => {
     checkCtx = step
@@ -192,19 +193,19 @@ const checkStep: ProcessStep = {
     }
   },
 }
-const measureStep: ProcessStep = { label: t('cal.measureStep'), estimate: () => seconds.value, run: measure }
+const measureStep: ProcessStep = { label: () => t('cal.measureStep'), estimate: () => seconds.value, run: measure }
 
 /** Burns a calibration disc, reads it back and measures it, in one job. */
 function burnCalibration() {
   p.openBurn({
-    title: t('cal.title'),
+    title: () => t('cal.title'),
     note: '',
     fileName: 'calibration.iso',
-    prepareLabel: t('cal.prepare'),
+    prepareLabel: () => t('cal.prepare'),
     prepare: (outputPath) => call('generate_calibration_iso', { outputPath, totalSectors: imageSectors.value }),
     autoClose: true,
-    doneMessage: t('cal.measureDone'),
-    after: [{ label: t('cal.waitStep'), estimate: () => 10, run: waitForDisc }, checkStep, measureStep],
+    doneMessage: () => t('cal.measureDone'),
+    after: [{ label: () => t('cal.waitStep'), estimate: () => 10, run: waitForDisc }, checkStep, measureStep],
   })
 }
 
@@ -216,9 +217,9 @@ function measureCalibration() {
   // unsteadily is only measured again.
   const redo = (failedStep: number) =>
     steps[failedStep] === measureStep
-      ? { label: t('cal.remeasure'), note: t('cal.remeasureNote'), run: measureCalibration }
-      : { label: t('cal.reburn'), note: t('cal.reburnNote'), writes: true, run: burnCalibration }
-  p.open({ title: t('cal.title'), note: '', writes: false, autoClose: true, doneMessage: t('cal.measureDone'), redo, steps })
+      ? { label: () => t('cal.remeasure'), note: () => t('cal.remeasureNote'), run: measureCalibration }
+      : { label: () => t('cal.reburn'), note: () => t('cal.reburnNote'), writes: true, run: burnCalibration }
+  p.open({ title: () => t('cal.title'), note: '', writes: false, autoClose: true, doneMessage: () => t('cal.measureDone'), redo, steps })
 }
 
 /** The one button: decided the same way as the line above it, from the disc as it is now. */

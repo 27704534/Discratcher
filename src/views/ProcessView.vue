@@ -1,8 +1,8 @@
 <template>
   <section class="process">
     <div v-if="r" class="flow">
-      <h1>{{ r.title }}</h1>
-      <p v-if="r.note" class="lede">{{ r.note }}</p>
+      <h1>{{ say(r.title) }}</h1>
+      <p v-if="say(r.note)" class="lede">{{ say(r.note) }}</p>
 
       <HoloViewingGuide v-if="r.viewingGuide" :mode="r.viewingGuide === 'transform' ? 'transform' : 'real'" :tilt-deg="r.viewingTiltDeg" />
 
@@ -38,7 +38,7 @@
       <template v-else>
         <ol class="steps">
           <li v-for="(x, i) in r.steps" :key="i" :class="stepState(i)">
-            <UiIcon :path="stepIcon(i)" /><span>{{ x.label }}</span>
+            <UiIcon :path="stepIcon(i)" /><span>{{ say(x.label) }}</span>
           </li>
         </ol>
         <div class="figure mono">{{ p.percent != null ? `${p.percent.toFixed(0)}%` : '—' }}</div>
@@ -54,7 +54,7 @@
         </div>
         <div v-if="p.redo" class="notice warn">
           <UiIcon :path="mdiRestart" />
-          <div class="selectable">{{ p.redo.note }}</div>
+          <div class="selectable">{{ say(p.redo.note) }}</div>
         </div>
         <div v-if="confirmStop" class="notice warn">
           <UiIcon :path="mdiAlertOutline" />
@@ -75,7 +75,7 @@
 
         <div class="actions">
           <template v-if="p.redo">
-            <UiButton variant="solid" size="lg" :icon="mdiRestart" @click="p.redo.run()">{{ p.redo.label }}</UiButton>
+            <UiButton variant="solid" size="lg" :icon="mdiRestart" @click="p.redo.run()">{{ say(p.redo.label) }}</UiButton>
             <UiButton variant="ghost" size="lg" @click="p.close()">{{ t('common.back') }}</UiButton>
           </template>
           <UiButton v-else-if="p.status === 'done' || p.status === 'failed'" :variant="p.status === 'done' ? 'solid' : 'soft'" size="lg" @click="p.close()">{{ t(p.status === 'done' ? 'common.done' : 'common.back') }}</UiButton>
@@ -116,7 +116,7 @@ import { openInBrowser } from '../api'
 import { ratingUrl } from '../catalog'
 import { canBurn } from '../disc'
 import { notifyError } from '../notices'
-import { t } from '../i18n'
+import { say, t } from '../i18n'
 import { useEta } from '../eta'
 import { isCd } from '../etaModel'
 import { useProcess } from '../stores/process'

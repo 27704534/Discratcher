@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, reactive, ref, shallowRef } from 'vue'
 import { call, CANCELLED, on } from '../api'
-import { t } from '../i18n'
+import { say, t, type Text } from '../i18n'
 import { burnSeconds, COMPOSE_SECONDS, isCd } from '../etaModel'
 import { notifySuccess } from '../notices'
 import { removeTask, setTask } from '../tasks'
@@ -15,13 +15,13 @@ const TASK_KEY = 'process'
 const ERASE_SECONDS = 60
 
 export interface StepContext {
-  report: (percent: number | null, message?: string) => void
+  report: (percent: number | null, message?: Text) => void
   /** Stops the job until the user answers; the answer decides whether the step goes on. */
   ask: (question: string, accept: string) => Promise<boolean>
 }
 
 export interface ProcessStep {
-  label: string
+  label: Text
   /** Expected seconds, used until the step has shown its real speed. */
   estimate: () => number
   /** Stopping here costs the user a disc, so stopping has to be confirmed. */
@@ -30,17 +30,17 @@ export interface ProcessStep {
 }
 
 export interface ProcessRedo {
-  label: string
+  label: Text
   /** Why this one click is enough, said right where the failure is. */
-  note: string
+  note: Text
   /** Burns the disc again: offered only while the disc in the drive is rewritable and burnable. */
   writes?: boolean
   run: () => void
 }
 
 export interface ProcessRequest {
-  title: string
-  note: string
+  title: Text
+  note: Text
   /** Touches the disc: waits on the page until the user presses 开始刻录. */
   writes: boolean
   /** What to do instead of walking away when this fails, when that can still help: one
@@ -51,7 +51,7 @@ export interface ProcessRequest {
   steps: ProcessStep[]
   /** Leave the page by itself when finished, for work with a next step of its own. */
   autoClose?: boolean
-  doneMessage?: string
+  doneMessage?: Text
   /** The downloaded calibration this job used; once done, the user is asked how accurate it was. */
   rateIssue?: string
   /** A calibration of the user's own that this job used; offered for sharing after a real burn. */
@@ -69,10 +69,10 @@ export interface ProcessRequest {
 }
 
 export interface BurnPlan {
-  title: string
-  note: string
+  title: Text
+  note: Text
   fileName: string
-  prepareLabel: string
+  prepareLabel: Text
   prepare: (path: string, ctx: StepContext) => Promise<unknown>
   autoClose?: boolean
   rateIssue?: string
@@ -87,7 +87,7 @@ export interface BurnPlan {
   viewingTiltDeg?: number
   /** Work on the burned disc that belongs to the same job, such as measuring it. */
   after?: ProcessStep[]
-  doneMessage?: string
+  doneMessage?: Text
 }
 
 /** The one screen every long job runs on, so it looks and stops the same everywhere. */
@@ -97,8 +97,11 @@ export const useProcess = defineStore('process', () => {
   const status = ref<'idle' | 'confirm' | 'running' | 'done' | 'failed'>('idle')
   const stepIndex = ref(0)
   const percent = ref<number | null>(null)
-  const message = ref('')
-  const failure = ref('')
+  // Kept as Text, and shown through say(), so a change of language reaches them.
+  const messageText = shallowRef<Text>('')
+  const failureText = shallowRef<Text>('')
+  const message = computed(() => say(messageText.value))
+  const failure = computed(() => say(failureText.value))
   const stopping = ref(false)
   /** The finished job really wrote a disc: a test burn or the virtual drive does not count. */
   const burned = ref(false)
@@ -134,14 +137,14 @@ export const useProcess = defineStore('process', () => {
     const req = request.value
     if (!req) return
     const done = stepIndex.value + (percent.value ?? 0) / 100
-    setTask({ key: TASK_KEY, title: req.title, detail: message.value, progress: done / req.steps.length })
+    setTask({ key: TASK_KEY, title: say(req.title), detail: message.value, progress: done / req.steps.length })
   }
 
-  function report(p: number | null, m?: string) {
+  function report(p: number | null, m?: Text) {
     if (status.value !== 'running') return
     if (p != null) percent.value = p
     if (p != null && stepIndex.value === request.value?.revealStep) written.value = Math.max(written.value, Math.min(1, p / 100))
-    if (m) message.value = m
+    if (m) messageText.value = m
     publish()
   }
 
@@ -158,7 +161,7 @@ export const useProcess = defineStore('process', () => {
     stepIndex.value = 0
     keepImage.value = !!req.writes && !!req.redo
     percent.value = null
-    failure.value = ''
+    failureText.value = ''
     pendingAsk.value = null
     burned.value = false
     written.value = 0
@@ -194,7 +197,7 @@ export const useProcess = defineStore('process', () => {
       return burning
     }
     const eraseStep: ProcessStep = {
-      label: t('process.eraseDisc'),
+      label: () => t('process.eraseDisc'),
       estimate: () => ERASE_SECONDS,
       // Stopping it costs nothing: the disc is rewritable and the write has not begun.
       run: () =>
@@ -204,7 +207,7 @@ export const useProcess = defineStore('process', () => {
         }).finally(() => (eraseDone = null)),
     }
     const writeStep: ProcessStep = {
-      label: t('process.writeDisc'),
+      label: () => t('process.writeDisc'),
       estimate: () => burnSeconds(burnSettings.speed, burnSettings.verify, isCd(s.drive) ? 'cd' : 'dvd'),
       dangerous: () => true,
       run: burn,
@@ -232,8 +235,8 @@ export const useProcess = defineStore('process', () => {
     }
     // Starts again from the erase (or the write when there is none), with the image kept.
     const redo: ProcessRedo = {
-      label: t('burn.retry'),
-      note: t('burn.retryNote'),
+      label: () => t('burn.retry'),
+      note: () => t('burn.retryNote'),
       writes: true,
       run: async () => {
         burned.value = false
@@ -249,7 +252,7 @@ export const useProcess = defineStore('process', () => {
       note: plan.note,
       writes: true,
       autoClose: plan.autoClose,
-      doneMessage: plan.doneMessage ?? t('process.burnDone'),
+      doneMessage: plan.doneMessage ?? (() => t('process.burnDone')),
       onDone: plan.onDone,
       rateIssue: plan.rateIssue,
       shareable: plan.shareable,
@@ -266,19 +269,19 @@ export const useProcess = defineStore('process', () => {
   async function start(from = 0) {
     status.value = 'running'
     stopping.value = false
-    failure.value = ''
+    failureText.value = ''
     if (from === 0 && request.value?.restep) request.value = { ...request.value, ...(await request.value.restep()) }
     const req = request.value!
     let wrote = false
     let failed = false
-    const ok = await s.run(req.title, async () => {
+    const ok = await s.run(say(req.title), async () => {
       try {
         for (let i = from; i < req.steps.length; i++) {
           // A stop landing as one step ends must not start the next: it may be the laser.
           if (stopping.value) throw CANCELLED
           stepIndex.value = i
           percent.value = null
-          message.value = req.steps[i].label
+          messageText.value = req.steps[i].label
           wrote ||= !!req.steps[i].dangerous?.()
           publish()
           await req.steps[i].run({ report, ask })
@@ -296,11 +299,11 @@ export const useProcess = defineStore('process', () => {
     removeTask(TASK_KEY)
     await s.refreshDrives(true)
     if (ok) {
-      notifySuccess(req.doneMessage ?? t('process.doneSuffix', { title: req.title }))
+      notifySuccess(req.doneMessage ? say(req.doneMessage) : t('process.doneSuffix', { title: say(req.title) }))
       status.value = 'done'
       percent.value = 100
       if (req.revealStep != null) written.value = 1
-      message.value = req.doneMessage ?? t('process.finished')
+      messageText.value = req.doneMessage ?? (() => t('process.finished'))
       // A job that ended while the user was elsewhere waits in the rail for them to look.
       if (req.autoClose) close()
       burned.value = wrote
@@ -311,7 +314,9 @@ export const useProcess = defineStore('process', () => {
       close()
     } else {
       failedStep.value = stepIndex.value
-      failure.value = stopping.value ? t(s.drive?.rewritable ? 'process.terminatedRw' : 'process.terminatedBad') : s.error
+      // The drive is asked now, not when shown: this is the disc the job stopped on.
+      const terminated = s.drive?.rewritable ? 'process.terminatedRw' : 'process.terminatedBad'
+      failureText.value = stopping.value ? () => t(terminated) : s.error
       status.value = 'failed'
     }
     stopping.value = false

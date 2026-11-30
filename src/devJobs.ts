@@ -22,12 +22,12 @@ function pretend(seconds: number, failAt?: number) {
 
 export function startMockJob(fail = false) {
   useProcess().open({
-    title: t('holo.burnTitle'),
+    title: () => t('holo.burnTitle'),
     note: 'Dev mock',
     writes: false,
     steps: [
-      { label: t('holo.compose'), estimate: () => 4, run: pretend(4) },
-      { label: t('process.writeDisc'), estimate: () => 20, dangerous: () => true, run: pretend(20, fail ? 0.6 : undefined) },
+      { label: () => t('holo.compose'), estimate: () => 4, run: pretend(4) },
+      { label: () => t('process.writeDisc'), estimate: () => 20, dangerous: () => true, run: pretend(20, fail ? 0.6 : undefined) },
     ],
   })
 }

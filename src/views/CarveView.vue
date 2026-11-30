@@ -401,7 +401,8 @@ async function markBurned(preset: DiscGeometryPreset) {
 }
 function burn() {
   const preset = s.preset!
-  p.openBurn({ title: t('carve.burnTitle'), note: t('carve.burnNote', { name: jobName() }), fileName: 'carved.iso', prepareLabel: t('carve.compose'), prepare: (path, ctx) => compose(path, ctx),
+  const name = jobName()
+  p.openBurn({ title: () => t('carve.burnTitle'), note: () => t('carve.burnNote', { name }), fileName: 'carved.iso', prepareLabel: () => t('carve.compose'), prepare: (path, ctx) => compose(path, ctx),
     rateIssue: issueOf(preset.id) ?? undefined,
     shareable: preset.id.startsWith('user-') ? preset : undefined,
     onBurned: () => markBurned(preset),
@@ -411,7 +412,7 @@ function burn() {
 async function exportIso() {
   const out = await pickSavePath(`${jobName()}.iso`)
   if (!out) return
-  p.open({ title: t('carve.exportTitle'), note: fileName(out), writes: false, doneMessage: t('carve.exported', { name: fileName(out) }), steps: [{ label: t('carve.compose'), estimate: () => COMPOSE_SECONDS, run: (ctx) => compose(out, ctx) }] })
+  p.open({ title: () => t('carve.exportTitle'), note: fileName(out), writes: false, doneMessage: () => t('carve.exported', { name: fileName(out) }), steps: [{ label: () => t('carve.compose'), estimate: () => COMPOSE_SECONDS, run: (ctx) => compose(out, ctx) }] })
 }
 
 onMounted(() => {
