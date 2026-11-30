@@ -35,7 +35,7 @@
       <UiSlider v-model="back.pool" :label="t('tuner.backPool')" :min="0" :max="3" :step="0.05" :format="(v) => v.toFixed(2)" />
       <div class="row">
         <span class="grow" />
-        <UiButton variant="ghost" @click="poseTuner.backdrop[scheme] = { ...PLAIN_BACKDROP }">{{ t('tuner.backDefault') }}</UiButton>
+        <UiButton variant="ghost" @click="poseTuner.backdrop[scheme] = { ...DEFAULT_BACKDROP[scheme] }">{{ t('tuner.backDefault') }}</UiButton>
       </div>
     </div>
     <template v-if="tunable(s.view) && poseTuner.tune">
@@ -55,7 +55,7 @@
 // The disc pose tuner: sliders for the decorative disc on the current page, saved per page.
 import { mdiClose } from '@mdi/js'
 import { computed, ref } from 'vue'
-import { forgetPose, PLAIN_BACKDROP, poseSource, poseTuner, savePose, tunable, type PoseTune } from '../discPose'
+import { forgetPose, DEFAULT_BACKDROP, poseSource, poseTuner, savePose, tunable, type PoseTune } from '../discPose'
 import { scheme } from '../theme'
 import { t } from '../i18n'
 import { useStudio } from '../stores/studio'

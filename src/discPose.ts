@@ -42,7 +42,11 @@ export interface Backdrop {
   /** The glow behind the disc. */
   pool: number
 }
-export const PLAIN_BACKDROP: Backdrop = { tint: '#ffffff', gain: 1, pool: 1 }
+/** The background each theme starts with: the light page a touch brighter than the tone curve leaves it. */
+export const DEFAULT_BACKDROP: Record<'light' | 'dark', Backdrop> = {
+  light: { tint: '#ffffff', gain: 1.05, pool: 1 },
+  dark: { tint: '#ffffff', gain: 1, pool: 1 },
+}
 
 function read<T>(key: string, fallback: T): T {
   try {
@@ -67,7 +71,7 @@ export const poseTuner = reactive({
   tune: null as PoseTune | null,
   /** Poses saved per page, used in place of the built-in ones. */
   saved: read<Record<string, PoseTune>>(SAVED_KEY, {}),
-  backdrop: read<Record<'light' | 'dark', Backdrop>>(BACKDROP_KEY, { light: { ...PLAIN_BACKDROP }, dark: { ...PLAIN_BACKDROP } }),
+  backdrop: read<Record<'light' | 'dark', Backdrop>>(BACKDROP_KEY, { light: { ...DEFAULT_BACKDROP.light }, dark: { ...DEFAULT_BACKDROP.dark } }),
 })
 
 watch(() => poseTuner.saved, (v) => write(SAVED_KEY, v), { deep: true })
