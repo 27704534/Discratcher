@@ -533,16 +533,6 @@ fn solved_scene(
     Ok(s)
 }
 
-/// Solves a scene of objects, each about its own axis, and says which overlap.
-#[tauri::command]
-async fn holo_solve_scene(
-    scene: disc_core::holo::model3d::Scene,
-    options: disc_core::holo::turntable::Options,
-    preset: DiscGeometryPreset,
-) -> Result<disc_core::holo::turntable::Solution, String> {
-    blocking(move || solved_scene(&scene, &options, &preset)).await
-}
-
 /// The solved scene's weights, for the page to draw on the graphics card.
 #[tauri::command]
 async fn holo_scene_weights(
@@ -561,6 +551,18 @@ async fn holo_scene_weights(
             disc_core::holo::flat::Flat::load(s.flat.clone(), &scene, Some(1024))?.preview_layer(tone)
         };
         Ok(tauri::ipc::Response::new(disc_core::holo::turntable::weight_layers(&s.solved, &flat)))
+    })
+    .await
+}
+
+/// Works out what the hologram designer needs for discs of this bit length ahead of time: the
+/// codebook takes seconds, which would otherwise come out of the first preview.
+#[tauri::command]
+async fn holo_prepare(channel_bit_length_nm: f64) -> Result<(), String> {
+    blocking(move || {
+        disc_core::holo::design::shared_codebook(channel_bit_length_nm * 1e-3);
+        disc_core::holo::design::carve_looks(channel_bit_length_nm * 1e-3);
+        Ok(())
     })
     .await
 }
@@ -808,8 +810,8 @@ pub fn run() {
             make_twist_chart,
             burn_iso_to_drive,
             holo_load_mesh,
-            holo_solve_scene,
             holo_scene_weights,
+            holo_prepare,
             holo_response_tables,
             holo_build_scene_iso,
             design_folder_state,

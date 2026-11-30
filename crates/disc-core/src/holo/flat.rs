@@ -5,7 +5,7 @@
 //! `artwork`). That is the solve grid's frame too, so a picture on a position at 0° burns
 //! exactly as the same layer does on the carve page.
 
-use super::model3d::{Crop, CropSide, Item, MaskChannel, Position, Scene};
+use super::model3d::{Crop, CropMode, CropSide, Item, MaskChannel, Position, Scene};
 use super::turntable::turn;
 use crate::artwork::{Composition, Layer, Picture as ArtworkPicture};
 use crate::preset::DiscGeometryPreset;
@@ -203,16 +203,23 @@ impl<'a> PositionCrop<'a> {
         })
     }
 
-    /// Whether the disc point (`x`, `y`), in mm on the solve grid, is kept by `pos`: inside one
-    /// of its shapes (anywhere when it has none), and outside every inverted mask's shape, which
-    /// cuts its white or opaque part out of what the others keep.
+    /// Whether the disc point (`x`, `y`), in mm on the solve grid, is kept by `pos`: its visible
+    /// crops worked top down, in list order, each adding its shape to what is kept so far or
+    /// cutting it out, so a later one has the last word. The first starts from nothing when it
+    /// adds and from the whole ring when it cuts; with none, everything is kept.
     #[inline]
     pub fn kept(&self, x: f64, y: f64) -> bool {
         let at = turn([x, y, 0.0], -self.phi_rad);
-        let (mut shapes, mut inside) = (false, false);
         let (nx, ny) = (at[0] / self.across, at[1] / self.across);
+        let mut kept: Option<bool> = None;
         for (i, c) in self.pos.crops.iter().enumerate() {
             if !c.visible() {
+                continue;
+            }
+            let add = c.mode() == CropMode::Add;
+            let was = *kept.get_or_insert(!add);
+            // Adding to what is kept, or cutting from what is not, changes nothing.
+            if was == add {
                 continue;
             }
             let hit = match c {
@@ -223,23 +230,15 @@ impl<'a> PositionCrop<'a> {
                 Crop::Polygon { sides, x, y, size, stretch_x, stretch_y, rotation_deg, .. } => {
                     kept_polygon(nx, ny, *sides, *x, *y, *size, *stretch_x, *stretch_y, *rotation_deg)
                 }
-                Crop::Mask { width, height, x, y, size, stretch_x, stretch_y, rotation_deg, channel, invert, .. } => {
-                    let shape = self.masks.get(i).and_then(|m| m.as_ref()).is_some_and(|pic| {
-                        kept_mask(nx, ny, pic, *width, *height, *x, *y, *size, *stretch_x, *stretch_y, *rotation_deg, *channel)
-                    });
-                    if *invert {
-                        if shape {
-                            return false;
-                        }
-                        continue;
-                    }
-                    shape
-                }
+                Crop::Mask { width, height, x, y, size, stretch_x, stretch_y, rotation_deg, channel, .. } => self.masks.get(i).and_then(|m| m.as_ref()).is_some_and(|pic| {
+                    kept_mask(nx, ny, pic, *width, *height, *x, *y, *size, *stretch_x, *stretch_y, *rotation_deg, *channel)
+                }),
             };
-            shapes = true;
-            inside |= hit;
+            if hit {
+                kept = Some(add);
+            }
         }
-        inside || !shapes
+        kept.unwrap_or(true)
     }
 }
 
@@ -325,7 +324,7 @@ fn composition(layers: &[Layer], max_edge: Option<u32>) -> Result<Arc<Compositio
 mod tests {
     use super::*;
     use crate::holo::design::{self, shared_codebook};
-    use crate::holo::model3d::{self, Position, SceneImage, SceneObject};
+    use crate::holo::model3d::{Position, SceneImage};
     use crate::holo::turntable::{self, Options};
     use crate::preset::reference_preset;
     use std::sync::atomic::AtomicBool;
@@ -365,7 +364,6 @@ mod tests {
         for phi_deg in [0.0f64, 90.0, 215.0] {
             let scene = Scene::of(vec![flat_pos("f", phi_deg, 30.0).holding(vec![Item::Picture(image(&path))])]);
             let s = solve(&scene);
-            assert!(s.overlapping.is_empty());
             let f = Flat::load(s.flat.clone(), &scene, None).unwrap();
             // Up the position's axis, and square across it, in its own frame.
             let up = turn([0.0, -0.3, 0.0], phi_deg.to_radians());
@@ -404,26 +402,6 @@ mod tests {
         assert!(f.sample(0.3, -0.05).is_none(), "beside the picture is bare");
         let owned = s.flat.owner.iter().filter(|&&o| o != 0).count();
         assert!(owned > 0 && owned < s.flat.owner.len() / 20, "only what the picture covers: {owned}");
-        std::fs::remove_dir_all(&d).unwrap();
-    }
-
-    #[test]
-    fn models_and_pictures_on_the_same_disc_are_told_to_overlap() {
-        let d = dir("clash");
-        let path = picture(&d);
-        let star = SceneObject {
-            id: "s".into(), path: model3d::BUILTIN_SAMPLE_PATH.into(), name: "s".into(), visible: true, position_mm: [0.0, 40.0, 6.0],
-            rotation_deg: [0.0; 3], scale_mm: [22.0; 3], style: Default::default(), motion: Default::default(),
-            mode: Default::default(),
-            parallax: 2.0,
-            tilt_deg: 0.0,
-        };
-        let real = flat_pos("r", 0.0, 30.0).holding(vec![Item::Model(star)]);
-        let scene = |phi: f64| Scene::of(vec![real.clone(), flat_pos("f", phi, 30.0).holding(vec![Item::Picture(image(&path))])]);
-        let mut both = solve(&scene(0.0)).overlapping;
-        both.sort();
-        assert_eq!(both, ["f", "r"]);
-        assert!(solve(&scene(90.0)).overlapping.is_empty());
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -490,7 +468,7 @@ mod tests {
     }
 
     #[test]
-    fn multi_shape_crops_keep_union_and_evaluate_mask_channels() {
+    fn multi_shape_crops_combine_and_evaluate_mask_channels() {
         let d = dir("multishape");
         let across = 2.0 * 58.0;
 
@@ -501,7 +479,7 @@ mod tests {
             crops: vec![Crop::Circle {
                 id: "c1".into(),
                 name: String::new(),
-                visible: false,
+                visible: false, mode: Default::default(),
                 x: 0.0,
                 y: -0.35,
                 size: 0.2,
@@ -519,7 +497,7 @@ mod tests {
                 Crop::Polygon {
                     id: "tri".into(),
                     name: String::new(),
-                    visible: true,
+                    visible: true, mode: Default::default(),
                     sides: 3,
                     x: 0.0,
                     y: 0.35,
@@ -531,7 +509,7 @@ mod tests {
                 Crop::Circle {
                     id: "cir".into(),
                     name: String::new(),
-                    visible: true,
+                    visible: true, mode: Default::default(),
                     x: 0.35,
                     y: 0.0,
                     size: 0.24,
@@ -567,7 +545,7 @@ mod tests {
             crops: vec![Crop::Mask {
                 id: "m".into(),
                 name: "m".into(),
-                visible: true,
+                visible: true, mode: Default::default(),
                 path: path.to_string_lossy().into(),
                 width: 8,
                 height: 8,
@@ -603,8 +581,8 @@ mod tests {
         assert!(!luma_inv_pc.kept(-0.25 * across, 0.0));
         assert!(luma_inv_pc.kept(0.25 * across, 0.0));
 
-        // An inverted mask cuts its white out: outside its box it keeps everything, and with
-        // another shape it keeps only what that shape keeps.
+        // An inverted mask cuts its white out: alone, outside its box it keeps everything, and
+        // after another shape it keeps only what that shape keeps.
         let mut small = make_mask_pos(&luma_path, MaskChannel::Luma, true);
         if let Crop::Mask { size, .. } = &mut small.crops[0] {
             *size = 0.2;
@@ -613,11 +591,44 @@ mod tests {
         assert!(!small_pc.kept(-0.05 * across, 0.0), "the white half is cut");
         assert!(small_pc.kept(0.05 * across, 0.0), "the black half stays");
         assert!(small_pc.kept(0.3 * across, 0.0) && small_pc.kept(-0.3 * across, 0.0), "outside the box stays");
-        small.crops.push(Crop::Circle { id: "c".into(), name: "c".into(), visible: true, x: 0.0, y: 0.0, size: 0.4, stretch_x: 1.0, stretch_y: 1.0, rotation_deg: 0.0 });
+        // Cut after the circle, so it cuts the circle: the circle comes first in the list.
+        small.crops.insert(0, Crop::Circle { id: "c".into(), name: "c".into(), visible: true, mode: Default::default(), x: 0.0, y: 0.0, size: 0.4, stretch_x: 1.0, stretch_y: 1.0, rotation_deg: 0.0 });
         let both = PositionCrop::load(&small, 58.0, None).unwrap();
         assert!(!both.kept(-0.05 * across, 0.0) && both.kept(0.05 * across, 0.0) && both.kept(0.15 * across, 0.0));
         assert!(!both.kept(0.3 * across, 0.0), "outside the circle");
 
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn crops_are_worked_in_list_order_so_order_counts() {
+        let circle = |id: &str, size: f64, mode: CropMode| Crop::Circle { id: id.into(), name: String::new(), visible: true, mode, x: 0.0, y: 0.0, size, stretch_x: 1.0, stretch_y: 1.0, rotation_deg: 0.0 };
+        let ring = Crop::sector(90.0, CropSide::Both, 0.0);
+        let with = |crops: Vec<Crop>| Position { crops, ..flat_pos("0", 0.0, 90.0) };
+        let (island, moat, outside) = ((3.0, 0.0), (15.0, 0.0), (40.0, 0.0));
+        let kept = |pos: &Position, (x, y): (f64, f64)| PositionCrop::load(pos, 58.0, None).unwrap().kept(x, y);
+        // In list order: the whole ring, a hole cut from it, and an island added back in the hole.
+        let back = with(vec![ring.clone(), circle("b", 0.4, CropMode::Subtract), circle("s", 0.1, CropMode::Add)]);
+        assert!(kept(&back, island) && !kept(&back, moat) && kept(&back, outside));
+        // The hole cut last takes the island with it.
+        let cut = with(vec![ring, circle("s", 0.1, CropMode::Add), circle("b", 0.4, CropMode::Subtract)]);
+        assert!(!kept(&cut, island) && !kept(&cut, moat) && kept(&cut, outside));
+        // A cut first starts from the whole ring; an add first, from nothing.
+        assert!(kept(&with(vec![circle("b", 0.4, CropMode::Subtract)]), outside));
+        assert!(!kept(&with(vec![circle("b", 0.4, CropMode::Add)]), outside));
+        // Saved as such, and read back the same way.
+        let json = serde_json::to_string(&circle("b", 0.4, CropMode::Subtract)).unwrap();
+        assert!(json.contains("\"mode\":\"subtract\""), "{json}");
+    }
+
+    #[test]
+    fn a_later_position_covers_an_earlier_one() {
+        let d = dir("later");
+        let path = picture(&d);
+        let scene = Scene::of(vec![flat_pos("a", 0.0, 90.0).holding(vec![Item::Picture(image(&path))]), flat_pos("b", 0.0, 90.0).holding(vec![Item::Picture(image(&path))])]);
+        let s = solve(&scene);
+        // Pictures are listed position by position: the second is b's.
+        assert_eq!(s.flat.at(0.0, -0.3), Some(1));
         std::fs::remove_dir_all(&d).unwrap();
     }
 }

@@ -33,6 +33,7 @@ import {
   DirectionalLight,
   DoubleSide,
   Float32BufferAttribute,
+  Frustum,
   Group,
   HemisphereLight,
   Line,
@@ -75,6 +76,7 @@ import {
   type Vec3,
 } from '../holo/constants'
 import { createAxesGizmo } from '../holo/axesGizmo'
+import { createEyeCamera, type EyeCamera } from '../holo/eyeCamera'
 import { createFlatPictures } from '../holo/flatPictures'
 import { sampleMotion } from '../holo/motion'
 import {
@@ -159,6 +161,8 @@ const props = defineProps<{
   outerRadiusMm: number
   lampMm: Vec3
   showLight: boolean
+  /** Draw the eye colour pictures are solved for, as a camera above the disc. */
+  showEye: boolean
   distanceMm: number
   previewT: number
   /** The flat positions' pictures, and their thumbnails by path. */
@@ -237,6 +241,8 @@ let shownPhi = 0
 let lampMesh: Mesh | null = null
 let lampCone: Mesh<BufferGeometry, ShaderMaterial> | null = null
 let lightFade = 0
+let eyeCamera: EyeCamera | null = null
+let eyeFade = 0
 let lastFrameMs = 0
 
 /** Each object: the mesh you place, and in transform mode a ghost of it moved by T at the preview tilt. */
@@ -442,6 +448,19 @@ function markerAt(e: PointerEvent): string | null {
   return best
 }
 
+/** How long the zones take to fade from depth to colour, or back. */
+const ZONE_FADE_MS = 600
+/** Eases the zones' colourMix towards what `zones` shows: 0 for depth, 1 for colour. */
+function stepZoneFade(dt: number) {
+  const u = (usabilityMesh?.material as ShaderMaterial | undefined)?.uniforms
+  if (!u) return
+  const want = props.zones === 'colour' ? 1 : 0
+  const at = u.colourMix.value as number
+  if (at === want) return
+  const step = reducedMotion ? 1 : dt / ZONE_FADE_MS
+  u.colourMix.value = at < want ? Math.min(want, at + step) : Math.max(want, at - step)
+}
+
 function updateZones() {
   cropMasks?.sync(props.positions, props.thumbnails)
   const u = (usabilityMesh?.material as ShaderMaterial | undefined)?.uniforms
@@ -453,7 +472,7 @@ function updateZones() {
   u.outer.value = props.outerRadiusMm
   const here = currentPosition()
   u.spin.value = here?.spin ? 1 : 0
-  u.lookRad.value = MathUtils.degToRad(spinLookDeg(props.lampMm, props.distanceMm))
+  u.lookRad.value = MathUtils.degToRad(spinLookDeg(props.lampMm))
   if (usabilityMesh) usabilityMesh.visible = true
   const left = turnLeft()
   u.phi.value = Math.abs(left) < 0.05 ? 0 : MathUtils.degToRad(left)
@@ -763,6 +782,16 @@ function stepLightFade(dtMs: number) {
     lampCone.material.uniforms.fade.value = lightFade
   }
   lampCone.visible = lightFade > 0
+}
+
+/** The eye's camera, faded in or out over LIGHT_FADE_MS as the lamp's cone is. */
+function stepEyeFade(dtMs: number) {
+  if (!eyeCamera) return
+  const target = props.showEye ? 1 : 0
+  if (eyeFade === target) return
+  const step = reducedMotion ? 1 : dtMs / LIGHT_FADE_MS
+  eyeFade = eyeFade < target ? Math.min(target, eyeFade + step) : Math.max(target, eyeFade - step)
+  eyeCamera.fade(eyeFade)
 }
 
 function gizmoList(): TransformControls[] {
@@ -1608,6 +1637,8 @@ function animate() {
     turnGroups()
   }
   stepLightFade(dt)
+  stepEyeFade(dt)
+  stepZoneFade(dt)
   stepFlight(now)
   orbit?.update()
   if (renderer && scene && camera) {
@@ -1705,6 +1736,11 @@ onMounted(() => {
   buildDisc()
   buildMarkers()
   buildLamp()
+  eyeCamera = createEyeCamera()
+  eyeFade = props.showEye ? 1 : 0
+  eyeCamera.fade(eyeFade)
+  eyeCamera.place(props.distanceMm)
+  scene!.add(eyeCamera.group)
   ensureDropIndicator()
   applyThemeColors()
   syncGizmoModeAndSnap()
@@ -1731,7 +1767,18 @@ watch(() => [props.positions, props.positionId, props.thumbnails], () => {
 watch(() => [props.lampMm, props.distanceMm, props.zones], () => {
   updateZones()
   syncLamp()
+  eyeCamera?.place(props.distanceMm)
 }, { deep: true })
+/** Shown, the eye's camera is brought into view when it is out of it: back and to the side, disc and camera together. */
+watch(() => props.showEye, (on) => {
+  if (!on || !camera || !orbit) return
+  camera.updateMatrixWorld()
+  const view = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+  const d = props.distanceMm
+  if (view.containsPoint(new Vector3(0, 0, d)) && view.containsPoint(new Vector3())) return
+  const target = new Vector3(0, 0, d * 0.45)
+  void flyTo({ target, position: target.clone().add(new Vector3(0, -d * 2.1, d * 0.35)) }, 500)
+})
 watch(() => [props.mode, props.snap], () => {
   syncGizmoModeAndSnap()
   syncGizmoAttachment()
@@ -1765,6 +1812,8 @@ watch(() => [props.images, props.thumbnails, props.selectedId, props.selectedIma
 
 onBeforeUnmount(() => {
   canvas.value?.removeEventListener('pointermove', onGizmoHoverPriority)
+  eyeCamera?.dispose()
+  eyeCamera = null
   pictureFrame?.dispose()
   pictureFrame = null
   pictures?.dispose()

@@ -495,6 +495,15 @@ pub enum CropSide {
     Down,
 }
 
+/// What a crop does to what the crops before it keep: adds its shape, or cuts it out.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum CropMode {
+    #[default]
+    Add,
+    Subtract,
+}
+
 /// Which channel of a mask picture defines the kept region.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -515,6 +524,8 @@ pub enum Crop {
         name: String,
         #[serde(default = "default_true")]
         visible: bool,
+        #[serde(default)]
+        mode: CropMode,
         #[serde(default = "default_crop_deg")]
         deg: f64,
         #[serde(default)]
@@ -529,6 +540,8 @@ pub enum Crop {
         name: String,
         #[serde(default = "default_true")]
         visible: bool,
+        #[serde(default)]
+        mode: CropMode,
         #[serde(default)]
         x: f64,
         #[serde(default)]
@@ -549,6 +562,8 @@ pub enum Crop {
         name: String,
         #[serde(default = "default_true")]
         visible: bool,
+        #[serde(default)]
+        mode: CropMode,
         #[serde(default = "default_sides")]
         sides: u32,
         #[serde(default)]
@@ -571,6 +586,8 @@ pub enum Crop {
         name: String,
         #[serde(default = "default_true")]
         visible: bool,
+        #[serde(default)]
+        mode: CropMode,
         path: String,
         #[serde(default = "default_mask_dim")]
         width: u32,
@@ -590,12 +607,21 @@ pub enum Crop {
         rotation_deg: f64,
         #[serde(default)]
         channel: MaskChannel,
-        #[serde(default)]
+        /// From before crops had a mode: an inverted mask cut its shape out, as `Subtract` does.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         invert: bool,
     },
 }
 
 impl Crop {
+    /// Whether it adds its shape to what the crops below keep, or cuts it out.
+    pub fn mode(&self) -> CropMode {
+        match self {
+            Crop::Mask { invert: true, .. } => CropMode::Subtract,
+            Crop::Sector { mode, .. } | Crop::Circle { mode, .. } | Crop::Polygon { mode, .. } | Crop::Mask { mode, .. } => *mode,
+        }
+    }
+
     /// Whether this crop shape participates in masking.
     pub fn visible(&self) -> bool {
         match self {
@@ -613,7 +639,7 @@ impl Crop {
 
     /// A sector `deg` either side of its axis, turned `offset_deg` clockwise from 12 o'clock.
     pub fn sector(deg: f64, side: CropSide, offset_deg: f64) -> Self {
-        Crop::Sector { id: "sector".into(), name: String::new(), visible: true, deg, side, offset_deg }
+        Crop::Sector { id: "sector".into(), name: String::new(), visible: true, mode: CropMode::Add, deg, side, offset_deg }
     }
 
     /// Mutable image path if this crop is a custom mask.
@@ -634,8 +660,9 @@ pub struct Position {
     pub name: String,
     /// Which angle of the disc is at the top, clockwise in degrees.
     pub phi_deg: f64,
-    /// What part of the disc it keeps: the union of the visible shapes, the whole ring when there
-    /// are none.
+    /// What part of the disc it keeps: its visible shapes worked in list order, each adding its
+    /// shape or cutting it out, so a later one has the last word. The first starts from nothing
+    /// when it adds and from the whole ring when it cuts; with none, the whole ring.
     #[serde(default)]
     pub crops: Vec<Crop>,
     /// How hard the solve holds every view white rather than letting it take the colour that is
@@ -682,9 +709,6 @@ pub struct Scene {
     /// How far the eye is from the disc, mm; the solve's own when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub distance_mm: Option<f64>,
-    /// Solve colour pictures for one eye (at the head centre) instead of across both eyes.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub one_eye: bool,
     /// A line about the design, for the person who opens it; never used to build anything.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
@@ -694,7 +718,7 @@ pub struct Scene {
 impl Scene {
     /// `positions` and nothing else: the default lamp and eye.
     pub(crate) fn of(positions: Vec<Position>) -> Self {
-        Scene { version: SCENE_VERSION, positions, lamp_mm: None, distance_mm: None, one_eye: false, description: None }
+        Scene { version: SCENE_VERSION, positions, lamp_mm: None, distance_mm: None, description: None }
     }
 
     /// `models` at one position, not turned.

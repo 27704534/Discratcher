@@ -3,6 +3,9 @@
  * Shared across the 3D editor, usability overlay, preview renderer, and post-burn viewing guide.
  */
 
+/** Channel bit length of the reference DVD, nm: the preview's until a DVD calibration is chosen. */
+export const REFERENCE_DVD_BIT_NM = 133.3
+
 export type Vec3 = [number, number, number]
 
 /** How far the lamp can be moved from the disc centre (mm): radius, and height above the disc. */

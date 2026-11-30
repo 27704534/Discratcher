@@ -17,6 +17,7 @@ use super::scene;
 use crate::preset::DiscGeometryPreset;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 /// Solved eye positions across the sweep (real parallax mode).
@@ -31,12 +32,14 @@ pub const DEFAULT_TRANSFORM_TILT_DEG: f64 = 3.5;
 pub const TRANSFORM_EXPOSURE: f64 = 0.6;
 /// Half the width of the head's sweep, mm.
 pub const HEAD_HALF_SPAN_MM: f64 = 40.0;
-/// Half the distance between the two eyes, mm.
-pub const EYE_HALF_MM: f64 = 32.0;
-/// Viewing poses solved across `[-EYE_HALF_MM, +EYE_HALF_MM]` for colour pictures, including `0`.
-const COLOUR_VIEWS: usize = 5;
 /// Colour weight for colour pictures, holding greys neutral even past local white headroom.
 pub const PICTURE_CHROMA: f64 = 9.0;
+/// A colour picture's cell this much brighter than asked is solved again with brightness held.
+const PICTURE_OVERBRIGHT: f64 = 1.2;
+/// How hard brightness is held then, against 1 at first: 1 lets hues at the edge of reach wash out
+/// white, and more holds them dimmer and duller. 6 takes the overbright cells of a full-hue
+/// picture from about a third to a few in a hundred, at no cost to its colour on the whole.
+const PICTURE_HOLD: f64 = 6.0;
 /// Default target brightness scale for colour pictures.
 pub const DEFAULT_PICTURE_EXPOSURE: f64 = 1.0;
 /// The lamp, in the viewer's frame: right, up, towards the viewer.
@@ -61,13 +64,16 @@ pub struct Options {
     pub chroma_weight: f64,
     pub exposure: f64,
     pub grid: usize,
+    /// Every `stride`th cell of `grid` each way, for a quick look first: a grid `stride` times as
+    /// coarse, whose colour cells are those of the full grid, so finer looks reuse them.
+    pub stride: usize,
     /// Weight of keeping a subject even from outside the window, against the window itself.
     pub wide: f64,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { distance_mm: design::DEFAULT_DISTANCE_MM, chroma_weight: 1.0, exposure: 0.6, grid: 512, wide: 0.3 }
+        Options { distance_mm: design::DEFAULT_DISTANCE_MM, chroma_weight: 1.0, exposure: 0.6, grid: 512, stride: 1, wide: 0.3 }
     }
 }
 
@@ -298,15 +304,10 @@ pub struct Patch {
     weights: Vec<f32>,
 }
 
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone)]
 pub struct Solution {
-    #[serde(skip)]
     pub solved: Arc<Solved>,
-    /// Positions that cover some of the same disc as another.
-    pub overlapping: Vec<String>,
     /// The disc the pictures take.
-    #[serde(skip)]
     pub flat: Arc<flat::FlatOwners>,
 }
 
@@ -507,62 +508,16 @@ fn srgb_to_linear(v: f32) -> f64 {
     }
 }
 
-/// The eye (at the head centre in one-eye mode, or across both eyes' span) and the lamp, for a
-/// colour picture on a disc turned by `angle`.
-fn colour_poses(opts: &Options, lamp: V3, angle: f64, one_eye: bool) -> Vec<(V3, V3)> {
-    if one_eye {
-        return vec![eye_and_lamp(opts, lamp, 0.0, angle)];
-    }
-    (0..COLOUR_VIEWS).map(|i| eye_and_lamp(opts, lamp, EYE_HALF_MM * (2.0 * i as f64 / (COLOUR_VIEWS - 1) as f64 - 1.0), angle)).collect()
-}
-
-/// How well a colour picture shows at `at` (mm, viewer's frame: right, up) under `lamp_mm`, 0 to
-/// 1: the eyes across `EYE_HALF_MM` must see the same colour, within reach of the codebook,
-/// with little light along the radius. The same sum as `colourAt` in `usability.ts`.
-pub fn colour_suit(opts: &Options, lamp_mm: V3, at: [f64; 2]) -> f64 {
-    let smooth = |e0: f64, e1: f64, x: f64| {
-        let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
-        t * t * (3.0 - 2.0 * t)
-    };
-    let unit = |v: V3| {
-        let n = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-        [v[0] / n, v[1] / n, v[2] / n]
-    };
-    let len = at[0].hypot(at[1]);
-    let r = [at[0] / len, at[1] / len];
-    let g = |eye_x: f64| {
-        let (l, e) = (unit([lamp_mm[0] - at[0], lamp_mm[1] - at[1], lamp_mm[2]]), unit([eye_x - at[0], -at[1], opts.distance_mm]));
-        let g = [l[0] + e[0], l[1] + e[1]];
-        (-g[0] * r[1] + g[1] * r[0], g[0] * r[0] + g[1] * r[1])
-    };
-    let (gl, gc, gr) = (g(-EYE_HALF_MM), g(0.0), g(EYE_HALF_MM));
-    if gl.0 * gr.0 <= 0.0 {
-        return 0.0;
-    }
-    let lo = gl.0.abs().min(gc.0.abs()).min(gr.0.abs());
-    let hi = gl.0.abs().max(gc.0.abs()).max(gr.0.abs());
-    let radial = gl.1.abs().max(gc.1.abs()).max(gr.1.abs()) / 0.46;
-    let agree = 1.0 - smooth(0.02, 0.085, (gl.0 - gr.0).abs());
-    let reach = smooth(0.22, 0.28, lo) * (1.0 - smooth(0.48, 0.60, hi));
-    let along = (0.33 / gc.0.abs().max(0.24)).powf(1.5).min(1.0);
-    agree * reach * along * (-0.5 * radial * radial).exp()
-}
-
-/// Where a spinning position is looked at, radians clockwise from 12 o'clock: the place where
-/// colour pictures show best under `lamp_mm`, across the written ring. `usability.ts`
-/// `spinLookDeg` is the same.
-pub fn spin_look(opts: &Options, lamp_mm: V3) -> f64 {
-    let ring = |deg: i32| -> f64 {
-        let a = (deg as f64).to_radians();
-        (0..5).map(|i| 27.0 + 7.0 * i as f64).map(|r| colour_suit(opts, lamp_mm, [r * a.sin(), r * a.cos()])).sum()
-    };
-    let suits: Vec<f64> = (0..360).map(ring).collect();
-    // Summed over 11 degrees, so a flat top takes its middle rather than its first edge.
-    let around = |deg: i32| (-5..=5).map(|d| suits[(deg + d).rem_euclid(360) as usize]).sum::<f64>();
-    // The first best, so a lamp straight above or below takes 3 o'clock over its mirror at 9.
-    let best = (0..360).fold(0, |best, a| if around(a) > around(best) + 1e-9 { a } else { best });
-    // Where no place shows colour, 3 o'clock.
-    (if around(best) > 0.0 { best as f64 } else { 90.0 }).to_radians()
+/// Where a spinning position is looked at, radians clockwise from 12 o'clock: a quarter turn on
+/// from the lamp, 3 o'clock under a lamp straight above. Each place is solved for there, and a
+/// place shows right only while the light along the track stays as it was. The eye is on the
+/// disc's axis, so only the lamp gives light along the track, and across from it that is at its
+/// most: turning barely changes it, and colour stays right over the widest turn, about 30 degrees
+/// against a few elsewhere. Where the lamp stands right above the centre, 3 o'clock.
+/// `usability.ts` `spinLookDeg` is the same.
+pub fn spin_look(lamp_mm: V3) -> f64 {
+    let azimuth = if lamp_mm[0].hypot(lamp_mm[1]) < 1e-6 { 0.0 } else { lamp_mm[0].atan2(lamp_mm[1]) };
+    (azimuth + std::f64::consts::FRAC_PI_2).rem_euclid(std::f64::consts::TAU)
 }
 
 /// How far the disc is turned when its solve-grid point (`x`, `y`) (mm, y down) is seen at
@@ -571,9 +526,17 @@ pub fn spin_angle(x: f64, y: f64, look: f64) -> f64 {
     x.atan2(-y) - look
 }
 
-/// Solve one disc cell's codebook weights for a colour picture across the viewing poses at target
-/// brightness `exposure`.
-fn solve_colour_cell(x: f64, y: f64, rgb: [f32; 3], exposure: f64, poses: &[(V3, V3)], resp: &Responses) -> Vec<f32> {
+/// Solve one disc cell's codebook weights for a colour picture seen from `eye` under `lamp` (disc
+/// frame) at target brightness `exposure`. Colour is solved for one eye, the head centre: across
+/// the eyes' span the light along the track changes enough to change the colour, most where the
+/// track runs across the head, so asking both eyes for it spoils it for each.
+///
+/// Brightness and colour are asked for together, colour the more. A hue at the edge of reach,
+/// which only dim mixes give, could then be bought with brightness from broad white ones, far past
+/// the target and past what the screen and the eye take in: pale, overbright bands. Where the
+/// first answer is that much brighter than asked, brightness is held to the target, `hold` times
+/// as hard, and it is solved again.
+fn solve_colour_cell(x: f64, y: f64, rgb: [f32; 3], exposure: f64, hold: f64, (eye, lamp): (V3, V3), resp: &Responses) -> Vec<f32> {
     let k = resp.options;
     let plain = k - 1;
     let luma = |p: [f32; 3]| 0.2126 * p[0] as f64 + 0.7152 * p[1] as f64 + 0.0722 * p[2] as f64;
@@ -581,27 +544,26 @@ fn solve_colour_cell(x: f64, y: f64, rgb: [f32; 3], exposure: f64, poses: &[(V3,
     let target_luma = 0.2126 * target_lin[0] + 0.7152 * target_lin[1] + 0.0722 * target_lin[2];
     let t = target_luma * exposure;
     let colour = PICTURE_CHROMA.sqrt();
+    let (gt, gr) = scene::g_at(&scene::Scene { light_mm: lamp, camera_mm: eye, ..Default::default() }, x, y);
+    let cols: Vec<[f32; 3]> = (0..k).map(|j| resp.at(j, gt, gr)).collect();
+    let plain_y = luma(cols[plain]);
 
-    let (mut g, mut h) = (vec![0.0f64; k * k], vec![0.0f64; k]);
-    let mut row = vec![0.0f64; k];
-    let mut add = |row: &[f64], b: f64| {
-        for p in 0..k {
-            h[p] += row[p] * b;
-            let (a, g) = (row[p], &mut g[p * k + p..(p + 1) * k]);
-            for (g, r) in g.iter_mut().zip(&row[p..]) {
-                *g += a * r;
+    let solve = |bright: f64| -> Vec<f64> {
+        let (mut g, mut h) = (vec![0.0f64; k * k], vec![0.0f64; k]);
+        let mut row = vec![0.0f64; k];
+        let mut add = |row: &[f64], b: f64| {
+            for p in 0..k {
+                h[p] += row[p] * b;
+                let (a, g) = (row[p], &mut g[p * k + p..(p + 1) * k]);
+                for (g, r) in g.iter_mut().zip(&row[p..]) {
+                    *g += a * r;
+                }
             }
-        }
-    };
-
-    for &(eye, lamp) in poses {
-        let (gt, gr) = scene::g_at(&scene::Scene { light_mm: lamp, camera_mm: eye, ..Default::default() }, x, y);
-        let cols: Vec<[f32; 3]> = (0..k).map(|j| resp.at(j, gt, gr)).collect();
-        let plain_y = luma(cols[plain]);
+        };
         for j in 0..k {
-            row[j] = (1.0 - PLAIN_LEAK) * luma(cols[j]);
+            row[j] = bright * (1.0 - PLAIN_LEAK) * luma(cols[j]);
         }
-        add(&row, (t - PLAIN_LEAK * plain_y).max(0.0));
+        add(&row, bright * (t - PLAIN_LEAK * plain_y).max(0.0));
         if colour > 0.0 && t > 1e-6 {
             for ch in 0..3 {
                 for j in 0..k {
@@ -611,26 +573,33 @@ fn solve_colour_cell(x: f64, y: f64, rgb: [f32; 3], exposure: f64, poses: &[(V3,
                 add(&row, colour * (target_chroma - PLAIN_LEAK * (cols[plain][ch] as f64 - plain_y)));
             }
         }
-    }
-
-    for p in 0..k {
-        for q in 0..p {
-            g[p * k + q] = g[q * k + p];
+        for p in 0..k {
+            for q in 0..p {
+                g[p * k + q] = g[q * k + p];
+            }
         }
+        design::solve_simplex_qp(&g, &h, k)
+    };
+    let mut w = solve(1.0);
+    let seen = |w: &[f64]| (1.0 - PLAIN_LEAK) * w.iter().zip(&cols).map(|(w, c)| w * luma(*c)).sum::<f64>() + PLAIN_LEAK * plain_y;
+    if t > 1e-6 && seen(&w) > PICTURE_OVERBRIGHT * t {
+        w = solve(hold);
     }
-    design::solve_simplex_qp(&g, &h, k).into_iter().map(|w| w as f32).collect()
+    w.into_iter().map(|w| w as f32).collect()
 }
 
 /// Solve every position and lay the patches out on the disc. Groups already solved, and not
 /// changed since, are taken from the last few.
 ///
-/// Where two things want the same cell, the earlier position wins, and within a position the one
+/// Where two things want the same cell, the later position wins, and within a position the one
 /// higher in its list; a group of models stands where its top member does.
 pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, preset: &DiscGeometryPreset) -> Result<Solution, String> {
     const KEEP: usize = 16;
     static CACHE: Mutex<Vec<(String, Arc<Patch>)>> = Mutex::new(Vec::new());
     // The design says where the lamp and the eye are; the options only fill in what it leaves out.
-    let opts = Options { grid: opts.grid.clamp(64, 1024), distance_mm: scene.distance_mm.filter(|d| d.is_finite() && *d > 0.0).unwrap_or(opts.distance_mm), ..opts.clone() };
+    let fine = opts.grid.clamp(64, 1024);
+    let stride = if opts.stride > 1 && fine % opts.stride == 0 && fine / opts.stride >= 32 { opts.stride } else { 1 };
+    let opts = Options { grid: fine / stride, stride: 1, distance_mm: scene.distance_mm.filter(|d| d.is_finite() && *d > 0.0).unwrap_or(opts.distance_mm), ..opts.clone() };
     let lamp = scene.lamp_mm.unwrap_or(LAMP_MM);
     let positions = positions(scene);
     let pos_crops: Vec<flat::PositionCrop> = positions
@@ -679,9 +648,12 @@ pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, pre
     for cell in weights.chunks_exact_mut(k) {
         cell[bg] = 1.0;
     }
+    // A cell stands where its first cell of the full grid does.
+    let fine_cell = |c: usize| (c / n * stride) * fine + c % n * stride;
     let at_mm = |c: usize| {
-        let x = (((c % n) as f64 + 0.5) / n as f64 - 0.5) * 2.0 * preset.outer_radius_mm;
-        let y = (((c / n) as f64 + 0.5) / n as f64 - 0.5) * 2.0 * preset.outer_radius_mm;
+        let f = fine_cell(c);
+        let x = (((f % fine) as f64 + 0.5) / fine as f64 - 0.5) * 2.0 * preset.outer_radius_mm;
+        let y = (((f / fine) as f64 + 0.5) / fine as f64 - 0.5) * 2.0 * preset.outer_radius_mm;
         (x, y)
     };
     let kept = |at: usize, x: f64, y: f64| pos_crops[at].kept(x, y);
@@ -691,19 +663,15 @@ pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, pre
     }
     let mut claims: Vec<(usize, usize, Claim)> = groups.iter().enumerate().map(|(i, g)| (g.at, g.rank, Claim::Group(i))).collect();
     claims.extend(pictures.iter().enumerate().map(|(i, p)| (p.at, p.rank, Claim::Picture(i))));
-    claims.sort_by_key(|c| (c.0, c.1));
+    claims.sort_by_key(|c| (std::cmp::Reverse(c.0), c.1));
     let mut owner = vec![usize::MAX; n * n];
     let has_flat = pictures.iter().any(|p| !p.colour);
     let mut flat_owner = vec![0u8; if has_flat { n * n } else { 0 }];
-    let mut clash = vec![false; positions.len()];
+    // The first to claim a cell keeps it: later positions cover earlier ones, by design.
     let mut take = |at: usize, c: usize| -> bool {
         if owner[c] == usize::MAX {
             owner[c] = at;
             return true;
-        }
-        if owner[c] != at {
-            clash[at] = true;
-            clash[owner[c]] = true;
         }
         false
     };
@@ -737,18 +705,30 @@ pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, pre
                         }
                     }
                     let pos = &positions[pic.at];
-                    let fixed = colour_poses(&opts, lamp, pos.phi_deg.to_radians(), scene.one_eye);
-                    let look = spin_look(&opts, lamp);
+                    let fixed = eye_and_lamp(&opts, lamp, 0.0, pos.phi_deg.to_radians());
+                    let look = spin_look(lamp);
                     let exposure = pic.exposure.unwrap_or(DEFAULT_PICTURE_EXPOSURE).max(0.0);
-                    let solved_cells: Vec<(usize, Vec<f32>)> = cells
+                    let Some(model3d::Item::Picture(image)) = pos.items.get(pic.rank) else { return Err("图片不在它的观察组里".into()) };
+                    let known = colour_cells(image, pos, lamp, &opts, fine, preset)?;
+                    let mut held = known.lock().unwrap_or_else(|e| e.into_inner());
+                    let missing: Vec<_> = cells.iter().filter(|c| !held.contains_key(&(fine_cell(c.0) as u32))).copied().collect();
+                    drop(held);
+                    let solved_cells: Vec<(u32, Box<[(u16, f32)]>)> = missing
                         .par_iter()
                         .map(|&(c, x, y, rgb)| {
-                            let poses = if pos.spin { colour_poses(&opts, lamp, spin_angle(x, y, look), scene.one_eye) } else { fixed.clone() };
-                            (c, solve_colour_cell(x, y, rgb, exposure, &poses, resp))
+                            let pose = if pos.spin { eye_and_lamp(&opts, lamp, 0.0, spin_angle(x, y, look)) } else { fixed };
+                            let w = solve_colour_cell(x, y, rgb, exposure, PICTURE_HOLD, pose, resp);
+                            (fine_cell(c) as u32, w.iter().enumerate().filter(|(_, &v)| v != 0.0).map(|(i, &v)| (i as u16, v)).collect())
                         })
                         .collect();
-                    for (c, w) in solved_cells {
-                        weights[c * k..(c + 1) * k].copy_from_slice(&w);
+                    held = known.lock().unwrap_or_else(|e| e.into_inner());
+                    held.extend(solved_cells);
+                    for &(c, ..) in &cells {
+                        let cell = &mut weights[c * k..(c + 1) * k];
+                        cell.fill(0.0);
+                        for &(i, v) in held[&(fine_cell(c) as u32)].iter() {
+                            cell[i as usize] = v;
+                        }
                     }
                 } else {
                     for c in 0..n * n {
@@ -781,10 +761,35 @@ pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, pre
             }
         }
     }
-    let overlapping = positions.iter().zip(&clash).filter(|(_, &c)| c).map(|(p, _)| p.id.clone()).collect();
     let flat_pictures = if has_flat { pictures.iter().map(|p| (p.id.clone(), p.phi_rad)).collect() } else { vec![] };
     let flat = Arc::new(flat::FlatOwners { grid: n, owner: flat_owner, pictures: flat_pictures });
-    Ok(Solution { solved: Arc::new(Solved { grid: n, options: k, weights, error: 0.0 }), overlapping, flat })
+    Ok(Solution { solved: Arc::new(Solved { grid: n, options: k, weights, error: 0.0 }), flat })
+}
+
+/// A colour picture's solved cells, by cell of the full grid, kept between solves: they depend
+/// on nothing but the picture, its position's turn and spin, the lamp, the eye and the disc, so a
+/// crop, an order or another item changed leaves them as they are. Only what is solved is kept.
+type ColourCells = Arc<Mutex<HashMap<u32, Box<[(u16, f32)]>>>>;
+
+fn colour_cells(image: &model3d::SceneImage, pos: &Position, lamp: V3, opts: &Options, fine: usize, preset: &DiscGeometryPreset) -> Result<ColourCells, String> {
+    const KEEP: usize = 4;
+    static CACHE: Mutex<Vec<(String, ColourCells)>> = Mutex::new(Vec::new());
+    let modified = std::fs::metadata(&image.layer.path).and_then(|m| m.modified()).ok();
+    let same = model3d::SceneImage { id: String::new(), name: String::new(), ..image.clone() };
+    let key = serde_json::to_string(&(same, modified, pos.phi_deg, pos.spin, lamp, opts.distance_mm, fine, preset)).map_err(|e| e.to_string())?;
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(i) = cache.iter().position(|c| c.0 == key) {
+        // Most recently used last, so the oldest goes first.
+        let hit = cache.remove(i);
+        cache.push(hit.clone());
+        return Ok(hit.1);
+    }
+    if cache.len() >= KEEP {
+        cache.remove(0);
+    }
+    let cells = ColourCells::default();
+    cache.push((key, cells.clone()));
+    Ok(cells)
 }
 
 /// The solved weights for drawing on the graphics card: `[grid u32][options u32]`, then
@@ -837,6 +842,47 @@ mod tests {
     use super::*;
     use crate::preset::reference_preset;
     use model3d::{Item, SceneImage};
+
+    #[test]
+    fn colour_cells_are_kept_between_solves_and_coarse_looks_share_them() {
+        let preset = reference_preset();
+        let shared = design::shared_codebook(0.1333);
+        let dir = std::env::temp_dir().join(format!("holo-colour-cells-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let img = image::RgbImage::from_fn(32, 32, |x, y| image::Rgb([(x * 8) as u8, (y * 8) as u8, 200]));
+        let (seen, fresh) = (dir.join("seen.png"), dir.join("fresh.png"));
+        img.save(&seen).unwrap();
+        img.save(&fresh).unwrap();
+        let across = 2.0 * preset.outer_radius_mm;
+        let picture = |path: &std::path::Path| SceneImage {
+            id: "p".into(), name: "p".into(), width: 32, height: 32, colour: true, exposure: None,
+            layer: crate::artwork::Layer { path: path.to_string_lossy().into(), y: -40.0 / across, size: 40.0 / across, ..crate::artwork::Layer::plain() },
+        };
+        let at = |path: &std::path::Path, crop_deg: f64| Scene::of(vec![pos("0", 0.0, crop_deg).holding(vec![Item::Picture(picture(path))])]);
+        let opts = |stride| Options { grid: 128, stride, ..Default::default() };
+        let run = |sc: &Scene, stride| solve(sc, &opts(stride), &shared.0, &shared.1, &preset).unwrap().solved;
+
+        // A coarse look is the full grid's every fourth cell.
+        let coarse = run(&at(&seen, 20.0), 4);
+        let full = run(&at(&seen, 20.0), 1);
+        let k = full.options;
+        assert_eq!(coarse.grid, 32);
+        let mut compared = 0;
+        for c in 0..32 * 32 {
+            let f = (c / 32 * 4) * 128 + c % 32 * 4;
+            let (a, b) = (&coarse.weights[c * k..(c + 1) * k], &full.weights[f * k..(f + 1) * k]);
+            assert_eq!(a, b, "coarse cell {c} differs from full cell {f}");
+            // The corner is off the disc, so bare.
+            compared += usize::from(a != &coarse.weights[..k]);
+        }
+        assert!(compared > 20, "the picture must cover some coarse cells: {compared}");
+
+        // A wider crop solves only what it opens, and comes out as a fresh solve does.
+        let reused = run(&at(&seen, 60.0), 1);
+        let solved = run(&at(&fresh, 60.0), 1);
+        assert_eq!(reused.weights, solved.weights);
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     fn star(x: f64, y: f64) -> SceneObject {
         SceneObject {
@@ -895,8 +941,7 @@ mod tests {
         assert_eq!(groups(&positions(&mixed)).len(), 3);
         let shared = design::shared_codebook(0.1333);
         let opts = Options { grid: 96, ..Default::default() };
-        let sol = solve(&mixed, &opts, &shared.0, &shared.1, &reference_preset()).unwrap();
-        assert!(sol.overlapping.is_empty(), "things in one position do not clash: {:?}", sol.overlapping);
+        solve(&mixed, &opts, &shared.0, &shared.1, &reference_preset()).unwrap();
     }
 
     #[test]
@@ -917,7 +962,6 @@ mod tests {
         let owner_at_star = |items: Vec<Item>| {
             let sc = Scene::of(vec![pos("0", 0.0, 30.0).holding(items)]);
             let sol = solve(&sc, &opts, &shared.0, &shared.1, &preset).unwrap();
-            assert!(sol.overlapping.is_empty());
             sol.flat.at(0.0, -41.0 / across)
         };
         assert_eq!(owner_at_star(vec![Item::Picture(picture.clone()), Item::Model(model.clone())]), Some(0), "picture on top");
@@ -925,18 +969,48 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// The light's change of direction at `at` (mm, viewer's frame: right, up) under `lamp_mm`, seen
+    /// from the head centre: its size along the track and along the radius. The eye is on the disc's
+    /// axis, so its part runs along the radius only: along the track there is only the lamp's.
+    fn centre_g(opts: &Options, lamp_mm: V3, at: [f64; 2]) -> (f64, f64) {
+        let unit = |v: V3| {
+            let n = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+            [v[0] / n, v[1] / n, v[2] / n]
+        };
+        let len = at[0].hypot(at[1]);
+        let r = [at[0] / len, at[1] / len];
+        let (l, e) = (unit([lamp_mm[0] - at[0], lamp_mm[1] - at[1], lamp_mm[2]]), unit([-at[0], -at[1], opts.distance_mm]));
+        let g = [l[0] + e[0], l[1] + e[1]];
+        ((-g[0] * r[1] + g[1] * r[0]).abs(), (g[0] * r[0] + g[1] * r[1]).abs())
+    }
+
+    /// How well a colour picture shows at `at` (mm, viewer's frame: right, up) under `lamp_mm`, 0 to
+    /// 1: seen from the head centre, as colour pictures are solved, within reach of the codebook,
+    /// with little light along the radius. As `colourAt` in `usability.ts`.
+    fn colour_suit(opts: &Options, lamp_mm: V3, at: [f64; 2]) -> f64 {
+        let smooth = |e0: f64, e1: f64, x: f64| {
+            let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        let (gt, gr) = centre_g(opts, lamp_mm, at);
+        let reach = smooth(0.22, 0.28, gt) * (1.0 - smooth(0.48, 0.60, gt));
+        let along = (0.33 / gt.max(0.24)).powf(1.5).min(1.0);
+        let radial = gr / 0.46;
+        reach * along * (-0.5 * radial * radial).exp()
+    }
+
     #[test]
     fn spin_look_follows_the_lamp() {
         let opts = Options::default();
-        let look = |l: V3| spin_look(&opts, l).to_degrees().round();
-        // From above (`constants.ts` LAMP_FAR_MM): either side is as good, 3 o'clock is taken.
-        assert!((80.0..=100.0).contains(&look([0.0, 150.0, 400.0])));
-        // Above right: the right side is the better one.
-        let a = look([106.1, 106.1, 400.0]);
-        assert!((80.0..=110.0).contains(&a), "{a}");
-        assert!(colour_suit(&opts, [106.1, 106.1, 400.0], [41.0 * a.to_radians().sin(), 41.0 * a.to_radians().cos()]) > 0.8);
-        // Held to the right shows no colour anywhere and keeps 3 o'clock.
-        assert_eq!(look([150.0, 0.0, 400.0]), 90.0);
+        let look = |l: V3| spin_look(l).to_degrees().round();
+        // A quarter turn on from the lamp: above, above right, right, left, below.
+        for (lamp, want) in [([0.0, 150.0, 400.0], 90.0), ([106.1, 106.1, 400.0], 135.0), ([150.0, 0.0, 400.0], 180.0), ([-150.0, 0.0, 400.0], 0.0), ([0.0, -150.0, 400.0], 270.0)] {
+            assert_eq!(look(lamp), want, "{lamp:?}");
+            // And colour shows there.
+            let a = spin_look(lamp);
+            assert!(colour_suit(&opts, lamp, [41.0 * a.sin(), 41.0 * a.cos()]) > 0.8, "{lamp:?}");
+        }
+        assert_eq!(look([0.0, 0.0, 400.0]), 90.0);
     }
 
     #[test]
@@ -990,12 +1064,82 @@ mod tests {
             }
             rgb.map(|v| v * (1.0 - PLAIN_LEAK)).iter().zip(pl).map(|(v, p)| v + PLAIN_LEAK * p as f64).collect::<Vec<_>>().try_into().unwrap()
         };
-        let look = spin_look(&opts, top_lamp);
-        for &hx in &[-EYE_HALF_MM, 0.0, EYE_HALF_MM] {
+        let look = spin_look(top_lamp);
+        for hx in [0.0] {
             let (red, blue) = (seen(-7.0, -41.0, hx, spin_angle(-7.0, -41.0, look)), seen(7.0, -41.0, hx, spin_angle(7.0, -41.0, look)));
             assert!(red[0] > red[1] && red[0] > red[2], "hx={hx}: red half turned to the look should be red: {red:?}");
             assert!(blue[2] > blue[0] && blue[2] > blue[1], "hx={hx}: blue half turned to the look should be blue: {blue:?}");
         }
+    }
+
+    #[test]
+    fn spinning_colour_picture_shows_under_a_side_lamp() {
+        let dir = std::env::temp_dir().join(format!("holo-spin-side-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("rb.png");
+        image::RgbImage::from_fn(16, 16, |x, _| if x < 8 { image::Rgb([255, 0, 0]) } else { image::Rgb([0, 0, 255]) }).save(&path).unwrap();
+        let preset = reference_preset();
+        let across = 2.0 * preset.outer_radius_mm;
+        let shared = design::shared_codebook(0.1333);
+        let (cb, resp) = (&shared.0, &shared.1);
+        let opts = Options { grid: 128, ..Default::default() };
+        let (k, plain) = (resp.options, resp.options - 1);
+        let right = [150.0, 0.0, 400.0];
+        let picture = SceneImage {
+            id: "pic".into(),
+            name: "rb".into(),
+            width: 16,
+            height: 16,
+            colour: true,
+            exposure: None,
+            layer: crate::artwork::Layer { path: path.to_string_lossy().into(), x: 0.0, y: -41.0 / across, size: 28.0 / across, ..crate::artwork::Layer::plain() },
+        };
+        let spinning = Position { spin: true, ..pos("0", 0.0, 90.0) };
+        let sc = Scene { lamp_mm: Some(right), ..Scene::of(vec![spinning.holding(vec![Item::Picture(picture)])]) };
+        let sol = solve(&sc, &opts, cb, resp, &preset).unwrap();
+        let look = spin_look(right);
+        let seen = |x: f64, y: f64| -> [f64; 3] {
+            let (eye, lamp) = eye_and_lamp(&opts, right, 0.0, spin_angle(x, y, look));
+            let (gt, gr) = scene::g_at(&scene::Scene { light_mm: lamp, camera_mm: eye, ..Default::default() }, x, y);
+            let w = sol.solved.cell(x / across + 0.5, y / across + 0.5).unwrap();
+            let pl = resp.at(plain, gt, gr);
+            let mut rgb = [0.0f64; 3];
+            for j in 0..k {
+                let c = resp.at(j, gt, gr);
+                for ch in 0..3 {
+                    rgb[ch] += w[j] as f64 * c[ch] as f64;
+                }
+            }
+            std::array::from_fn(|ch| (1.0 - PLAIN_LEAK) * rgb[ch] + PLAIN_LEAK * pl[ch] as f64)
+        };
+        let (red, blue) = (seen(-7.0, -41.0), seen(7.0, -41.0));
+        assert!(red[0] > 2.0 * red[1] && red[0] > 2.0 * red[2], "red half at the look should be red: {red:?}");
+        assert!(blue[2] > 2.0 * blue[0] && blue[2] > 2.0 * blue[1], "blue half at the look should be blue: {blue:?}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_hue_at_the_edge_of_reach_is_held_from_washing_out() {
+        // Held to the right, 140 degrees round at 41 mm: green there sits at the edge of reach.
+        let shared = design::shared_codebook(0.1333);
+        let resp = &shared.1;
+        let opts = Options::default();
+        let (k, plain) = (resp.options, resp.options - 1);
+        let pose = eye_and_lamp(&opts, [150.0, 0.0, 400.0], 0.0, 0.0);
+        let a = 140f64.to_radians();
+        let (x, y) = (41.0 * a.sin(), -41.0 * a.cos());
+        let green = [0.0, 255.0, 85.0];
+        let asked = srgb_to_linear(255.0) * 0.7152 + srgb_to_linear(85.0) * 0.0722;
+        let seen = |hold: f64| {
+            let w = solve_colour_cell(x, y, green, 1.0, hold, pose, resp);
+            let (gt, gr) = scene::g_at(&scene::Scene { light_mm: pose.1, camera_mm: pose.0, ..Default::default() }, x, y);
+            let luma = |c: [f32; 3]| 0.2126 * c[0] as f64 + 0.7152 * c[1] as f64 + 0.0722 * c[2] as f64;
+            (1.0 - PLAIN_LEAK) * (0..k).map(|j| w[j] as f64 * luma(resp.at(j, gt, gr))).sum::<f64>() + PLAIN_LEAK * luma(resp.at(plain, gt, gr))
+        };
+        // Unheld, it is bought with brightness far past what is asked; held, it stays near it.
+        let (free, held) = (seen(1.0), seen(PICTURE_HOLD));
+        assert!(free > 1.5 * asked, "unheld {free:.3} against {asked:.3}");
+        assert!(held < 1.25 * asked, "held {held:.3} against {asked:.3}");
     }
 
     #[test]
@@ -1048,13 +1192,13 @@ mod tests {
             rgb
         };
 
-        // (a) Colour picture at 3 o'clock under Top light: no flat owner cells; left, centre, and
-        // right poses all render red-dominant on the red half and blue-dominant on the blue half.
+        // (a) Colour picture at 3 o'clock under Top light: no flat owner cells; seen from the head
+        // centre, red-dominant on the red half and blue-dominant on the blue half.
         let top_lamp = [0.0, 150.0, 400.0];
         let sc_colour = Scene { lamp_mm: Some(top_lamp), ..Scene::of(vec![pos("0", 0.0, 90.0).holding(vec![Item::Picture(make_pic(true))])]) };
         let sol_colour = solve(&sc_colour, &opts, cb, resp, &preset).unwrap();
         assert!(sol_colour.flat.owner.iter().all(|&o| o == 0), "colour picture must not claim flat_owner");
-        for &hx in &[-EYE_HALF_MM, 0.0, EYE_HALF_MM] {
+        for hx in [0.0] {
             let red = eval_pt(&sol_colour, top_lamp, hx, 34.0, 0.0);
             let blue = eval_pt(&sol_colour, top_lamp, hx, 48.0, 0.0);
             assert!(red[0] > red[1] && red[0] > red[2], "hx={hx}: red half should be red-dominant: {red:?}");
@@ -1062,8 +1206,7 @@ mod tests {
         }
 
         // (b) 4-quadrant RGBW picture at 3 o'clock under Top-right light at lower exposure (0.6):
-        // at (34, -7) with hx = +32 mm, |g_t| = 0.247 lies below the periodic red cutoff (0.291),
-        // so exposure = 0.6 keeps red on SA[0] (0.420 /um) instead of pulling in [0x83] (0.469 /um).
+        // exposure = 0.6 keeps red on SA[0] (0.420 /um) instead of pulling in [0x83] (0.469 /um).
         let rgbw_path = dir.join("rgbw.png");
         let rgbw = image::RgbImage::from_fn(16, 16, |x, y| match (x < 8, y < 8) {
             (true, true) => image::Rgb([255, 0, 0]),
@@ -1090,16 +1233,12 @@ mod tests {
         let top_right = [150.0, 150.0, 400.0];
         let sc_rgbw = Scene { lamp_mm: Some(top_right), ..Scene::of(vec![pos("0", 0.0, 90.0).holding(vec![Item::Picture(make_rgbw(Some(0.6)))])]) };
         let sol_rgbw = solve(&sc_rgbw, &opts, cb, resp, &preset).unwrap();
-        for &hx in &[-EYE_HALF_MM, 0.0, EYE_HALF_MM] {
+        for hx in [0.0] {
             let r = eval_pt(&sol_rgbw, top_right, hx, 34.0, -7.0);
             let g = eval_pt(&sol_rgbw, top_right, hx, 48.0, -7.0);
             let b = eval_pt(&sol_rgbw, top_right, hx, 34.0, 7.0);
             let w = eval_pt(&sol_rgbw, top_right, hx, 48.0, 7.0);
-            // Red sits at the edge of reach here, and per solid angle the eye gets only
-            // (550 / 650)^2 of what the same power gives at 550 nm: the centre eye sees it.
-            if hx == 0.0 {
-                assert!(r[0] > r[1] && r[0] > r[2], "hx={hx}: red quadrant not red-dominant: {r:?}");
-            }
+            assert!(r[0] > r[1] && r[0] > r[2], "hx={hx}: red quadrant not red-dominant: {r:?}");
             assert!(g[1] > g[0] && g[1] > g[2], "hx={hx}: green quadrant not green-dominant: {g:?}");
             assert!(b[2] > b[0] && b[2] > b[1], "hx={hx}: blue quadrant not blue-dominant: {b:?}");
             let mean = (w[0] + w[1] + w[2]) / 3.0;
@@ -1116,7 +1255,7 @@ mod tests {
         let sol_default = solve_top_rgbw(None);
         let sol_dim = solve_top_rgbw(Some(0.5));
         let sol_bright = solve_top_rgbw(Some(1.3));
-        for &hx in &[-EYE_HALF_MM, 0.0, EYE_HALF_MM] {
+        for hx in [0.0] {
             let r = eval_pt(&sol_default, top_lamp, hx, 34.0, -7.0);
             let g = eval_pt(&sol_default, top_lamp, hx, 48.0, -7.0);
             let b = eval_pt(&sol_default, top_lamp, hx, 34.0, 7.0);
@@ -1145,101 +1284,6 @@ mod tests {
                 assert_eq!(w, want, "mono picture must leave weights as background");
             }
         }
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn one_eye_colour_solve_differs_and_matches_centre_at_least_as_closely() {
-        let dir = std::env::temp_dir().join(format!("holo-one-eye-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("rgbw.png");
-        let rgbw = image::RgbImage::from_fn(16, 16, |x, y| match (x < 8, y < 8) {
-            (true, true) => image::Rgb([255, 0, 0]),
-            (false, true) => image::Rgb([0, 220, 0]),
-            (true, false) => image::Rgb([0, 0, 255]),
-            (false, false) => image::Rgb([240, 240, 240]),
-        });
-        rgbw.save(&path).unwrap();
-        let preset = reference_preset();
-        let across = 2.0 * preset.outer_radius_mm;
-        let shared = design::shared_codebook(0.1333);
-        let (cb, resp) = (&shared.0, &shared.1);
-        let opts = Options { grid: 96, ..Default::default() };
-        let k = resp.options;
-        let plain = k - 1;
-        // 12 o'clock under held right lamp: horizontal eye span shifts g_t strongly, so one-eye
-        // differs dramatically from two-eye at the centre pose; also check a 3D model is unaffected.
-        let pic = SceneImage {
-            id: "rgbw".into(),
-            name: "rgbw".into(),
-            width: 16,
-            height: 16,
-                        colour: true,
-            exposure: None,
-            layer: crate::artwork::Layer {
-                path: path.to_string_lossy().into(),
-                x: 0.0,
-                y: -41.0 / across,
-                size: 28.0 / across,
-                ..crate::artwork::Layer::plain()
-            },
-        };
-        let make_scene = |one_eye: bool| Scene { lamp_mm: Some(LAMP_MM), one_eye, ..Scene::of(vec![pos("0", 0.0, 90.0).holding(vec![Item::Picture(pic.clone())])]) };
-        let sol_two = solve(&make_scene(false), &opts, cb, resp, &preset).unwrap();
-        let sol_one = solve(&make_scene(true), &opts, cb, resp, &preset).unwrap();
-        assert_ne!(sol_one.solved.weights, sol_two.solved.weights, "one-eye weights should differ from two-eye");
-
-        let luma3 = |c: [f64; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-        let centre_loss = |sol: &Solution, x: f64, y: f64, srgb: [u8; 3]| -> f64 {
-            let (eye, lamp) = eye_and_lamp(&opts, LAMP_MM, 0.0, 0.0);
-            let sc_view = scene::Scene { light_mm: lamp, camera_mm: eye, ..Default::default() };
-            let w = sol.solved.cell(x / across + 0.5, y / across + 0.5).unwrap();
-            let (gt, gr) = scene::g_at(&sc_view, x, y);
-            let pl = resp.at(plain, gt, gr);
-            let mut rgb = [0.0f64; 3];
-            for j in 0..k {
-                let c = resp.at(j, gt, gr);
-                for ch in 0..3 {
-                    rgb[ch] += w[j] as f64 * c[ch] as f64;
-                }
-            }
-            for ch in 0..3 {
-                rgb[ch] = (1.0 - PLAIN_LEAK) * rgb[ch] + PLAIN_LEAK * pl[ch] as f64;
-            }
-            let tlin = [srgb_to_linear(srgb[0] as f32), srgb_to_linear(srgb[1] as f32), srgb_to_linear(srgb[2] as f32)];
-            let ty = luma3(tlin) * DEFAULT_PICTURE_EXPOSURE;
-            let ay = luma3(rgb);
-            let mut loss = (ay - ty).powi(2);
-            for ch in 0..3 {
-                let ac = rgb[ch] - ay;
-                let tc = (tlin[ch] - luma3(tlin)) * DEFAULT_PICTURE_EXPOSURE;
-                loss += PICTURE_CHROMA * (ac - tc).powi(2);
-            }
-            loss
-        };
-        for &(x, y, srgb) in &[
-            (-7.0, -48.0, [255, 0, 0]),
-            (7.0, -48.0, [0, 220, 0]),
-            (-7.0, -34.0, [0, 0, 255]),
-            (7.0, -34.0, [240, 240, 240]),
-        ] {
-            let l_one = centre_loss(&sol_one, x, y, srgb);
-            let l_two = centre_loss(&sol_two, x, y, srgb);
-            assert!(
-                l_one <= l_two + 1e-6,
-                "at ({x},{y}) {srgb:?}: one-eye centre loss {l_one:.6} should be <= two-eye {l_two:.6}"
-            );
-        }
-
-        // Models are unaffected by `one_eye`.
-        let mut sc_model_two = scene(&[0.0], vec![star(0.0, 41.0)]);
-        let mut sc_model_one = sc_model_two.clone();
-        sc_model_one.one_eye = true;
-        sc_model_two.one_eye = false;
-        let sm_two = solve(&sc_model_two, &opts, cb, resp, &preset).unwrap();
-        let sm_one = solve(&sc_model_one, &opts, cb, resp, &preset).unwrap();
-        assert_eq!(sm_one.solved.weights, sm_two.solved.weights, "one_eye must not affect 3D models");
-
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -1333,15 +1377,6 @@ mod tests {
     }
 
     #[test]
-    fn positions_that_want_the_same_disc_are_reported() {
-        // Objects of one position hide each other and never clash.
-        assert!(run(&scene(&[0.0], vec![star(0.0, 41.0), star(6.0, 41.0)]), 96).overlapping.is_empty());
-        let two = |phi: f64| spread(&[0.0, phi], vec![("0", star(0.0, 41.0)), ("1", star(0.0, 41.0))]);
-        assert!(run(&two(120.0), 96).overlapping.is_empty());
-        assert_eq!(run(&two(10.0), 96).overlapping, ["0", "1"]);
-    }
-
-    #[test]
     fn position_crop_keeps_only_sectors_and_90_is_uncropped() {
         let shared = design::shared_codebook(0.1333);
         let preset = reference_preset();
@@ -1392,49 +1427,6 @@ mod tests {
             assert!(inside_lit > 0, "phi={phi_deg}: crop 30 should keep cells inside ±30°");
             assert!(outside_lit_in_90 > 0, "phi={phi_deg}: object should extend past ±30° when uncropped");
         }
-
-        // Overlap detection only sees cropped cells.
-        let both = |crop_deg: f64| {
-            Scene::of(vec![
-                pos("0", 0.0, crop_deg).holding(vec![Item::Model(SceneObject { scale_mm: [24.0; 3], ..star(29.0, 29.0) })]),
-                pos("1", 90.0, crop_deg).holding(vec![Item::Model(SceneObject { scale_mm: [24.0; 3], ..star(-29.0, 29.0) })]),
-            ])
-        };
-        assert_eq!(solve(&both(90.0), &opts, &shared.0, &shared.1, &preset).unwrap().overlapping, ["0", "1"]);
-        assert!(solve(&both(30.0), &opts, &shared.0, &shared.1, &preset).unwrap().overlapping.is_empty());
-
-        // Circle crop in `Position.crops` restricts overlapping objects just like sector crops.
-        let circled = Scene::of(vec![
-                Position {
-                    crops: vec![model3d::Crop::Circle {
-                        id: "c0".into(),
-                        name: String::new(),
-                        visible: true,
-                        x: 0.0,
-                        y: -0.35,
-                        size: 0.25,
-                        stretch_x: 1.0,
-                        stretch_y: 1.0,
-                        rotation_deg: 0.0,
-                    }],
-                    ..pos("0", 0.0, 90.0).holding(vec![Item::Model(star(0.0, 41.0))])
-                },
-                Position {
-                    crops: vec![model3d::Crop::Circle {
-                        id: "c1".into(),
-                        name: String::new(),
-                        visible: true,
-                        x: 0.0,
-                        y: 0.35,
-                        size: 0.25,
-                        stretch_x: 1.0,
-                        stretch_y: 1.0,
-                        rotation_deg: 0.0,
-                    }],
-                    ..pos("1", 90.0, 90.0).holding(vec![Item::Model(star(0.0, 41.0))])
-                },
-        ]);
-        assert!(solve(&circled, &opts, &shared.0, &shared.1, &preset).unwrap().overlapping.is_empty());
     }
 
     #[test]
@@ -1600,7 +1592,8 @@ mod tests {
         let shared = design::shared_codebook(0.1333);
         let t0 = std::time::Instant::now();
         let solved = run(&s, 384);
-        println!("{:?} clash {:?}", t0.elapsed(), solved.overlapping);
+        println!("{:?}", t0.elapsed());
+        let _ = solved;
         let n = 300usize;
         let mut out = image::RgbaImage::new((n * 6) as u32, n as u32);
         for (i, (deg, head)) in [(0.0f64, -30.0), (0.0, 30.0), (60.0, 0.0), (120.0, 0.0), (240.0, -30.0), (240.0, 30.0)].into_iter().enumerate() {
@@ -1807,7 +1800,7 @@ mod tests {
         let sc = spread(&phis, ids.iter().map(String::as_str).zip(objects).collect());
         let t = std::time::Instant::now();
         let sol = solve(&sc, &opts, &shared.0, &shared.1, &preset).unwrap();
-        println!("solve {:?}, overlapping {:?}", t.elapsed(), sol.overlapping);
+        println!("solve {:?}", t.elapsed());
         let n = 320usize;
         let sweep: Vec<f64> = (0..12).map(|i| i as f64 * 7.5).collect();
         let mut sheet = image::RgbaImage::new(n as u32 * 6, n as u32 * 2);
@@ -3015,3 +3008,4 @@ mod frames_study {
         }
     }
 }
+

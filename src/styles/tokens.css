@@ -106,6 +106,8 @@
   --oc-3d-light-ground: #3b3d52;
   --oc-3d-light-rim: #d8c4ff;
   --oc-3d-head: #5a5a5a;
+  --oc-3d-camera: #c4c6d0;
+  --oc-3d-camera-lens: #15161b;
   --oc-3d-zone-hatch: #ebebeb;
   /* Where depth cannot show: the hatching the zones draw, and the legend's copy of it. */
   --oc-zone-hatch: #8a8a92;
@@ -187,6 +189,7 @@
   --oc-field-on-stage: var(--oc-bg-glass);
   --oc-card-gap: 6px;
   --oc-disc-thumb: conic-gradient(from 30deg, #d9dbe4, #f3f1fb, #dfe6f0, #f1ebdf, #d9dbe4);
+  --oc-disc-rainbow: repeating-conic-gradient(from -25deg, transparent 0deg 40deg, rgb(227 188 184 / 0.385) 54deg, rgb(184 220 174 / 0.55) 62deg, rgb(127 205 224 / 0.55) 70deg, rgb(125 149 230 / 0.55) 77deg, rgb(122 100 200 / 0.55) 84deg, rgb(74 67 120 / 0.55) 90deg, rgb(122 100 200 / 0.55) 96deg, rgb(125 149 230 / 0.55) 103deg, rgb(127 205 224 / 0.55) 110deg, rgb(184 220 174 / 0.55) 118deg, rgb(227 188 184 / 0.385) 126deg, transparent 140deg 180deg);
   --oc-hero-text-shadow: 0 1px 0 rgba(255, 255, 255, 0.95), 0 -1px 0 rgba(29, 33, 48, 0.18);
   --oc-hero-press-filter: drop-shadow(0 1px 0 rgba(255, 255, 255, 0.95)) drop-shadow(0 -1px 0 rgba(29, 33, 48, 0.18));
   --oc-disc-rainbow: repeating-conic-gradient(from -25deg, transparent 0deg 40deg, rgb(227 188 184 / 0.385) 54deg, rgb(184 220 174 / 0.55) 62deg, rgb(127 205 224 / 0.55) 70deg, rgb(125 149 230 / 0.55) 77deg, rgb(122 100 200 / 0.55) 84deg, rgb(74 67 120 / 0.55) 90deg, rgb(122 100 200 / 0.55) 96deg, rgb(125 149 230 / 0.55) 103deg, rgb(127 205 224 / 0.55) 110deg, rgb(184 220 174 / 0.55) 118deg, rgb(227 188 184 / 0.385) 126deg, transparent 140deg 180deg);
@@ -209,6 +212,8 @@
   --oc-3d-marker-hot: #4f5466;
   --oc-3d-light-ground: #b8bccb;
   --oc-3d-head: #8a8fa0;
+  --oc-3d-camera: #5b6072;
+  --oc-3d-camera-lens: #1d1f27;
   --oc-3d-zone-hatch: #4f5466;
   --oc-zone-hatch: #6d7487;
   --oc-zone-ground: #dde0e9;

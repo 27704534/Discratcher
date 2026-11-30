@@ -2,7 +2,7 @@
 import type { CatalogEntry } from './catalog'
 import { DEFAULT_DISTANCE_MM, DEFAULT_HEAD_SPAN_MM, DEFAULT_TILT_DEG, LAMP_HELD_MM } from './holo/constants'
 import { buildMockGemBuffer, buildSampleStarBuffer } from './holo/sampleMesh'
-import { sceneToDiscVec3, viewerEyeDiscMm, type HoloScene } from './holo/scene'
+import { sceneToDiscVec3, viewerEyeDiscMm } from './holo/scene'
 import type { DiscGeometryPreset } from './types'
 const handlers = new Map<string, Set<(p: unknown) => void>>()
 const emit = (e: string, p: unknown) => handlers.get(e)?.forEach((h) => h(p))
@@ -197,13 +197,10 @@ export async function call(cmd: string, a: Record<string, any>): Promise<unknown
       await wait(25)
       return p.toLowerCase().includes('gem') ? buildMockGemBuffer() : buildSampleStarBuffer()
     }
-    case 'holo_solve_scene': {
-      await wait(40)
-      const at = (a.scene as HoloScene).positions
-      return { overlapping: at.filter((q) => at.some((r) => r !== q && Math.abs(r.phiDeg - q.phiDeg) < 15)).map((q) => q.id) }
-    }
     case 'holo_scene_weights':
-      return (globalThis as { __weights?: ArrayBuffer }).__weights ?? mockWeights(Number((a.options as { grid: number }).grid))
+      return (globalThis as { __weights?: ArrayBuffer }).__weights ?? mockWeights(Number((a.options as { grid: number; stride?: number }).grid) / ((a.options as { stride?: number }).stride ?? 1))
+    case 'holo_prepare':
+      return null
     case 'holo_response_tables':
       return (globalThis as { __tables?: ArrayBuffer }).__tables ?? mockTables()
     case 'holo_build_scene_iso':

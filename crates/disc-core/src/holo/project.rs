@@ -777,7 +777,7 @@ mod tests {
         let make_mask = |id: &str, path: &Path| Crop::Mask {
             id: id.into(),
             name: id.into(),
-            visible: true,
+            visible: true, mode: Default::default(),
             path: path.to_string_lossy().into(),
             width: 8,
             height: 8,

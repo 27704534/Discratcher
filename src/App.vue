@@ -30,6 +30,8 @@
 <script setup lang="ts">
 import { mdiAlertCircleOutline, mdiBookshelf, mdiCheckCircleOutline, mdiCogOutline, mdiHomeOutline, mdiLaserPointer, mdiProgressPencil, mdiRulerSquareCompass } from '@mdi/js'
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { call } from './api'
+import { REFERENCE_DVD_BIT_NM } from './holo/constants'
 import { say, t } from './i18n'
 import DiscStage from './components/DiscStage.vue'
 import TitleBar from './components/TitleBar.vue'
@@ -64,6 +66,13 @@ watch(
   (v) => {
     if (v === 'holo') holoVisited.value = true
   },
+)
+// The hologram designer's codebook takes seconds to work out for each disc: done now, in the
+// background, the first preview has it ready.
+watch(
+  () => (s.preset && s.preset.media !== 'cd' ? s.preset.channelBitLengthNm : REFERENCE_DVD_BIT_NM),
+  (nm) => void call('holo_prepare', { channelBitLengthNm: nm }).catch(() => {}),
+  { immediate: true },
 )
 // A job has a page of its own in the rail: it joins when the page opens, stays while the
 // job runs and after it ends, and leaves once the user has seen how it ended. A page left

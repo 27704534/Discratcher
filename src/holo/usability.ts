@@ -7,65 +7,14 @@ export type ZoneKind = 'depth' | 'colour' | 'none' | 'crop'
 
 export const ZONE_KIND_VALUE: Record<ZoneKind, number> = { depth: 0, colour: 1, none: 2, crop: 3 }
 
-/** The eyes either side of the head that a colour picture is solved for, mm (`turntable::EYE_HALF_MM`). */
-const EYE_HALF_MM = 32
-
-const smooth = (e0: number, e1: number, x: number) => {
-  const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)))
-  return t * t * (3 - 2 * t)
-}
-
-/** How well a colour picture shows at `[x, y]` (mm, right and up) under `lamp`, 0 to 1: `colourAt` below, and `turntable::colour_suit`. */
-export function colourSuit(lamp: Vec3, distanceMm: number, x: number, y: number): number {
-  const len = Math.hypot(x, y)
-  const [rx, ry] = [x / len, y / len]
-  const g = (eyeX: number): [number, number] => {
-    const l = [lamp[0] - x, lamp[1] - y, lamp[2]]
-    const e = [eyeX - x, -y, distanceMm]
-    const ln = Math.hypot(l[0], l[1], l[2])
-    const en = Math.hypot(e[0], e[1], e[2])
-    const gx = l[0] / ln + e[0] / en
-    const gy = l[1] / ln + e[1] / en
-    return [-gx * ry + gy * rx, gx * rx + gy * ry]
-  }
-  const [gl, gc, gr] = [g(-EYE_HALF_MM), g(0), g(EYE_HALF_MM)]
-  if (gl[0] * gr[0] <= 0) return 0
-  const lo = Math.min(Math.abs(gl[0]), Math.abs(gc[0]), Math.abs(gr[0]))
-  const hi = Math.max(Math.abs(gl[0]), Math.abs(gc[0]), Math.abs(gr[0]))
-  const radial = Math.max(Math.abs(gl[1]), Math.abs(gc[1]), Math.abs(gr[1])) / 0.46
-  const agree = 1 - smooth(0.02, 0.085, Math.abs(gl[0] - gr[0]))
-  const reach = smooth(0.22, 0.28, lo) * (1 - smooth(0.48, 0.6, hi))
-  const along = Math.min(1, Math.pow(0.33 / Math.max(Math.abs(gc[0]), 0.24), 1.5))
-  return agree * reach * along * Math.exp(-0.5 * radial * radial)
-}
-
-const looks = new Map<string, number>()
-
 /**
- * Where a spinning position is looked at, degrees clockwise from 12 o'clock: where colour pictures
- * show best under `lamp` across the written ring, 3 o'clock where none can. `turntable::spin_look`.
+ * Where a spinning position is looked at, degrees clockwise from 12 o'clock: a quarter turn on from
+ * the lamp, where turning changes the light along the track least, so colour stays right over the
+ * widest turn; 3 o'clock under a lamp straight above. `turntable::spin_look`.
  */
-export function spinLookDeg(lamp: Vec3, distanceMm: number): number {
-  const key = `${lamp}:${distanceMm}`
-  const known = looks.get(key)
-  if (known != null) return known
-  const suits = Array.from({ length: 360 }, (_, deg) => {
-    const a = (deg * Math.PI) / 180
-    let sum = 0
-    for (let i = 0; i < 5; i++) sum += colourSuit(lamp, distanceMm, (27 + 7 * i) * Math.sin(a), (27 + 7 * i) * Math.cos(a))
-    return sum
-  })
-  // Summed over 11 degrees, so a flat top takes its middle; the first best, so 3 o'clock beats its mirror at 9.
-  const around = (deg: number) => {
-    let sum = 0
-    for (let d = -5; d <= 5; d++) sum += suits[(((deg + d) % 360) + 360) % 360]
-    return sum
-  }
-  let best = 0
-  for (let a = 0; a < 360; a++) if (around(a) > around(best) + 1e-9) best = a
-  const look = around(best) > 0 ? best : 90
-  looks.set(key, look)
-  return look
+export function spinLookDeg(lamp: Vec3): number {
+  const azimuth = Math.hypot(lamp[0], lamp[1]) < 1e-6 ? 0 : (Math.atan2(lamp[0], lamp[1]) * 180) / Math.PI
+  return (((azimuth + 90) % 360) + 360) % 360
 }
 
 /**
@@ -93,6 +42,8 @@ export function zonesMaterial(initialCropMap: Texture | null = null): ShaderMate
       cropMap: { value: initialCropMap },
       hasCrop: { value: 0 },
       kind: { value: ZONE_KIND_VALUE.none },
+      // With depth or colour shown, how far it has gone over to colour: eased between the two.
+      colourMix: { value: 0 },
       inner: { value: 0 },
       outer: { value: 0 },
       hatchMm: { value: 2.4 },
@@ -111,7 +62,7 @@ export function zonesMaterial(initialCropMap: Texture | null = null): ShaderMate
       varying vec2 at;
       uniform sampler2D cropMap;
       uniform vec3 lamp;
-      uniform float distance, span, phi, hasCrop, kind, inner, outer, hatchMm, spin, lookRad;
+      uniform float distance, span, colourMix, phi, hasCrop, kind, inner, outer, hatchMm, spin, lookRad;
       // With nothing selected, how much the places that suit models and colour pictures are shown.
       uniform vec2 suit;
       uniform vec3 accent, hatch;
@@ -142,15 +93,12 @@ export function zonesMaterial(initialCropMap: Texture | null = null): ShaderMate
         return lo * hi <= 0.0 || min(abs(lo), abs(hi)) < 0.05;
       }
       float colourAt(vec3 p, vec2 r) {
-        vec2 gl = gAt(p, r, -32.0), gc = gAt(p, r, 0.0), gr = gAt(p, r, 32.0);
-        float lo = min(abs(gl.x), min(abs(gc.x), abs(gr.x)));
-        float hi = max(abs(gl.x), max(abs(gc.x), abs(gr.x)));
-        float grMax = max(abs(gl.y), max(abs(gc.y), abs(gr.y)));
-        float agree = 1.0 - smoothstep(0.02, 0.085, abs(gl.x - gr.x));
-        float reach = smoothstep(0.22, 0.28, lo) * (1.0 - smoothstep(0.48, 0.60, hi));
-        float effGt = min(1.0, pow(0.33 / max(abs(gc.x), 0.24), 1.5));
-        float br = grMax / 0.46;
-        return gl.x * gr.x <= 0.0 ? 0.0 : agree * reach * effGt * exp(-0.5 * br * br);
+        // Seen from the head centre, as colour pictures are solved.
+        vec2 g = abs(gAt(p, r, 0.0));
+        float reach = smoothstep(0.22, 0.28, g.x) * (1.0 - smoothstep(0.48, 0.60, g.x));
+        float along = min(1.0, pow(0.33 / max(g.x, 0.24), 1.5));
+        float br = g.y / 0.46;
+        return reach * along * exp(-0.5 * br * br);
       }
       bool cropEdge(vec2 cuv, float px) {
         float lo = 1.0;
@@ -189,21 +137,24 @@ export function zonesMaterial(initialCropMap: Texture | null = null): ShaderMate
         vec2 seen = spin > 0.5 ? length(at) * vec2(sin(lookRad), cos(lookRad)) : at;
         vec3 p = vec3(seen, 0.0);
         vec2 r = normalize(seen);
-        bool dead;
-        float strength;
-        if (kind < 0.5) {
-          strength = depthAt(p, r);
-          dead = strength < 0.12;
-        } else if (kind < 1.5) {
-          strength = colourAt(p, r);
-          dead = strength < 0.12;
-        } else {
-          dead = glareAt(p, r);
-          strength = dead ? 0.0 : max(suit.x > 0.0 ? suit.x * depthAt(p, r) : 0.0, suit.y > 0.0 ? suit.y * colourAt(p, r) : 0.0);
-        }
-        if (kind > 1.5 && !dead && strength < 0.12) discard;
         float line = fract((at.x + at.y) / 1.41421 / hatchMm);
-        gl_FragColor = dead ? vec4(hatch, line < 0.22 ? 0.27 : 0.0) : vec4(violet.rgb, strength * 0.47);
+        vec4 hatched = vec4(hatch, line < 0.22 ? 0.27 : 0.0);
+        if (kind < 1.5) {
+          // Depth and colour, faded into each other by colourMix.
+          float d = colourMix < 0.999 ? depthAt(p, r) : 0.0;
+          float k = colourMix > 0.001 ? colourAt(p, r) : 0.0;
+          vec4 depthLook = d < 0.12 ? hatched : vec4(violet.rgb, d * 0.47);
+          vec4 colourLook = k < 0.12 ? hatched : vec4(violet.rgb, k * 0.47);
+          // Mixed with alpha carried along, so a fade does not flash the hatch through.
+          vec4 a = vec4(depthLook.rgb * depthLook.a, depthLook.a), b = vec4(colourLook.rgb * colourLook.a, colourLook.a);
+          vec4 m = mix(a, b, colourMix * colourMix * (3.0 - 2.0 * colourMix));
+          gl_FragColor = m.a > 0.0 ? vec4(m.rgb / m.a, m.a) : vec4(0.0);
+          return;
+        }
+        bool dead = glareAt(p, r);
+        float strength = dead ? 0.0 : max(suit.x > 0.0 ? suit.x * depthAt(p, r) : 0.0, suit.y > 0.0 ? suit.y * colourAt(p, r) : 0.0);
+        if (!dead && strength < 0.12) discard;
+        gl_FragColor = dead ? hatched : vec4(violet.rgb, strength * 0.47);
       }
     `,
   })

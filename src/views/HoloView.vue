@@ -94,8 +94,8 @@
                 :data-pos="q.id"
                 :aria-selected="pickedIds.includes(q.id)"
                 :variant="pickedIds.includes(q.id) ? 'soft' : 'ghost'"
-                :class="{ clash: overlapping.includes(q.id), lead: manyPicked && q.id === positionId, dragging: positionDragIds.includes(q.id) }"
-                :data-tooltip="overlapping.includes(q.id) ? t('holo.overlap') : scene.positions.length > 1 ? t('holo.positionTabHint') : t('holo.pickMore')"
+                :class="{ lead: manyPicked && q.id === positionId, dragging: positionDragIds.includes(q.id) }"
+                :data-tooltip="scene.positions.length > 1 ? t('holo.positionTabHint') : t('holo.pickMore')"
                 @pointerdown="positionDragStart($event, q.id)"
                 @pointermove="positionDragMove"
                 @pointerup="positionDragEnd"
@@ -108,30 +108,33 @@
             <div v-if="manyPicked" class="small muted">{{ t('holo.pickedMany', { n: pickedIds.length }) }}</div>
             <UiSwitch :model-value="!!position.spin" :disabled="manyPicked" @update:model-value="setPositionSpin">{{ t('holo.positionSpin') }}</UiSwitch>
             <UiSlider v-if="scene.positions.length > 1 && !position.spin" :model-value="position.phiDeg" :label="t('holo.phi')" :min="0" :max="359" :step="1" :format="degInt" :disabled="manyPicked" @pointerdown="beginControlEdit" @update:model-value="setPhi" />
-            <div v-if="overlapping.length" class="notice warn">
-              <UiIcon :path="mdiAlertOutline" />
-              <div class="grow">{{ t('holo.overlap') }}</div>
-            </div>
 
             <UiAccordion v-model="positionPart">
             <!-- Shapes restricting what part of the disc belongs to this position. -->
             <UiSection name="crops" :icon="mdiContentCut" :title="t('holo.crops')">
-            <div v-if="position.crops.length" class="obj-list" role="listbox" :aria-label="t('holo.crops')">
+            <div v-if="position.crops.length" ref="cropList" class="obj-list" role="listbox" :aria-label="t('holo.crops')">
               <div
                 v-for="crop in position.crops"
                 :key="crop.id"
                 class="obj-row"
                 role="option"
                 tabindex="0"
+                :data-drag-id="crop.id"
                 :aria-selected="selectedCropId === crop.id"
-                :class="{ on: selectedCropId === crop.id, hidden: !crop.visible }"
-                @click="chooseCrop(crop.id)"
+                :class="{ on: selectedCropId === crop.id, hidden: !crop.visible, dragging: cropDrag.dragging.value === crop.id }"
+                @pointerdown="cropDrag.start($event, crop.id)"
+                @pointermove="cropDrag.move"
+                @pointerup="cropDrag.end"
+                @pointercancel="cropDrag.end"
+                @keydown="cropDrag.key($event, crop.id)"
+                @click="!cropDrag.swallowClick() && chooseCrop(crop.id)"
                 @keydown.enter.prevent="chooseCrop(crop.id)"
                 @keydown.space.prevent="chooseCrop(crop.id)"
               >
                 <img v-if="crop.kind === 'mask' && pictures[crop.path]" class="thumb" :src="pictures[crop.path].thumbnail" alt="" />
                 <span v-else class="thumb"><UiIcon :path="cropIcon(crop.kind)" :size="16" class="muted" /></span>
                 <span class="grow ellipsis" :data-tooltip="cropLabel(crop)" data-tooltip-overflow>{{ cropLabel(crop) }}</span>
+                <span v-if="crop.mode === 'subtract'" class="crop-mode small muted">{{ t('holo.cropMode.subtract') }}</span>
                 <span class="obj-tools">
                   <UiButton
                     icon-only
@@ -160,6 +163,7 @@
                 </span>
               </div>
             </div>
+            <div v-if="position.crops.length > 1" class="small muted">{{ t('holo.cropOrderHint') }}</div>
             <div class="crop-add-grid">
               <UiButton variant="ghost" :icon="mdiCircleSlice2" @click="addSectorCrop">{{ t('holo.cropKind.sector') }}</UiButton>
               <UiButton variant="ghost" :icon="mdiPentagonOutline" @click="addPolygonCrop">{{ t('holo.cropKind.polygon') }}</UiButton>
@@ -172,6 +176,7 @@
                 <span class="grow ellipsis">{{ cropLabel(selectedCrop) }}</span>
                 <a class="action-link" role="button" tabindex="0" @click="resetSelectedCrop" @keydown.enter="resetSelectedCrop">{{ t('holo.reset') }}</a>
               </div>
+              <UiSegmented :model-value="selectedCrop.mode" :options="cropModeOptions" @update:model-value="setCropMode($event as CropMode)" />
               <template v-if="selectedCrop.kind === 'sector'">
                 <UiSegmented :model-value="selectedCrop.side" :options="cropSideOptions" @update:model-value="setSectorSide($event as CropSide)" />
                 <UiSlider
@@ -340,7 +345,6 @@
                   :options="maskChannelOptions"
                   @update:model-value="setMaskChannel($event as MaskChannel)"
                 />
-                <UiSwitch :model-value="selectedCrop.invert" @update:model-value="setMaskInvert">{{ t('holo.maskInvert') }}</UiSwitch>
                 <UiSlider
                   :model-value="selectedCrop.x * 100"
                   :label="t('carve.x')"
@@ -409,16 +413,22 @@
 
             <!-- What the position shows, top first: where two want the same disc, the higher wins. -->
             <UiSection name="contents" :icon="mdiLayersOutline" :title="t('holo.contents')">
-            <div class="obj-list" role="listbox" :aria-label="t('holo.contents')">
+            <div ref="itemList" class="obj-list" role="listbox" :aria-label="t('holo.contents')">
               <div
-                v-for="(entry, i) in items"
+                v-for="entry in items"
                 :key="entry.item.id"
                 class="obj-row"
                 role="option"
                 tabindex="0"
+                :data-drag-id="entry.item.id"
                 :aria-selected="isPicked(entry)"
-                :class="{ on: isPicked(entry), hidden: entry.kind === 'model' && !entry.item.visible }"
-                @click="pickItem(entry)"
+                :class="{ on: isPicked(entry), hidden: entry.kind === 'model' && !entry.item.visible, dragging: itemDrag.dragging.value === entry.item.id }"
+                @pointerdown="itemDrag.start($event, entry.item.id)"
+                @pointermove="itemDrag.move"
+                @pointerup="itemDrag.end"
+                @pointercancel="itemDrag.end"
+                @keydown="itemDrag.key($event, entry.item.id)"
+                @click="!itemDrag.swallowClick() && pickItem(entry)"
                 @keydown.enter.prevent="pickItem(entry)"
                 @keydown.space.prevent="pickItem(entry)"
               >
@@ -426,8 +436,6 @@
                 <span v-else class="thumb"><UiIcon :path="entry.kind === 'model' ? mdiCubeOutline : mdiImageOutline" :size="16" class="muted" /></span>
                 <span class="grow ellipsis" :data-tooltip="entry.item.name" data-tooltip-overflow>{{ entry.item.name }}</span>
                 <span class="obj-tools">
-                  <UiButton icon-only variant="ghost" :icon="mdiArrowUp" :aria-label="t('carve.raise')" :data-tooltip="t('carve.raise')" :disabled="i === 0" @click.stop="restackItem(entry.item.id, -1)" />
-                  <UiButton icon-only variant="ghost" :icon="mdiArrowDown" :aria-label="t('carve.lower')" :data-tooltip="t('carve.lower')" :disabled="i === items.length - 1" @click.stop="restackItem(entry.item.id, 1)" />
                   <UiButton
                     v-if="entry.kind === 'model'"
                     icon-only
@@ -739,7 +747,7 @@
               @pointerdown="beginControlEdit"
               @update:model-value="setDistance"
             />
-            <UiSwitch :model-value="!!scene.oneEye" @update:model-value="setOneEye">{{ t('holo.oneEye') }}</UiSwitch>
+            <UiSwitch v-model="showEye">{{ t('holo.showEye') }}</UiSwitch>
           </UiSection>
 
         </UiAccordion>
@@ -919,6 +927,7 @@
           :outer-radius-mm="radii.outer"
           :lamp-mm="opts.lampMm"
           :show-light="openGroup === 'lighting' || selectedId === LAMP_ID"
+          :show-eye="showEye"
           :distance-mm="opts.distanceMm"
           :preview-t="previewT"
           :images="drawnPictures"
@@ -945,8 +954,10 @@
           <span v-for="g in editGestures" :key="g.text" class="gesture"><UiIcon :path="g.icon" :size="16" />{{ g.text }}</span>
         </div>
         <div v-if="zones !== 'crop' || isCropped" class="float legend small muted" aria-hidden="true">
-          <span v-if="zones === 'depth' || zones === 'colour'" class="legend-name">{{ t(zones === 'colour' ? 'holo.legendColour' : 'holo.legendDepth') }}</span>
-          <span class="scale" :class="{ 'two-cols': zones === 'none' && isCropped, 'one-col': zones === 'crop' || (zones === 'none' && !isCropped) }">
+          <Transition name="zone-name" mode="out-in">
+            <span v-if="zones === 'depth' || zones === 'colour'" :key="zones" class="legend-name">{{ t(zones === 'colour' ? 'holo.legendColour' : 'holo.legendDepth') }}</span>
+          </Transition>
+          <span class="scale" :class="{ 'one-col': zones === 'crop' }">
             <template v-if="zones === 'depth' || zones === 'colour'">
               <i class="ramp" />
               <i class="unusable" />
@@ -956,12 +967,6 @@
               <span>{{ t('holo.legendPoor') }}</span>
               <span>{{ t('holo.legendNone') }}</span>
               <span>{{ t('holo.crop') }}</span>
-            </template>
-            <template v-else-if="zones === 'none'">
-              <i class="unusable solo" />
-              <i v-if="isCropped" class="cropped" />
-              <span>{{ t('holo.legendNone') }}</span>
-              <span v-if="isCropped">{{ t('holo.crop') }}</span>
             </template>
             <template v-else>
               <i class="cropped" />
@@ -1053,7 +1058,7 @@
 </template>
 
 <script setup lang="ts">
-import { mdiAlertOctagonOutline, mdiAlertOutline, mdiArrowDown, mdiArrowUp, mdiAxisArrow, mdiCircleOutline, mdiCircleSlice2, mdiClose, mdiCloseBoxOutline, mdiContentCopy, mdiContentCut, mdiContentSaveOutline, mdiCrosshairsGps, mdiCubeOutline, mdiCursorDefaultOutline, mdiCursorMove, mdiDotsHorizontal, mdiEarthArrowUp, mdiEyeOffOutline, mdiEyeOutline, mdiFire, mdiFolderAlertOutline, mdiFolderOpenOutline, mdiFolderOutline, mdiFolderSearchOutline, mdiGrid, mdiImageFilterBlackWhite, mdiImageFilterCenterFocus, mdiImageOutline, mdiImagePlusOutline, mdiLayersOutline, mdiLightbulbOutline, mdiMouse, mdiMouseLeftClickOutline, mdiMouseRightClickOutline, mdiMouseScrollWheel, mdiPencilOutline, mdiPentagonOutline, mdiPlus, mdiRedo, mdiResize, mdiRestore, mdiRotateOrbit, mdiShapePlusOutline, mdiTrashCanOutline, mdiUndo } from '@mdi/js'
+import { mdiAlertOctagonOutline, mdiAlertOutline, mdiAxisArrow, mdiCircleOutline, mdiCircleSlice2, mdiClose, mdiCloseBoxOutline, mdiContentCopy, mdiContentCut, mdiContentSaveOutline, mdiCrosshairsGps, mdiCubeOutline, mdiCursorDefaultOutline, mdiCursorMove, mdiDotsHorizontal, mdiEarthArrowUp, mdiEyeOffOutline, mdiEyeOutline, mdiFire, mdiFolderAlertOutline, mdiFolderOpenOutline, mdiFolderOutline, mdiFolderSearchOutline, mdiGrid, mdiImageFilterBlackWhite, mdiImageFilterCenterFocus, mdiImageOutline, mdiImagePlusOutline, mdiLayersOutline, mdiLightbulbOutline, mdiMouse, mdiMouseLeftClickOutline, mdiMouseRightClickOutline, mdiMouseScrollWheel, mdiPencilOutline, mdiPentagonOutline, mdiPlus, mdiRedo, mdiResize, mdiRestore, mdiRotateOrbit, mdiShapePlusOutline, mdiTrashCanOutline, mdiUndo } from '@mdi/js'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowReactive, shallowRef, watch } from 'vue'
 import { call, on, defaultDesignLocation, pickDesign, pickFolder, pickImage, pickModel, pickSavePath, revealPath, openInBrowser, type RecentDesign } from '../api'
 import type { LocalTemplate } from '../holo/templates'
@@ -1078,6 +1083,7 @@ import {
   DEFAULT_DATA_OUTER_MM,
   DEFAULT_DISTANCE_MM,
   DEFAULT_PICTURE_EXPOSURE,
+  REFERENCE_DVD_BIT_NM,
   LAMP_HELD_MM,
   LAMP_PRESETS,
   LAMP_ID,
@@ -1127,6 +1133,7 @@ import {
   validateScene,
   type CropKind,
   type CropSide,
+  type CropMode,
   type HoloCrop,
   type HoloImage,
   type HoloInkStyle,
@@ -1148,6 +1155,7 @@ import {
   type HoloSceneObject,
   type MaskChannel,
   CROP_SIDES,
+  CROP_MODES,
   MAX_CROP_OFFSET_DEG,
 } from '../holo/scene'
 import { hasActiveCrop } from '../holo/cropGlsl'
@@ -1157,7 +1165,8 @@ import { useProcess, type StepContext } from '../stores/process'
 import { COMPOSE_SECONDS } from '../etaModel'
 import { useStudio } from '../stores/studio'
 import type { ArtworkAnalysis, DiscGeometryPreset } from '../types'
-import { copyLayer, makeLayer, resetPlacement, restacked } from '../layers'
+import { copyLayer, makeLayer, resetPlacement } from '../layers'
+import { useListDrag } from '../holo/listDrag'
 import { MAX_LAYERS } from '../discRenderer'
 import { deleteUserLamp, saveUserLamp, userLamps } from '../holo/userLamps'
 import { lampPresetOf } from '../holo/lampMatch'
@@ -1177,7 +1186,7 @@ const FALLBACK_DVD_PRESET: DiscGeometryPreset = {
   mediaId: '',
   stamperCode: '',
   totalSectors: 2295104,
-  channelBitLengthNm: 133.3,
+  channelBitLengthNm: REFERENCE_DVD_BIT_NM,
   innerRadiusMm: DEFAULT_DATA_INNER_MM,
   outerRadiusMm: DEFAULT_DATA_OUTER_MM,
   pitchLinear: 0,
@@ -1209,6 +1218,8 @@ const snap = ref(false)
 const isolate = ref(false)
 const scene = ref<HoloScene>(emptyScene())
 const selectedId = ref<string | null>(null)
+/** Whether the edit view draws the eye colour pictures are solved for: a view setting, not saved. */
+const showEye = ref(false)
 /** The settings group open in the side panel. */
 const openGroup = ref('positions')
 /** Which part of the position group is open: its crops or its contents. */
@@ -1234,7 +1245,6 @@ const drawnModels = computed(() => placedModels(scene.value))
 const drawnPictures = computed(() => placedPictures(scene.value))
 const positionObjects = computed(() => position.value.items.filter(isModel))
 /** Positions that want some of the same disc. */
-const overlapping = ref<string[]>([])
 /** The angle at the top in the preview. */
 const lookTurn = ref(0)
 /** What the preview draws: the solved disc, and what each sequence looks like. */
@@ -1504,15 +1514,44 @@ function pickItem(x: Entry) {
   if (x.kind === 'model') chooseModel(x.item.id)
   else choosePicture(x.item.id)
 }
-/** `by` -1 moves `id` up the list, 1 down. */
-function restackItem(id: string, by: 1 | -1) {
-  const ids = items.value.map((x) => ({ id: x.item.id }))
-  const next = restacked(ids, id, by)
-  if (!next) return
-  pushHistory()
-  const q = position.value
-  q.items = next.map((x) => q.items.find((i) => i.id === x.id)!)
+/** A drag of rows, or Alt with an arrow key, is one step of history, and only when the order did change. */
+let listDragBefore: HoloScene | null = null
+const listDragHistory = {
+  begin: () => (listDragBefore = cloneScene(scene.value)),
+  finish: (changed: boolean) => {
+    if (changed && listDragBefore) {
+      undoStack.value.push(listDragBefore)
+      if (undoStack.value.length > MAX_HISTORY) undoStack.value.shift()
+      redoStack.value = []
+    }
+    listDragBefore = null
+  },
 }
+/** `list` with `id` moved to index `to`. */
+const placed = <T extends { id: string }>(list: T[], id: string, to: number) => {
+  const rest = list.filter((x) => x.id !== id)
+  rest.splice(to, 0, list.find((x) => x.id === id)!)
+  return rest
+}
+/** Contents, top first: where two want the same disc, the higher wins. */
+const itemList = ref<HTMLElement | null>(null)
+const itemDrag = useListDrag({
+  list: itemList,
+  ids: () => position.value.items.map((x) => x.id),
+  place: (id, to) => (position.value.items = placed(position.value.items, id, to)),
+  ...listDragHistory,
+})
+/** Crops, worked in list order: a later one has the last word. */
+const cropList = ref<HTMLElement | null>(null)
+const cropDrag = useListDrag({
+  list: cropList,
+  ids: () => position.value.crops.map((x) => x.id),
+  place: (id, to) => {
+    position.value.crops = placed(position.value.crops, id, to)
+    syncPickedCrops()
+  },
+  ...listDragHistory,
+})
 
 /**
  * Positions picked together with Shift or Ctrl/Cmd: their kept range and neutral colour change as
@@ -1527,7 +1566,7 @@ const manyPicked = computed(() => pickedIds.value.length > 1)
 const pickedPositions = computed(() => scene.value.positions.filter((q) => pickedIds.value.includes(q.id)))
 
 /**
- * Positions claim the disc in their order: where two want the same cells, the earlier one keeps
+ * Positions claim the disc in their order: where two want the same cells, the later one keeps
  * them (`turntable::solve`). Dragging a tab, or Alt with an arrow key, changes that order. One
  * drag is one step of history, and only when the order did change.
  */
@@ -1766,6 +1805,7 @@ const selectedCrop = computed(() => position.value.crops.find((c) => c.id === se
 watch(selectedCropId, (id) => { if (id) openPositionPart('crops') })
 
 const cropSideOptions = computed(() => CROP_SIDES.map((v) => ({ value: v, label: t(`holo.cropSide.${v}`) })))
+const cropModeOptions = computed(() => CROP_MODES.map((v) => ({ value: v, label: t(`holo.cropMode.${v}`) })))
 const maskChannelOptions = computed(() => [
   { value: 'alpha', label: t('holo.maskAlpha') },
   { value: 'luma', label: t('holo.maskLuma') },
@@ -1912,7 +1952,7 @@ function resetSelectedCrop() {
   } else if (c.kind === 'polygon') {
     Object.assign(c, { sides: 6, x: 0, y: -0.35, size: 0.36, stretchX: 1, stretchY: 1, rotationDeg: 0 })
   } else {
-    Object.assign(c, { x: 0, y: 0, size: 1, stretchX: 1, stretchY: 1, rotationDeg: 0, invert: false })
+    Object.assign(c, { x: 0, y: 0, size: 1, stretchX: 1, stretchY: 1, rotationDeg: 0 })
   }
   syncPickedCrops()
 }
@@ -1956,11 +1996,12 @@ function setMaskChannel(channel: MaskChannel) {
   syncPickedCrops()
 }
 
-function setMaskInvert(invert: boolean) {
+/** Whether the selected crop adds its shape to what the crops before it keep, or cuts it out. */
+function setCropMode(mode: CropMode) {
   const c = selectedCrop.value
-  if (!c || c.kind !== 'mask' || c.invert === invert) return
+  if (!c || c.mode === mode) return
   pushHistory()
-  c.invert = invert
+  c.mode = mode
   syncPickedCrops()
 }
 
@@ -1989,12 +2030,23 @@ const imagesFull = computed(() => positionImages.value.length >= MAX_LAYERS)
 const selectedImageId = ref<string | null>(null)
 const selectedImage = computed(() => positionImages.value.find((i) => i.id === selectedImageId.value) ?? null)
 watch(selectedImageId, (id) => { if (id) openPositionPart('contents') })
+/** With no model or picture picked, the zones for models and for colour pictures take turns. */
+const takingTurns = computed(() => !selectedImage.value && !selectedObj.value)
+const ZONE_TURN_MS = 3000
+const turnShowsColour = ref(false)
+let zoneTurnTimer = 0
+watch(takingTurns, (on) => {
+  window.clearInterval(zoneTurnTimer)
+  turnShowsColour.value = false
+  if (on) zoneTurnTimer = window.setInterval(() => (turnShowsColour.value = !turnShowsColour.value), ZONE_TURN_MS)
+}, { immediate: true })
+onBeforeUnmount(() => window.clearInterval(zoneTurnTimer))
 /** The disc's zones follow the selection: colour or crop-only for a picture, depth for a model,
- * and only the unusable areas when nothing (or only the lamp) is selected. */
+ * and depth and colour in turn when neither is picked. */
 const zones = computed<ZoneKind>(() => {
   if (selectedImage.value) return selectedImage.value.colour ? 'colour' : 'crop'
   if (selectedObj.value) return 'depth'
-  return 'none'
+  return turnShowsColour.value ? 'colour' : 'depth'
 })
 const isCropped = computed(() => hasActiveCrop(position.value))
 /** Thumbnails and tone hints, by path. */
@@ -2085,6 +2137,7 @@ function setSelectedImageExposure(v: number) {
   if (next === DEFAULT_PICTURE_EXPOSURE) delete img.exposure
   else img.exposure = next
 }
+
 
 /** The position's neutral colour, or the default for its models: real parallax's when it has any. */
 const neutralNow = computed(() => position.value.neutral ?? (positionObjects.value.some((o) => o.mode === 'real') || !positionObjects.value.length ? opts.chromaWeight : 0))
@@ -2412,13 +2465,6 @@ function updateLampCylindrical(radiusMm: number, azimuthDeg: number, upMm: numbe
 
 function setLampAzimuth(deg: number) {
   updateLampCylindrical(opts.lampRadiusMm, deg, opts.lampMm[2])
-}
-
-function setOneEye(on: boolean) {
-  if (!!scene.value.oneEye === on) return
-  pushHistory()
-  if (on) scene.value.oneEye = true
-  else delete scene.value.oneEye
 }
 
 function setLampRadius(r: number) {
@@ -3022,8 +3068,13 @@ const sceneOptions = () => ({
   grid: GRID,
 })
 
-/** Quick first pass while the full one is worked out. */
-const DRAFT_GRID = 192
+/**
+ * Looks at every 8th, 4th, 2nd cell of the full grid, then every cell, as a map loads: each
+ * coarse look's cells are the full grid's own, so the finer ones solve only what is new.
+ */
+const LOOK_STRIDES = [8, 4, 2, 1]
+/** A coarse look shows only once the change has taken this long, so a quick one is not seen blurred first. */
+const COARSE_AFTER_MS = 100
 /** A cell of 0.23 mm, about the length of disc one sync frame takes: finer shows nothing more. */
 const GRID = 512
 let sceneVersion = 0
@@ -3032,11 +3083,17 @@ let solving = false
 
 /** Solves the scene as it is now, coarse first; a change on the way starts over. */
 async function solveScene() {
-  if (solving || (!visibleObjects.value.length && !scenePictures.value.length)) return
+  if (solving) return
   solving = true
   try {
     while (solvedVersion !== sceneVersion) {
       const version = sceneVersion
+      // Nothing to solve: what the last scene left must not stay.
+      if (!visibleObjects.value.length && !scenePictures.value.length) {
+        weights.value = null
+        solvedVersion = version
+        break
+      }
       const request = { scene: cloneScene(scene.value), options: sceneOptions(), preset: activePresetForPreview() }
       previewBusy.value = true
       const key = `${request.preset.id} ${request.preset.channelBitLengthNm} ${request.preset.basePitchUm}`
@@ -3044,13 +3101,17 @@ async function solveScene() {
         tables.value = await call<ArrayBuffer>('holo_response_tables', { preset: request.preset })
         tablesFor = key
       }
-      for (const grid of [DRAFT_GRID, GRID]) {
-        const options = { ...request.options, grid }
-        const solved = await call<{ overlapping: string[] }>('holo_solve_scene', { ...request, options })
+      const began = performance.now()
+      for (const stride of LOOK_STRIDES) {
+        const options = { ...request.options, stride }
+        const solved = await call<ArrayBuffer>('holo_scene_weights', { ...request, options, tone: carveTone() })
         if (version !== sceneVersion) break
-        overlapping.value = solved.overlapping
-        weights.value = await call<ArrayBuffer>('holo_scene_weights', { ...request, options, tone: carveTone() })
-        if (grid === GRID) solvedVersion = version
+        if (stride === 1) {
+          weights.value = solved
+          solvedVersion = version
+        } else if (!weights.value || performance.now() - began >= COARSE_AFTER_MS) {
+          weights.value = solved
+        }
       }
     }
   } catch (e) {
@@ -3249,7 +3310,9 @@ onBeforeUnmount(() => {
 .cd-hint { flex: none; line-height: 1.5; }
 .cd-link { color: var(--oc-fg-accent); cursor: pointer; text-decoration: none; }
 .cd-link:hover { text-decoration: underline; }
-.obj-list { display: flex; flex-direction: column; gap: 2px; }
+.obj-list { position: relative; display: flex; flex-direction: column; gap: 2px; }
+.obj-row.dragging { position: relative; z-index: 1; cursor: grabbing; box-shadow: inset 0 0 0 1px var(--oc-accent), var(--oc-shadow-md); background: var(--oc-bg-raised); }
+.crop-mode { flex: none; }
 .design-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .design-name { display: flex; align-items: center; gap: var(--oc-space-sm); min-width: 0; }
 .design-name .unsaved { flex: none; color: var(--oc-fg-warning); }
@@ -3288,7 +3351,6 @@ img.thumb { object-fit: cover; }
 .positions .pos.lead { box-shadow: inset 0 0 0 1px var(--oc-accent); }
 .positions .pos { touch-action: none; }
 .positions .pos.dragging { position: relative; z-index: 1; cursor: grabbing; box-shadow: inset 0 0 0 1px var(--oc-accent), var(--oc-shadow-md); }
-.positions .clash { color: var(--oc-fg-warning); }
 .field { display: flex; flex-direction: column; gap: var(--oc-space-2xs); }
 .location-row { display: flex; align-items: center; gap: var(--oc-space-sm); min-width: 0; }
 .location-row > :not(.grow) { flex: none; }
@@ -3328,13 +3390,15 @@ img.thumb { object-fit: cover; }
 .gesture { display: inline-flex; align-items: center; gap: var(--oc-space-2xs); }
 .legend { display: flex; align-items: flex-start; gap: var(--oc-space-sm); }
 .legend-name { line-height: 8px; }
+.zone-name-enter-active, .zone-name-leave-active { transition: opacity 300ms var(--oc-ease), transform 300ms var(--oc-ease); }
+.zone-name-enter-from { opacity: 0; transform: translateY(3px); }
+.zone-name-leave-to { opacity: 0; transform: translateY(-3px); }
+@media (prefers-reduced-motion: reduce) { .zone-name-enter-active, .zone-name-leave-active { transition: none; } }
 .scale { display: grid; grid-template-columns: repeat(3, 44px) 52px 64px; row-gap: var(--oc-space-2xs); text-align: center; }
-.scale.two-cols { grid-template-columns: 52px 64px; }
 .scale.one-col { grid-template-columns: 64px; }
 .ramp, .unusable, .cropped { height: 8px; }
 .ramp { grid-column: span 3; border-radius: var(--oc-radius-pill) 0 0 var(--oc-radius-pill); background: linear-gradient(90deg, color-mix(in srgb, var(--oc-accent) 85%, transparent), color-mix(in srgb, var(--oc-accent) 8%, transparent)), var(--oc-3d-disc-face); }
 .unusable { border-radius: 0 var(--oc-radius-pill) var(--oc-radius-pill) 0; background: repeating-linear-gradient(45deg, var(--oc-zone-hatch) 0 1px, var(--oc-zone-ground) 1px 4px); }
-.unusable.solo { border-radius: var(--oc-radius-pill); }
 /* The crop's outline on the disc. */
 .cropped { box-sizing: border-box; margin: 0 var(--oc-space-sm); border: 1.5px solid color-mix(in srgb, var(--oc-accent) 90%, transparent); border-radius: 2px; }
 </style>

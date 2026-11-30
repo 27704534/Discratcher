@@ -64,6 +64,9 @@ export interface HoloSceneObject {
 /** Which ends of a position's crop axis are kept: the top, the bottom, or both (`model3d::CropSide`). */
 export type CropSide = 'both' | 'up' | 'down'
 export const CROP_SIDES: readonly CropSide[] = ['up', 'down', 'both']
+/** What a crop does to what the crops before it keep: adds its shape, or cuts it out (`model3d::CropMode`). */
+export type CropMode = 'add' | 'subtract'
+export const CROP_MODES: readonly CropMode[] = ['add', 'subtract']
 /** The crop axis's offset turns at most this far either way, degrees. */
 export const MAX_CROP_OFFSET_DEG = 180
 
@@ -74,6 +77,7 @@ export interface HoloCropBase {
   id: string
   name: string
   visible: boolean
+  mode: CropMode
 }
 
 export interface HoloSectorCrop extends HoloCropBase {
@@ -119,7 +123,6 @@ export interface HoloMaskCrop extends HoloCropBase {
   stretchY: number
   rotationDeg: number
   channel: MaskChannel
-  invert: boolean
 }
 
 export type HoloCrop = HoloSectorCrop | HoloCircleCrop | HoloPolygonCrop | HoloMaskCrop
@@ -130,15 +133,15 @@ export function makeCropId(): string {
 }
 
 export function makeSectorCrop(deg = DEFAULT_CROP_DEG, side: CropSide = 'both', offsetDeg = 0): HoloSectorCrop {
-  return { id: makeCropId(), name: '', visible: true, kind: 'sector', deg, side, offsetDeg }
+  return { id: makeCropId(), name: '', visible: true, mode: 'add', kind: 'sector', deg, side, offsetDeg }
 }
 
 export function makeCircleCrop(): HoloCircleCrop {
-  return { id: makeCropId(), name: '', visible: true, kind: 'circle', x: 0, y: -0.35, size: 0.34, stretchX: 1, stretchY: 1, rotationDeg: 0 }
+  return { id: makeCropId(), name: '', visible: true, mode: 'add', kind: 'circle', x: 0, y: -0.35, size: 0.34, stretchX: 1, stretchY: 1, rotationDeg: 0 }
 }
 
 export function makePolygonCrop(sides = 6): HoloPolygonCrop {
-  return { id: makeCropId(), name: '', visible: true, kind: 'polygon', sides: Math.min(12, Math.max(3, Math.round(sides))), x: 0, y: -0.35, size: 0.36, stretchX: 1, stretchY: 1, rotationDeg: 0 }
+  return { id: makeCropId(), name: '', visible: true, mode: 'add', kind: 'polygon', sides: Math.min(12, Math.max(3, Math.round(sides))), x: 0, y: -0.35, size: 0.36, stretchX: 1, stretchY: 1, rotationDeg: 0 }
 }
 
 export function makeMaskCrop(file: string, a: ArtworkAnalysis): HoloMaskCrop {
@@ -146,6 +149,7 @@ export function makeMaskCrop(file: string, a: ArtworkAnalysis): HoloMaskCrop {
     id: makeCropId(),
     name: fileName(file),
     visible: true,
+    mode: 'add',
     kind: 'mask',
     path: file,
     width: Math.max(1, a.width),
@@ -157,7 +161,6 @@ export function makeMaskCrop(file: string, a: ArtworkAnalysis): HoloMaskCrop {
     stretchY: 1,
     rotationDeg: 0,
     channel: a.hasAlpha ? 'alpha' : 'luma',
-    invert: false,
   }
 }
 
@@ -171,7 +174,11 @@ export interface HoloPosition {
   name: string
   /** Which angle of the disc is at the top, clockwise in degrees. */
   phiDeg: number
-  /** Crop shapes active on this position; empty keeps the whole ring, multiple unite. */
+  /**
+   * Crop shapes on this position, worked in list order: each adds its shape or cuts it out, so a
+   * later one has the last word. The first starts from nothing when it adds and from the whole
+   * ring when it cuts; none keeps the whole ring.
+   */
   crops: HoloCrop[]
   /** How hard every view is held white rather than sharper and in colour; absent takes each model's mode's default. */
   neutral?: number
@@ -204,7 +211,6 @@ export interface HoloScene {
   lampMm?: Vec3
   /** How far the eye is from the disc, mm. With `lampMm`, the lighting the design is solved for. */
   distanceMm?: number
-  oneEye?: boolean
   /** A line about the design, saved with it; absent when empty. */
   description?: string
 }
@@ -279,7 +285,6 @@ export function cloneScene(scene: HoloScene): HoloScene {
     version: SCENE_VERSION,
     ...(scene.lampMm ? { lampMm: [...scene.lampMm] as Vec3 } : {}),
     ...(scene.distanceMm != null ? { distanceMm: scene.distanceMm } : {}),
-    ...(scene.oneEye ? { oneEye: true } : {}),
     ...(scene.description ? { description: scene.description } : {}),
     positions: scene.positions.map((p) => ({ ...p, crops: p.crops.map((c) => cloneCrop(c)), items: p.items.map(cloneItem) })),
   }
@@ -427,12 +432,15 @@ function asCrop(raw: unknown): HoloCrop | null {
   const id = typeof c.id === 'string' && c.id ? c.id : makeCropId()
   const name = typeof c.name === 'string' ? c.name : ''
   const visible = typeof c.visible === 'boolean' ? c.visible : true
+  // A mask saved inverted, from before crops had a mode, cut its shape out.
+  const mode: CropMode = c.mode === 'subtract' || (c.kind === 'mask' && c.invert === true) ? 'subtract' : 'add'
   if (c.kind === 'sector') {
     const side: CropSide = CROP_SIDES.includes(c.side as CropSide) ? (c.side as CropSide) : 'both'
     return {
       id,
       name,
       visible,
+      mode,
       kind: 'sector',
       deg: num(c.deg, DEFAULT_CROP_DEG, 5, side === 'both' ? 90 : 180),
       side,
@@ -444,6 +452,7 @@ function asCrop(raw: unknown): HoloCrop | null {
       id,
       name,
       visible,
+      mode,
       kind: 'circle',
       x: num(c.x, 0, -1, 1),
       y: num(c.y, -0.35, -1, 1),
@@ -458,6 +467,7 @@ function asCrop(raw: unknown): HoloCrop | null {
       id,
       name,
       visible,
+      mode,
       kind: 'polygon',
       sides: Math.round(num(c.sides, 6, 3, 12)),
       x: num(c.x, 0, -1, 1),
@@ -473,6 +483,7 @@ function asCrop(raw: unknown): HoloCrop | null {
       id,
       name: name || fileName(c.path),
       visible,
+      mode,
       kind: 'mask',
       path: c.path,
       width: Math.round(num(c.width, 1, 1, 65536)),
@@ -484,7 +495,6 @@ function asCrop(raw: unknown): HoloCrop | null {
       stretchY: num(c.stretchY, 1, 0.1, 4),
       rotationDeg: num(c.rotationDeg, 0, -180, 180),
       channel: c.channel === 'alpha' ? 'alpha' : 'luma',
-      invert: !!c.invert,
     }
   }
   return null
@@ -567,7 +577,12 @@ export function validateScene(raw: unknown): HoloScene {
     const q = item as Record<string, unknown> | null
     if (q && typeof q.id === 'string' && q.id && typeof q.phiDeg === 'number' && Number.isFinite(q.phiDeg)) {
       // No crops keeps the whole ring.
-      const crops = Array.isArray(q.crops) ? q.crops.map(asCrop).filter((c): c is HoloCrop => c !== null) : []
+      const raw = Array.isArray(q.crops) ? q.crops : []
+      const parsed = raw.map(asCrop).filter((c): c is HoloCrop => c !== null)
+      // Before crops had a mode, inverted masks cut wherever they stood; worked in order now, they
+      // keep doing so after every shape.
+      const legacy = raw.some((c) => (c as Record<string, unknown> | null)?.invert === true && (c as Record<string, unknown>).mode === undefined)
+      const crops = legacy ? [...parsed.filter((c) => c.mode === 'add'), ...parsed.filter((c) => c.mode === 'subtract')] : parsed
       const items = old || !Array.isArray(q.items)
         ? []
         : q.items.map((i) => ((i as Record<string, unknown> | null)?.kind === 'picture' ? asPicture(i) : asModel(i))).filter((i): i is HoloItem => i !== null)
@@ -592,7 +607,6 @@ export function validateScene(raw: unknown): HoloScene {
     ...(Array.isArray(rec.lampMm) ? { lampMm: asVec3(rec.lampMm, LAMP_HELD_MM) } : {}),
     // A design from before the distance was saved was solved at the usual one.
     distanceMm: typeof rec.distanceMm === 'number' && Number.isFinite(rec.distanceMm) ? Math.round(Math.min(600, Math.max(150, rec.distanceMm))) : DEFAULT_DISTANCE_MM,
-    ...(rec.oneEye === true ? { oneEye: true } : {}),
     ...(typeof rec.description === 'string' && rec.description.trim() ? { description: rec.description.trim() } : {}),
   }
 }

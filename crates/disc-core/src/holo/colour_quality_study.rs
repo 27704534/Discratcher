@@ -15,7 +15,9 @@ use super::lightfield::{Illuminant, PLAIN_LEAK};
 use super::model3d::scene_to_disc;
 use super::optics::{self, Spectrum};
 use super::scene::{g_at, Scene};
-use super::turntable::{eye_and_lamp, turn, Options, EYE_HALF_MM, PICTURE_CHROMA};
+use super::turntable::{eye_and_lamp, turn, Options, PICTURE_CHROMA};
+/// Half the distance between the two eyes, mm.
+const EYE_HALF_MM: f64 = 32.0;
 use crate::ecma267::SECTOR_CHANNEL_BITS;
 use crate::preset::reference_preset;
 use crate::spiral::Spiral;

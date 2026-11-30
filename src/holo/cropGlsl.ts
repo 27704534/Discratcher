@@ -20,16 +20,22 @@ export interface DecodedMaskData {
 
 export type MaskPixelLookup = Readonly<Record<string, DecodedMaskData>>
 
-/** An inverted mask cuts its shape out of what the other crops keep (`flat::PositionCrop::kept`). */
-const cuts = (c: HoloCrop) => c.kind === 'mask' && c.invert
+const cuts = (c: HoloCrop) => c.mode === 'subtract'
+const wholeRing = (c: HoloCrop) => c.kind === 'sector' && ((c.side === 'both' && c.deg >= 90) || c.deg >= 180)
 
-/** Whether `pos` has a visible inverted mask, or visible shapes none of which already covers 360°. */
+/**
+ * A position's visible crops in the order they are worked (`flat::PositionCrop::kept`): list
+ * order, top down, so a later one has the last word.
+ */
+const inOrder = (pos: HoloPosition) => pos.crops.filter((c) => c.visible)
+
+/** Whether `pos`'s crops keep less than the whole ring: some shape cuts, or none of them adding covers it. */
 export function hasActiveCrop(pos: HoloPosition | undefined): boolean {
   if (!pos) return false
   const visible = pos.crops.filter((c) => c.visible)
-  if (visible.some(cuts)) return true
   if (!visible.length) return false
-  return !visible.some((c) => c.kind === 'sector' && ((c.side === 'both' && c.deg >= 90) || c.deg >= 180))
+  if (visible.some(cuts)) return true
+  return !visible.some(wholeRing)
 }
 
 function inSector(nx: number, ny: number, deg: number, side: 'both' | 'up' | 'down', offsetDeg: number): boolean {
@@ -121,11 +127,11 @@ function inMask(nx: number, ny: number, crop: HoloMaskCrop, masks?: MaskPixelLoo
   if (u < 0 || u > 1 || v < 0 || v > 1) return false
   const decoded = masks?.[crop.path]
   // Still loading: the whole box, or for a cut nothing yet.
-  if (!decoded) return !crop.invert
+  if (!decoded) return !cuts(crop)
   return sampleMaskScalar(decoded, u, v, crop.channel) >= 127.5
 }
 
-/** Whether normalized position-frame point `(nx, ny)` (`-0.5..0.5`, `+y` down) lies inside `crop`'s shape (for an inverted mask, the part it cuts). */
+/** Whether normalized position-frame point `(nx, ny)` (`-0.5..0.5`, `+y` down) lies inside `crop`'s shape, whether it adds or cuts it. */
 export function inSingleCrop(nx: number, ny: number, crop: HoloCrop, masks?: MaskPixelLookup): boolean {
   if (crop.kind === 'sector') return inSector(nx, ny, crop.deg, crop.side, crop.offsetDeg)
   if (crop.kind === 'circle') return inCircle(nx, ny, crop.x, crop.y, crop.size, crop.stretchX, crop.stretchY, crop.rotationDeg)
@@ -145,19 +151,14 @@ export function inPositionCrop(
   const across = Math.max(2 * outerRadiusMm, 1e-6)
   const nx = xMm / across
   const ny = -yMm / across
-  let shapes = false
-  let inside = false
-  for (const crop of pos.crops) {
-    if (!crop.visible) continue
-    const hit = inSingleCrop(nx, ny, crop, masks)
-    if (cuts(crop)) {
-      if (hit) return false
-      continue
-    }
-    shapes = true
-    inside ||= hit
+  let kept: boolean | null = null
+  for (const crop of inOrder(pos)) {
+    const add = !cuts(crop)
+    kept ??= !add
+    // Adding to what is kept, or cutting from what is not, changes nothing.
+    if (kept !== add && inSingleCrop(nx, ny, crop, masks)) kept = add
   }
-  return inside || !shapes
+  return kept ?? true
 }
 
 interface CachedBitmap {
@@ -371,14 +372,16 @@ export function createPositionCropMasks(redraw: () => void) {
         e.hasCrop = hasCrop
         if (hasCrop) {
           const ctx = e.canvas.getContext('2d')!
-          const shapes = visibleCrops.filter((c) => !cuts(c))
+          const order = inOrder(pos)
+          // The first crop starts from nothing when it adds, and from the whole ring when it cuts.
           ctx.globalCompositeOperation = 'source-over'
-          ctx.fillStyle = shapes.length ? '#000000' : '#ffffff'
+          ctx.fillStyle = cuts(order[0]) ? '#ffffff' : '#000000'
           ctx.fillRect(0, 0, MASK_TEX_SIZE, MASK_TEX_SIZE)
-          for (const crop of shapes) drawShape(ctx, crop)
-          // Cuts erase what the shapes kept: a cleared texel reads 0, like the black.
-          ctx.globalCompositeOperation = 'destination-out'
-          for (const crop of visibleCrops.filter(cuts)) drawShape(ctx, crop)
+          for (const crop of order) {
+            // A cut erases what is kept: a cleared texel reads 0, like the black.
+            ctx.globalCompositeOperation = cuts(crop) ? 'destination-out' : 'source-over'
+            drawShape(ctx, crop)
+          }
           ctx.globalCompositeOperation = 'source-over'
           e.texture.needsUpdate = true
         }
