@@ -79,6 +79,7 @@ import { mdiArrowLeft, mdiArrowUpCircleOutline, mdiPlus, mdiClose, mdiContentSav
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { call, isWindowMaximized, openInBrowser, windowControl } from '../api'
 import { labelOf, REPOSITORY_URL } from '../catalog'
+import { startMockJob } from '../devJobs'
 import { locale, t } from '../i18n'
 import { notices, notifyError, notifySuccess } from '../notices'
 import { useProcess } from '../stores/process'
@@ -244,6 +245,17 @@ const menus = computed<Menu[]>(() => [
       { key: 'issue', title: t('menu.issue'), icon: mdiMessageAlertOutline, run: () => void openInBrowser(`${REPOSITORY_URL}/issues/new`) },
     ],
   },
+  // Dev builds only, and so never translated: pretend jobs for looking at the process page.
+  ...(import.meta.env.DEV
+    ? [{
+        key: 'dev',
+        label: 'Dev',
+        actions: [
+          { key: 'mockJob', title: 'Mock job', icon: mdiFire, disabled: !!s.job, run: () => startMockJob() },
+          { key: 'mockFail', title: 'Mock job that fails', icon: mdiFire, disabled: !!s.job, run: () => startMockJob(true) },
+        ],
+      }]
+    : []),
 ])
 
 function onShortcut(e: KeyboardEvent) {
