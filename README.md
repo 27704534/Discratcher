@@ -3,11 +3,11 @@
 </p>
 
 <p align="center">
-  <strong>一张光盘，全自动标定，无需拍照｜把 3D 模型和彩色图片刻进 DVD｜使用/贡献社区标定数据</strong>
+  <strong>Fully automatic calibration with a single disc, no photos needed | Burn 3D models and colour pictures into a DVD | Use and contribute community calibration data</strong>
 </p>
 
 <p align="center">
-  简体中文 | <a href="README.en.md">English</a>
+  English | <a href="README.zh-CN.md">简体中文</a>
 </p>
 
 <p align="center">
@@ -17,167 +17,167 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/POPCORNBOOM/Discratcher/issues?q=label%3Acalibration"><img src="https://raw.githubusercontent.com/POPCORNBOOM/Discratcher/catalog/library.zh.svg" alt="标定库：标定数量、贡献者人数和更新时间" width="420"></a>
+  <a href="https://github.com/POPCORNBOOM/Discratcher/issues?q=label%3Acalibration"><img src="https://raw.githubusercontent.com/POPCORNBOOM/Discratcher/catalog/library.en.svg" alt="Calibration library: number of calibrations, contributors and last update" width="420"></a>
 </p>
 
 <p align="center">
-  <img src="docs/carve.webp" alt="软件里的预览" height="300">
+  <img src="docs/carve.webp" alt="Preview in the app" height="300">
   &nbsp;
-  <img src="docs/print.webp" alt="刻出来的盘" height="300">
+  <img src="docs/print.webp" alt="The burned disc" height="300">
 </p>
 <p align="center">
-  <sub>左：软件里的预览。右：单次自动标定后刻录的结果。</sub>
+  <sub>Left: the preview in the app. Right: the result after a single automatic calibration.</sub>
 </p>
 
 <p align="center">
-  <a href="https://github.com/POPCORNBOOM/Discratcher/releases/latest/download/Discratcher_macOS_AppleSilicon.dmg"><img src="docs/download/macos-arm.zh.svg" alt="下载 macOS Apple 芯片版" width="200"></a>
-  <a href="https://github.com/POPCORNBOOM/Discratcher/releases/latest/download/Discratcher_macOS_Intel.dmg"><img src="docs/download/macos-intel.zh.svg" alt="下载 macOS Intel 版" width="200"></a>
-  <a href="https://github.com/POPCORNBOOM/Discratcher/releases/latest/download/Discratcher_Windows_x64-setup.exe"><img src="docs/download/windows.zh.svg" alt="下载 Windows 版" width="200"></a>
-  <a href="https://github.com/POPCORNBOOM/Discratcher/releases/latest/download/Discratcher_Linux_amd64.AppImage"><img src="docs/download/linux.zh.svg" alt="下载 Linux AppImage" width="200"></a>
+  <a href="https://github.com/POPCORNBOOM/Discratcher/releases/latest/download/Discratcher_macOS_AppleSilicon.dmg"><img src="docs/download/macos-arm.en.svg" alt="Download for macOS on Apple silicon" width="200"></a>
+  <a href="https://github.com/POPCORNBOOM/Discratcher/releases/latest/download/Discratcher_macOS_Intel.dmg"><img src="docs/download/macos-intel.en.svg" alt="Download for macOS on Intel" width="200"></a>
+  <a href="https://github.com/POPCORNBOOM/Discratcher/releases/latest/download/Discratcher_Windows_x64-setup.exe"><img src="docs/download/windows.en.svg" alt="Download for Windows" width="200"></a>
+  <a href="https://github.com/POPCORNBOOM/Discratcher/releases/latest/download/Discratcher_Linux_amd64.AppImage"><img src="docs/download/linux.en.svg" alt="Download the Linux AppImage" width="200"></a>
 </p>
 <p align="center">
-  <sub>deb、rpm、msi 等其他格式见 <a href="https://github.com/POPCORNBOOM/Discratcher/releases/latest">最新版本</a>。</sub>
+  <sub>Other formats (deb, rpm, msi) are on the <a href="https://github.com/POPCORNBOOM/Discratcher/releases/latest">latest release</a>.</sub>
 </p>
 
 > [!NOTE]
-> Discratcher 还在早期阶段，目前**支持 DVD 和 CD-R（CD-R 图案偏浅）**，暂不支持蓝光。实测过的组合见下方[支持情况](#平台支持)，遇到问题欢迎[提 Issue](https://github.com/POPCORNBOOM/Discratcher/issues)。CD 更成熟的选择是 [DiscImageStudio](https://github.com/JiaFeiMiao-K-Cat/DiscImageStudio)。
+> Discratcher is at an early stage and **supports DVD and CD-R (CD-R patterns come out faint)**. Blu-ray is not supported yet. The combinations tested so far are under [Platform support](#platform-support), and [issues](https://github.com/POPCORNBOOM/Discratcher/issues) are welcome. For CDs the more mature choice is [DiscImageStudio](https://github.com/JiaFeiMiao-K-Cat/DiscImageStudio).
 
-## 特性
+## Features
 
 <table>
   <tr>
     <td width="40%" valign="top">
-      <h3>一张光盘，全自动标定</h3>
-      <p>放入一张空白盘，刻录、测量、求解全部自动完成，无需拍照或额外设备。全程约 30 分钟，结果适用于同型号全部盘片。</p>
+      <h3>One disc, fully automatic calibration</h3>
+      <p>Insert one blank disc and the rest is automatic: burning, measuring and solving, with no photos or extra hardware. It takes about 30 minutes, and the result covers every disc of the same model.</p>
     </td>
-    <td width="60%"><img src="docs/feature-calibrate.zh.webp" alt="标定页" width="100%"></td>
+    <td width="60%"><img src="docs/feature-calibrate.en.webp" alt="Calibration page" width="100%"></td>
   </tr>
   <tr>
     <td width="40%" valign="top">
-      <h3>同型号免标定</h3>
-      <p>社区已标定的型号，按盘片内圈的压印编号检索即可下载使用，无需消耗盘片。设计器模板同样可从社区模板库获取与投稿。</p>
+      <h3>Skip calibration entirely</h3>
+      <p>If the community has calibrated your disc model, look it up by the code stamped on the inner ring and use it without spending a disc. Designer templates can be fetched from or submitted to the community too.</p>
     </td>
-    <td width="60%"><img src="docs/feature-library.zh.webp" alt="标定库页" width="100%"></td>
+    <td width="60%"><img src="docs/feature-library.en.webp" alt="Library page" width="100%"></td>
   </tr>
   <tr>
     <td width="40%" valign="top">
-      <h3>普通 DVD 上的 3D 与彩色（实验）</h3>
-      <p>普通刻录光驱、普通 DVD，即可在数据面刻出 3D 模型与彩色图像。转动盘片时，模型呈现立体效果，图像经衍射显色。</p>
+      <h3>3D and colour on an ordinary DVD (experimental)</h3>
+      <p>An ordinary burner and an ordinary DVD are enough to carve 3D models and colour images into the data side. Turn the disc and models show depth while images show colour through diffraction.</p>
     </td>
-    <td width="60%"><img src="docs/hologram.gif" alt="设计器预览与刻录效果" width="100%"></td>
+    <td width="60%"><img src="docs/hologram.gif" alt="Designer preview and burned disc" width="100%"></td>
   </tr>
   <tr>
     <td width="40%" valign="top">
-      <h3>刻得深，也刻得稳</h3>
-      <p>自动限制暗字节占比并打散连续暗字节，在保留图案对比度的同时防止循迹失锁。强度可在「设置 &gt; 刻录保护」中调整。</p>
+      <h3>Deep patterns, steady burns</h3>
+      <p>Dark bytes are capped and their runs broken up, keeping the pattern's contrast while preventing loss of tracking. Adjust the strength under Settings &gt; Burn protection.</p>
     </td>
-    <td width="60%"><img src="docs/feature-protect.zh.webp" alt="设置页的刻录保护" width="100%"></td>
+    <td width="60%"><img src="docs/feature-protect.en.webp" alt="Burn protection in Settings" width="100%"></td>
   </tr>
 </table>
 
-核心逻辑不依赖窗口框架，光驱接入按平台分开实现，所以能跨平台。
+The core logic does not depend on a window framework, and drive access is implemented per platform, so Discratcher is cross-platform.
 
-## 快速开始
+## Quick start
 
-1. 查找光盘：输入内圈印制的编号，下载标定数据。
-2. 选择图片，开始刻录。
-3. 未收录的盘型需要标定一次（会消耗一张光盘），完成后可以分享结果。
-4. 刻录 3D 模型或彩色图片：打开「设计器（实验）」，新建设计，添加模型或图片后刻录（目前只支持 DVD）。
+1. Find your disc: enter the code printed on its inner ring and download the calibration.
+2. Pick an image and press burn.
+3. If your disc is not listed, calibrate it once (this uses up a disc), then share the result.
+4. For 3D models or colour pictures: open Designer (experimental), start a new design, add models or pictures, and burn (DVD only).
 
-## 更新
+## Updates
 
-应用启动后会检查新版本，也可以在「帮助 → 检查更新」手动检查。更新包经过签名校验，安装后自动重启。Linux 只有 AppImage 版本支持应用内更新。
+The app looks for a new version at startup, or you can use Help → Check for updates. Updates are signature-checked and the app restarts after installing. On Linux, only the AppImage can update itself.
 
-## 平台支持
+## Platform support
 
-| 平台 | 状态 |
+| Platform | Status |
 | --- | --- |
-| macOS + LG GUD1N | 已实测 |
-| 其他 macOS 光驱 | 未验证 |
-| Windows 11 + LG GUD1N | 已实测 |
-| Linux | 代码已写，未经真机验证 |
+| macOS + LG GUD1N | Tested |
+| Other drives on macOS | Unverified |
+| Windows 11 + LG GUD1N | Tested |
+| Linux | Implemented, not tested on hardware |
 
-| 光盘 | 状态 |
+| Disc | Status |
 | --- | --- |
-| DVD-R | 已实测（CMC MAG. AM3） |
-| DVD+R | 已实测（VR5F16-01294） |
-| DVD+RW | 已实测（紫光 Unis，MKM A02，14AA0412）：写过的盘刻录前会先快速擦除 |
-| DVD-RW | 应该可用，未验证 |
-| CD-R | 已实测：图案可见但偏浅，可能和所用光盘有关。每台光驱第一次用要多刻一张扭转测试图 |
-| CD-RW | 不支持：实测刻不稳定 |
-| 蓝光、DVD-RAM、双层 DVD | 暂不支持 |
+| DVD-R | Tested (CMC MAG. AM3) |
+| DVD+R | Tested (VR5F16-01294) |
+| DVD+RW | Tested (Unis, MKM A02, 14AA0412): a written disc is quick-erased before the burn |
+| DVD-RW | Should work, unverified |
+| CD-R | Tested: the pattern shows but is faint, possibly down to the discs used. Each drive needs one extra twist chart burned the first time |
+| CD-RW | Not supported: burns were unreliable in testing |
+| Blu-ray, DVD-RAM, dual-layer DVD | Not supported |
 
-## 从源码构建
+## Build from source
 
 ```bash
 pnpm install
-pnpm tauri dev    # 桌面应用
-pnpm dev          # 只开界面，光驱相关命令用 mock 代替
+pnpm tauri dev    # desktop app
+pnpm dev          # UI only, with drive commands mocked
 pnpm tauri build
 cargo test -p disc-core --release
 ```
 
-核心逻辑在 `crates/disc-core`，不依赖 Tauri；`src-tauri` 只是命令外壳。
+The core logic lives in `crates/disc-core` and does not depend on Tauri; `src-tauri` is only a command shell.
 
-## 标定库
+## Calibration library
 
-标定数据来自本仓库带 `calibration` 标签的 Issue。Issue 变化时，工作流把它们发布到 `catalog` 分支：`index.json` 只有搜索要用的字段（名字、编号、评分），应用同步一次就能在本地过滤，输入时不用再联网；每份标定各占一个 `library/issue-<编号>/` 目录，`data.json` 是几何参数，`ratings.json` 是「账号 → 分数」的字典，`media.json` 是 Issue 里贴的图片地址——只有真的下载那一份时才会取它。两种文件都不需要账号。旧的 `catalog.json` 仍在发布，留给 0.1.4 及更早的版本。
+Calibration data comes from issues labelled `calibration` in this repository. When they change, a workflow publishes them to the `catalog` branch: `index.json` holds only what searching needs (names, codes, ratings), so the app syncs it once and filters locally without touching the network per keystroke. Each calibration then gets its own `library/issue-<number>/` folder: `data.json` is the geometry, `ratings.json` maps an account to its score, and `media.json` lists the pictures dropped into the issue — fetched only when that one calibration is downloaded. Neither file needs an account, and the old `catalog.json` is still published for 0.1.4 and earlier.
 
-- **贡献**：标定参数须先完成一次实际刻录才能分享。应用会打开填好的 Issue 表单，提交由你在 GitHub 上确认，应用不存任何 token。表单里可以拖入原图和效果图；提交后同步进标定库，Issue 随即自动关闭。
-- **评分**：用别人的标定刻完后可以打 1–5 星，同样是一个预填的 Issue（标签 `rating`）。每个账号对每份标定只算最后一票。
-- **审核**：给 Issue 加 `verified` 标签后，几分钟内就能搜到。Issue 同步进标定库后由机器人自动关闭，关着也照样在库里；要下架就删掉 Issue。
+- **Contribute**: you must burn a real disc with your calibration before sharing it. The app opens a pre-filled issue form, you confirm the submission on GitHub, and the app stores no token. You can drop the source image and a photo of the result into the form; once submitted, it is published and the issue is closed for you.
+- **Rate**: after burning with someone else's calibration, you can give it 1–5 stars, also through a pre-filled issue (label `rating`). Only an account's latest vote on each calibration counts.
+- **Review**: adding the `verified` label makes a calibration searchable within minutes. The bot closes an issue once it is published; a closed issue stays in the library, and deleting it withdraws the calibration.
 
-## 翻译
+## Translation
 
-界面文案在 `src/i18n/locales/`，一个语言一个 JSON 文件，目前有简体中文和英文。
+UI text lives in `src/i18n/locales/`, one JSON file per language. Simplified Chinese and English are available today.
 
-要加一种语言：复制 `zh-CN.json`，改名为语言代码（比如 `ja.json`），把 `_name` 改成这种语言的自称，再翻译其余的值。文件放进去就会出现在「帮助 → 语言」里，缺的条目会回退到简体中文。代码里用 `t('key')` 取文案，`{name}` 这样的占位符保持原样。
+To add a language, copy `zh-CN.json`, rename it to the language code (for example `ja.json`), set `_name` to the language's own name, and translate the other values. The file then appears under Help → Language, and missing entries fall back to Simplified Chinese. Code reads text with `t('key')`; keep placeholders such as `{name}` as they are.
 
-## 技术笔记
+## Technical notes
 
-Discratcher 的目标是让 DVD-R 刻图的标定更简单，并在 macOS、Windows 和 Linux 上提供统一的图形界面。测量原理来自 [disc-probe](https://github.com/Ashley-QwQ/disc-probe) 和 [discprobe-macos](https://github.com/NaiveTomcat/discprobe-macos) 公开的做法。
+Discratcher exists to make calibration simpler for DVD-R image burning, with the same graphical app on macOS, Windows and Linux. The measuring method comes from the published approaches of [disc-probe](https://github.com/Ashley-QwQ/disc-probe) and [discprobe-macos](https://github.com/NaiveTomcat/discprobe-macos).
 
 <details>
-<summary><strong>测光盘时踩到的问题</strong></summary>
+<summary><strong>Problems hit while measuring discs</strong></summary>
 
-- 部分 USB 光驱（如 LG GUD1N）在 macOS 上拒绝 MMC 接口，导致设备无法打开。现在回退到 SCSITask 用户客户端接口。
-- 原默认测量范围仅为盘面的 3%–85%，最外圈约 34 万个扇区未被覆盖。范围已扩大到 2%–96%（25.29–56.91 mm），并确认恒定轨距模型的残差在 44 mm 以外峰峰值约 2.9°，内圈 25–31 mm 也有约 2.0° 的起伏（一次 56 阶实测，同一台光驱和同一张盘）。
-- 原导出流程拟合的是理想恒定轨距点而非实测点，导致三次系数始终接近 0。现在直接拟合实测解包裹角，整盘残差 RMS 从 0.715° 降至 0.402°。
-- 原默认总扇区数为 2,298,496，比 DVD-R 实际的 2,295,104 多 3,392，使外径偏大约 0.035 mm。已修正为实际值。
-- 已刻录且没有文件系统的光盘，会因无法取得独占锁而打开失败（0xE00002D5）。现在改读 `/dev/rdiskN` 并启用 `F_NOCACHE`，无需独占访问。
+- On macOS, some USB drives (such as the LG GUD1N) reject the MMC interface and cannot be opened. The app now falls back to the SCSITask user client.
+- The default range covered only 3%–85% of the disc, leaving about 340,000 outer sectors unmeasured. The range is now 2%–96% (25.29–56.91 mm), and the constant-pitch residual is about 2.9° peak to peak beyond 44 mm, with about 2.0° of variation at 25–31 mm too (one 56-rung run on one drive and one disc).
+- Preset export fitted ideal constant-pitch points rather than measurements, so the cubic coefficient always stayed near 0. The fit now uses the measured unwrapped angles directly, lowering the whole-disc residual RMS from 0.715° to 0.402°.
+- The default total sector count was 2,298,496, which is 3,392 more than a DVD-R's actual 2,295,104 and makes the outer diameter about 0.035 mm too large. It now holds the actual value.
+- Burned discs with no file system could not be opened because the exclusive lock was unavailable (0xE00002D5). Reads now go through `/dev/rdiskN` with `F_NOCACHE`, which needs no exclusive access.
 
 </details>
 
 <details>
-<summary><strong>刻图时踩到的问题</strong></summary>
+<summary><strong>Problems hit while burning images</strong></summary>
 
-- 暗像素以连续的 `0xA5` 填充时，光驱无法稳定写入。原图含大面积黑色时，激光长时间处于满占空比，触发写入功率校准保护，在进度约 15% 时报写入错误，光盘随之报废。
-- 反转底色不够用。线条较粗时，单个扇区内连续 `0xA5` 的占比可达 99.7%，光驱会丢失预刻槽寻迹并写出坏块，同时沿螺旋轨道向前跳过 179 个扇区。由于内外圈每扇区对应的圈数不同，跳轨后整幅图像会额外扭转约 2.4 圈。
-- 暗字节占比现在有上限（默认 65%），连续的暗字节会被打散，测试要求最长连续不超过 3 个。
+- Dark pixels were filled with continuous `0xA5`, which drives cannot sustain. With large black areas the laser stays at full duty cycle for too long, trips the write power calibration protection, and reports a write error at around 15%, ruining the disc.
+- Inverting the background is not enough either. With thick black lines, 99.7% of a sector is continuous `0xA5`, so the drive loses the pre-groove tracking, writes bad blocks, and jumps 179 sectors ahead along the spiral. Sectors span different fractions of a turn on the inner and outer tracks, so after the jump the whole image twists by about 2.4 extra turns.
+- The cap is 65% dark bytes by default with runs broken up; tests require runs of at most 3.
 
 </details>
 
-## 前人工作与致谢
+## Prior work and acknowledgements
 
-用读取计时测扇区角度并不是这里首创。[disc-probe](https://github.com/Ashley-QwQ/disc-probe) 的致谢整理了更早的工作：
+Measuring sector angles from read timing did not start here. The acknowledgements of [disc-probe](https://github.com/Ashley-QwQ/disc-probe) collect the earlier work:
 
-- 光盘防拷里的 DPM（Data Position Measurement）；
-- redump 论坛 2025 年关于用 FUA 重读同一扇区测一整圈时间的讨论；
-- 飞利浦专利 US7538787B2《在光盘上写入标签的方法》。
+- DPM (Data Position Measurement) in disc copy protection;
+- a 2025 redump forum discussion on timing a full turn by re-reading one sector with FUA;
+- Philips patent US7538787B2, a method of writing a label on an optical disc.
 
-本项目建立在这些开源工作之上：
+This project builds on these open source works:
 
-- [disc-probe](https://github.com/Ashley-QwQ/disc-probe)（GPL-3.0-or-later）：读取计时标定的开源实现。Discratcher 的逐级测量、主轴稳定判断和部分常量参考了它的实现。
-- [discprobe-macos](https://github.com/NaiveTomcat/discprobe-macos)（GPLv3）：disc-probe 的 macOS 移植。它的公开数据用作本项目的测试对照。
-- [DiscImageStudio](https://github.com/JiaFeiMiao-K-Cat/DiscImageStudio)（GPL-3.0-or-later）：数据面刻图的螺旋模型和编码参考了它。
+- [disc-probe](https://github.com/Ashley-QwQ/disc-probe) (GPL-3.0-or-later): the open source implementation of read-timing calibration. Discratcher's step-by-step measurement, spindle settling and some constants draw on it.
+- [discprobe-macos](https://github.com/NaiveTomcat/discprobe-macos) (GPLv3): the macOS port of disc-probe. Its public data serves as a test reference here.
+- [DiscImageStudio](https://github.com/JiaFeiMiao-K-Cat/DiscImageStudio) (GPL-3.0-or-later): the spiral model and encoding for data-side images draw on it.
 
-感谢这些项目的作者，也感谢向它们报告实测结果的用户。
+Thanks to the authors of these projects, and to everyone who reported measurements to them.
 
-## 许可
+## License
 
 Copyright (C) 2026 Yigu Wang
 
-本程序是自由软件：你可以按照自由软件基金会发布的 GNU 通用公共许可证（第 3 版，或任何更新的版本）重新发布和修改它。发布本程序是希望它有用，但不提供任何担保，包括适销性或特定用途适用性的隐含担保。详见 [LICENSE](LICENSE) 和 [NOTICE](NOTICE)。SPDX：`GPL-3.0-or-later`。
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY, without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) and [NOTICE](NOTICE). SPDX: `GPL-3.0-or-later`.
 
 ## Star History
 
