@@ -4,3 +4,6 @@ dist/
 *.iso
 .DS_Store
 src-tauri/gen/
+/docs/video
+/reports
+/research_notes

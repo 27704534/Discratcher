@@ -75,7 +75,7 @@
 </template>
 
 <script setup lang="ts">
-import { mdiArrowLeft, mdiArrowUpCircleOutline, mdiPlus, mdiClose, mdiCloseBoxOutline, mdiContentSaveOutline, mdiEject, mdiExportVariant, mdiFire, mdiFolderOpenOutline, mdiGithub, mdiHomeOutline, mdiImageEditOutline, mdiImagePlusOutline, mdiMagnify, mdiMessageAlertOutline, mdiRulerSquareCompass, mdiTrashCanOutline, mdiTuneVariant, mdiWindowMaximize, mdiWindowMinimize, mdiWindowRestore } from '@mdi/js'
+import { mdiArrowLeft, mdiArrowUpCircleOutline, mdiPlus, mdiClose, mdiCloseBoxOutline, mdiContentSaveOutline, mdiEject, mdiExportVariant, mdiFire, mdiFlowerOutline, mdiFolderOpenOutline, mdiGithub, mdiHomeOutline, mdiImageEditOutline, mdiImagePlusOutline, mdiMagnify, mdiMessageAlertOutline, mdiRulerSquareCompass, mdiTrashCanOutline, mdiTuneVariant, mdiWindowMaximize, mdiWindowMinimize, mdiWindowRestore } from '@mdi/js'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { call, isWindowMaximized, openInBrowser, windowControl } from '../api'
 import { labelOf, REPOSITORY_URL } from '../catalog'
@@ -257,6 +257,11 @@ const menus = computed<Menu[]>(() => [
           { key: 'mockJob', title: 'Mock job', icon: mdiFire, disabled: !!s.job, run: () => startMockJob() },
           { key: 'mockFail', title: 'Mock job that fails', icon: mdiFire, disabled: !!s.job, run: () => startMockJob(true) },
           { key: 'pose', title: 'Disc pose…', icon: mdiTuneVariant, run: () => (poseTuner.open = true) },
+          // The seen keys must match ThanksPrompt's seenKey.
+          { key: 'thanksReset', title: 'Reset thanks prompt', icon: mdiFlowerOutline, run: () => {
+            for (const k of Object.keys(localStorage)) if (k.startsWith('discratcher.thanks.')) localStorage.removeItem(k)
+            notifySuccess('Thanks prompt reset: it shows again on next launch')
+          } },
         ],
       }]
     : []),

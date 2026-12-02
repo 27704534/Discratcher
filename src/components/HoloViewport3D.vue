@@ -25,7 +25,6 @@
 
 <script setup lang="ts">
 import {
-  AdditiveBlending,
   AmbientLight,
   BufferGeometry,
   CircleGeometry,
@@ -59,8 +58,6 @@ import {
   ShaderMaterial,
   LinearSRGBColorSpace,
   ShadowMaterial,
-  SphereGeometry,
-  Uint16BufferAttribute,
   Uint32BufferAttribute,
   Vector2,
   Vector3,
@@ -83,6 +80,7 @@ import {
 } from '../holo/constants'
 import { createAxesGizmo } from '../holo/axesGizmo'
 import { createEyeCamera, type EyeCamera } from '../holo/eyeCamera'
+import { createLampModel, type LampModel } from '../holo/lampModel'
 import { createFlatPictures } from '../holo/flatPictures'
 import { createSimulatedDisc, type SimulatedDisc, type SimulatedLook } from '../holo/simulatedDisc'
 import { sampleMotion } from '../holo/motion'
@@ -212,7 +210,6 @@ const GIZMO_ALL_SIZES: Record<SingleGizmoMode, number> = {
 }
 const CAMERA_FOV_DEG = 32
 const CAMERA_VIEW_DIST_MM = 275
-const LAMP_CONE_SEGMENTS = 96
 const LIGHT_FADE_MS = 200
 
 const host = ref<HTMLElement | null>(null)
@@ -248,8 +245,8 @@ const positionGroups = new Map<string, Group>()
 let markers: Group | null = null
 /** The angle at the top as drawn, easing to the current position's. */
 let shownPhi = 0
+let lamp: LampModel | null = null
 let lampMesh: Mesh | null = null
-let lampCone: Mesh<BufferGeometry, ShaderMaterial> | null = null
 let lightFade = 0
 let eyeCamera: EyeCamera | null = null
 let eyeFade = 0
@@ -709,78 +706,24 @@ function syncObjects() {
 /** The lamp and the soft oblique cone of light it casts onto the disc. */
 function buildLamp() {
   if (!scene) return
-  lampMesh = new Mesh(new SphereGeometry(7, 24, 16), tint(new MeshBasicMaterial(), '--oc-3d-lamp'))
+  lamp = createLampModel()
+  lampMesh = lamp.mesh
   lampMesh.userData.objectId = LAMP_ID
-
-  // Vertex 0 is the apex at the lamp (along = 0); vertices 1..N are the disc outer circle (along = 1).
-  const positions = new Float32Array((LAMP_CONE_SEGMENTS + 1) * 3)
-  const along = new Float32Array(LAMP_CONE_SEGMENTS + 1)
-  const indices = new Uint16Array(LAMP_CONE_SEGMENTS * 3)
-  for (let i = 0; i < LAMP_CONE_SEGMENTS; i++) {
-    along[i + 1] = 1
-    indices[i * 3] = 0
-    indices[i * 3 + 1] = i + 1
-    indices[i * 3 + 2] = ((i + 1) % LAMP_CONE_SEGMENTS) + 1
-  }
-  const coneGeo = new BufferGeometry()
-  coneGeo.setAttribute('position', new Float32BufferAttribute(positions, 3))
-  coneGeo.setAttribute('along', new Float32BufferAttribute(along, 1))
-  coneGeo.setIndex(new Uint16BufferAttribute(indices, 1))
-
   lightFade = props.showLight ? 1 : 0
-  const coneMat = new ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    blending: AdditiveBlending,
-    side: DoubleSide,
-    uniforms: {
-      fade: { value: lightFade },
-    },
-    vertexShader: `
-      attribute float along;
-      varying float vAlong;
-      void main() {
-        vAlong = along;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: `
-      uniform float fade;
-      varying float vAlong;
-      void main() {
-        float f = fade * fade * (3.0 - 2.0 * fade);
-        float alpha = mix(0.02, 0.10, vAlong) * f;
-        gl_FragColor = vec4(1.0, 0.953, 0.839, alpha);
-      }
-    `,
-  })
-  lampCone = new Mesh(coneGeo, coneMat)
-  lampCone.renderOrder = 11
-  lampCone.raycast = () => {}
-  lampCone.visible = lightFade > 0
-
-  scene.add(lampMesh, lampCone)
+  lamp.fade(lightFade)
+  scene.add(lamp.mesh, lamp.cone)
   syncLamp()
 }
 
 function syncLamp() {
-  if (!lampMesh || !lampCone) return
+  if (!lamp || !lampMesh) return
   if (!(gizmoDragging && activeGizmo?.object === lampMesh)) lampMesh.position.set(...props.lampMm)
-  const pos = lampCone.geometry.getAttribute('position') as Float32BufferAttribute
-  const at = lampMesh.position
-  pos.setXYZ(0, at.x, at.y, at.z)
-  const r = props.outerRadiusMm
-  for (let i = 0; i < LAMP_CONE_SEGMENTS; i++) {
-    const a = (i / LAMP_CONE_SEGMENTS) * Math.PI * 2
-    pos.setXYZ(i + 1, Math.cos(a) * r, Math.sin(a) * r, 0)
-  }
-  pos.needsUpdate = true
-  lampCone.geometry.computeBoundingSphere()
+  lamp.aim(lampMesh.position, props.outerRadiusMm)
 }
 
 /** Fade the light cone in or out over LIGHT_FADE_MS, hiding it once fully transparent. */
 function stepLightFade(dtMs: number) {
-  if (!lampCone) return
+  if (!lamp) return
   const target = props.showLight ? 1 : 0
   if (lightFade !== target) {
     if (reducedMotion) {
@@ -789,9 +732,8 @@ function stepLightFade(dtMs: number) {
       const step = dtMs / LIGHT_FADE_MS
       lightFade = lightFade < target ? Math.min(target, lightFade + step) : Math.max(target, lightFade - step)
     }
-    lampCone.material.uniforms.fade.value = lightFade
   }
-  lampCone.visible = lightFade > 0
+  lamp.fade(lightFade)
 }
 
 /** The eye's camera, faded in or out over LIGHT_FADE_MS as the lamp's cone is. */
@@ -1987,14 +1929,9 @@ onBeforeUnmount(() => {
     dropDot.geometry.dispose()
     ;(dropDot.material as MeshBasicMaterial).dispose()
   }
-  if (lampMesh) {
-    lampMesh.geometry.dispose()
-    ;(lampMesh.material as MeshBasicMaterial).dispose()
-  }
-  if (lampCone) {
-    lampCone.geometry.dispose()
-    lampCone.material.dispose()
-  }
+  lamp?.dispose()
+  lamp = null
+  lampMesh = null
   renderer?.dispose()
   // dispose() keeps the WebGL context; WebKit allows only a few, and every hot reload or remount
   // would leak one until the page stalls.
@@ -2051,7 +1988,7 @@ function portraits(px: number, look: SimulatedLook | null): { design: HTMLCanvas
       target.dispose()
     }
   }
-  const helpers = [usabilityMesh, markers, lampMesh, lampCone, eyeCamera?.group, dropLine, dropDot, pictureFrame?.root, ...gizmoList().map((g) => g.getHelper())]
+  const helpers = [usabilityMesh, markers, lampMesh, lamp?.cone, eyeCamera?.group, dropLine, dropDot, pictureFrame?.root, ...gizmoList().map((g) => g.getHelper())]
   const shown = helpers.map((o) => o?.visible ?? false)
   const clear = renderer.getClearColor(new Color())
   const clearAlpha = renderer.getClearAlpha()

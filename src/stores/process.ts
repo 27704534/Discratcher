@@ -7,6 +7,7 @@ import { notifySuccess } from '../notices'
 import { removeTask, setTask } from '../tasks'
 import type { BurnProgress, CarveProgress, DiscGeometryPreset } from '../types'
 import type { HoloMode } from '../holo/scene'
+import type { Vec3 } from '../holo/constants'
 import { canBurn } from '../disc'
 import { useStudio } from './studio'
 
@@ -38,6 +39,15 @@ export interface ProcessRedo {
   run: () => void
 }
 
+/** How a burned hologram is looked at: the lighting and eye it was solved for, and how the disc moves. */
+export interface ViewingSetup {
+  mode: HoloMode
+  /** How far to tilt the disc either way in transform mode, degrees. */
+  tiltDeg: number
+  lampMm: Vec3
+  distanceMm: number
+}
+
 export interface ProcessRequest {
   title: Text
   note: Text
@@ -62,10 +72,8 @@ export interface ProcessRequest {
   onDone?: () => void
   /** The step that writes the composition: as it runs, the picture appears on the disc. */
   revealStep?: number
-  /** Show the hologram phone-light viewing diagram on the burn screen. */
-  viewingGuide?: boolean | HoloMode
-  /** How far to tilt the disc either way, for a transform-mode guide, degrees. */
-  viewingTiltDeg?: number
+  /** Show how to look at the burned hologram on the burn screen. */
+  viewing?: ViewingSetup
 }
 
 export interface BurnPlan {
@@ -81,10 +89,8 @@ export interface BurnPlan {
   onDone?: () => void
   /** Show the composition growing on the disc while it burns. */
   reveal?: boolean
-  /** Show the hologram phone-light viewing diagram on the burn screen. */
-  viewingGuide?: boolean | HoloMode
-  /** How far to tilt the disc either way, for a transform-mode guide, degrees. */
-  viewingTiltDeg?: number
+  /** Show how to look at the burned hologram on the burn screen. */
+  viewing?: ViewingSetup
   /** Work on the burned disc that belongs to the same job, such as measuring it. */
   after?: ProcessStep[]
   doneMessage?: Text
@@ -258,8 +264,7 @@ export const useProcess = defineStore('process', () => {
       shareable: plan.shareable,
       onBurned: plan.onBurned,
       revealStep: plan.reveal ? steps.indexOf(writeStep) : undefined,
-      viewingGuide: plan.viewingGuide,
-      viewingTiltDeg: plan.viewingTiltDeg,
+      viewing: plan.viewing,
       restep,
       cleanup: () => (path ? call('remove_cached_iso', { path }) : Promise.resolve()),
       steps,

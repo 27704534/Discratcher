@@ -4,7 +4,7 @@
       <h1>{{ say(r.title) }}</h1>
       <p v-if="say(r.note)" class="lede">{{ say(r.note) }}</p>
 
-      <HoloViewingGuide v-if="r.viewingGuide" :mode="r.viewingGuide === 'transform' ? 'transform' : 'real'" :tilt-deg="r.viewingTiltDeg" />
+      <HoloViewingGuide v-if="r.viewing" v-bind="r.viewing" />
 
       <template v-if="p.status === 'confirm'">
         <DrivePicker />

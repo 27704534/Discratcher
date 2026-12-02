@@ -161,11 +161,11 @@ function nameRings(s: Sheet, names: string[], outerMm: number) {
 /** Discratcher's D (components/BrandMark.vue): a bar and half a disc, in a 466 by 600 box. */
 const MARK_BAR = 'M56 0H126A14 14 0 0 1 140 14V586A14 14 0 0 1 126 600H56A56 56 0 0 1 0 544V56A56 56 0 0 1 56 0Z'
 const MARK_DISC = 'M160 14A14 14 0 0 1 174 0.33A300 300 0 0 1 174 599.67A14 14 0 0 1 160 586V364A64 64 0 0 0 160 236Z'
-/** Where the app signs the disc: inside the wreath at 9 o'clock, where the ponds leave room. */
+/** Where the app signs the disc: inside the wreath at 6 o'clock, where the ponds leave room. */
 const SIGN_MM = 27.3
-const SIGN_DEG = 270
+const SIGN_DEG = 180
 
-/** The D and the app's name, small, along the circle inside the wreath, reading up the left side. */
+/** The D and the app's name, small, along the circle inside the wreath, right side up at the bottom. */
 function signature(s: Sheet) {
   const { g, px, at } = s
   const height = 1.9 * px
@@ -174,21 +174,22 @@ function signature(s: Sheet) {
   const markW = (height * 466) / 600
   const gap = height * 0.35
   const rPx = SIGN_MM * px
-  const total = markW + gap + g.measureText(name).width
-  // Clockwise from the start: the D first, then the name.
-  const start = SIGN_DEG - ((total / 2 / rPx) * 180) / Math.PI
-  const markDeg = start + ((markW / 2 / rPx) * 180) / Math.PI
+  const nameW = g.measureText(name).width
+  const total = markW + gap + nameW
+  // Anticlockwise from the start, the right way up at the bottom: the D first, on the left.
+  const start = SIGN_DEG + ((total / 2 / rPx) * 180) / Math.PI
+  const markDeg = start - ((markW / 2 / rPx) * 180) / Math.PI
   const [x, y] = at(SIGN_MM, markDeg)
   g.save()
   g.translate(x, y)
-  g.rotate(rad(markDeg))
+  g.rotate(rad(markDeg + 180))
   g.scale(height / 600, height / 600)
   g.translate(-233, -300)
   g.fill(new Path2D(MARK_BAR))
   g.fill(new Path2D(MARK_DISC))
   g.restore()
-  const textDeg = start + (((markW + gap + g.measureText(name).width / 2) / rPx) * 180) / Math.PI
-  arcText(s, name, SIGN_MM, textDeg, { sizeMm: 1.9, weight: 600 })
+  const textDeg = start - (((markW + gap + nameW / 2) / rPx) * 180) / Math.PI
+  arcText(s, name, SIGN_MM, textDeg, { sizeMm: 1.9, weight: 600, topsIn: true })
 }
 
 /** The wreath round the hub: two branches meeting at top and bottom, every node with both its leaves, side shoots, tendrils and berries. */

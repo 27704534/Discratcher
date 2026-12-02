@@ -2608,6 +2608,8 @@ const sceneText = (sc: HoloScene) => JSON.stringify(cloneScene(sc))
 const markSaved = () => (savedScene.value = sceneText(scene.value))
 /** Changed since last saved, opened or started from a template. */
 const dirty = computed(() => sceneText(scene.value) !== savedScene.value)
+// Nothing is open at the start: the empty scene is the baseline, not an unsaved change.
+markSaved()
 /** The name given to a design not yet saved: the save dialog starts from it. */
 const draftName = ref('')
 const designName = computed(() => (designDir.value ? fileName(designDir.value) : draftName.value || t('holo.untitled')))
@@ -3361,8 +3363,7 @@ function burnDesign() {
     note,
     fileName: 'holo.iso',
     prepareLabel: () => t('holo.compose'),
-    viewingGuide: guidePos ? lookOf(guidePos).mode : false,
-    viewingTiltDeg: guidePos ? lookOf(guidePos).tiltDeg : DEFAULT_TRANSFORM_TILT_DEG,
+    viewing: guidePos ? { ...lookOf(guidePos), lampMm: [...opts.lampMm] as Vec3, distanceMm: opts.distanceMm } : undefined,
     prepare: build,
   })
 }
