@@ -231,10 +231,7 @@ fn native_list(force: bool) -> Vec<OpticalDriveInfo> {
         linux::list()
     };
     #[cfg(target_os = "windows")]
-    return {
-        let _ = force;
-        windows::list()
-    };
+    return windows::list(force);
     #[allow(unreachable_code)]
     Vec::new()
 }

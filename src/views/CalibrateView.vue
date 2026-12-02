@@ -171,7 +171,7 @@ async function waitForDisc(step: StepContext) {
     if (kind === 'calibration') return
     if (kind === 'other' || kind === 'unsupported') throw t('cal.notCalDisc')
     const waited = Date.now() - began
-    if (kind === 'unreadable' && waited > UNREADABLE_MS) throw t('cal.burnedUnreadable')
+    if ((kind === 'unreadable' || kind === 'blank') && waited > UNREADABLE_MS) throw t('cal.burnedUnreadable')
     // Only a disc gone for longer than the drive's own settling was really ejected.
     const waiting = kind === 'none' && waited > SETTLE_MS ? 'cal.reinsert' : 'cal.waitDisc'
     step.report(null, () => t(waiting))

@@ -567,7 +567,7 @@ static REPORTS: Mutex<Vec<(String, OpticalDriveInfo)>> = Mutex::new(Vec::new());
 /// Every optical drive on the machine, with whatever is in it. Device numbers can
 /// have gaps and a drive without a disc has no letter at all, so the names are
 /// walked rather than the volumes.
-pub fn list() -> Vec<OpticalDriveInfo> {
+pub fn list(force: bool) -> Vec<OpticalDriveInfo> {
     let mut reports = match REPORTS.lock() {
         Ok(r) => r,
         Err(e) => e.into_inner(),
@@ -577,10 +577,10 @@ pub fn list() -> Vec<OpticalDriveInfo> {
         let id = format!("{DEVICE_PREFIX}{i}");
         let Ok(mut d) = open_handle(&id, DEVICE_ACCESS) else { continue };
         let slot = reports.iter().position(|(key, _)| *key == id);
-        let cached = slot.map(|s| reports[s].1.clone());
+        let cached = if force { None } else { slot.map(|s| reports[s].1.clone()) };
         // Only a change is worth a full probe: everything else would just wake the drive.
         let info = match (d.media_event(), cached) {
-            (MediaEvent::Unchanged, Some(info)) => info,
+            (MediaEvent::Unchanged, Some(info)) if info.media_present => info,
             (MediaEvent::Absent, Some(info)) if !info.media_present => info,
             _ => {
                 let info = d.info(&id);
@@ -608,7 +608,7 @@ mod tests {
         if std::env::var("DISC_HW").is_err() {
             return;
         }
-        let drives = list();
+        let drives = list(true);
         assert!(!drives.is_empty(), "没有找到光驱");
         let d = &drives[0];
         eprintln!("{d:#?}");

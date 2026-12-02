@@ -745,13 +745,20 @@ pub fn burn(
     }
 
     let wide: Vec<u16> = iso.encode_utf16().chain(std::iter::once(0)).collect();
-    let mut stream: *mut c_void = null_mut();
-    let hr = unsafe { SHCreateStreamOnFileEx(wide.as_ptr(), 0, 0x80, 0, null_mut(), &mut stream) };
-    if hr < 0 || stream.is_null() {
+    let mut stream_ptr: *mut c_void = null_mut();
+    let hr = unsafe { SHCreateStreamOnFileEx(wide.as_ptr(), 0, 0x80, 0, null_mut(), &mut stream_ptr) };
+    if hr < 0 || stream_ptr.is_null() {
         return Err(format!("无法打开镜像 (0x{:08X})", hr as u32));
     }
+    // SHCreateStreamOnFileEx returns an owning IStream (refcount = 1); Object::drop
+    // releases it via IUnknown::Release (vtable slot 2) so calibration.iso is not locked.
+    let stream = Object(stream_ptr);
 
-    let reached = Arc::new(Reached { action: (-1).into(), ..Default::default() });
+    let reached = Arc::new(Reached {
+        action: (-1).into(),
+        last_lba: (-1).into(),
+        sectors: 0.into(),
+    });
     let sink = Box::into_raw(Sink::new(reporter.clone(), reached.clone()));
     advice(&format, unsafe { &*sink })?;
 
@@ -771,7 +778,7 @@ pub fn burn(
     };
 
     trace("write: begin");
-    let written = shared.call("Write", vec![Variant::from_unknown(stream)]);
+    let written = shared.call("Write", vec![Variant::from_unknown(stream.0)]);
     trace("write: returned");
     stop.store(true, Ordering::Relaxed);
     let _ = watcher.join();
@@ -856,8 +863,9 @@ pub fn probe_burn_setup(drive: &str, iso: &str, speed: u8) -> Result<String, Str
     let media_ok = bool_of(format.call("IsCurrentMediaSupported", vec![Variant::from_unknown(recorder.0)]).map_err(|e| format!("is media supported: {e}"))?).unwrap_or(false);
     trace("setup: stream");
     let wide: Vec<u16> = iso.encode_utf16().chain(std::iter::once(0)).collect();
-    let mut stream: *mut c_void = null_mut();
-    let hr = unsafe { SHCreateStreamOnFileEx(wide.as_ptr(), 0, 0x80, 0, null_mut(), &mut stream) };
+    let mut stream_ptr: *mut c_void = null_mut();
+    let hr = unsafe { SHCreateStreamOnFileEx(wide.as_ptr(), 0, 0x80, 0, null_mut(), &mut stream_ptr) };
+    let _stream = (hr >= 0 && !stream_ptr.is_null()).then(|| Object(stream_ptr));
     trace("setup: advice");
     let sink = Box::into_raw(Sink::new(Arc::new(|_p: f64, _a: &str| {}), Arc::default()));
     let events = advice(&format, unsafe { &*sink });

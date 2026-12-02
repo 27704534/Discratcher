@@ -247,7 +247,17 @@ pub fn run_ladder(
             let Some(l) = pick_next(&grid, &points, &rejected, model.as_ref(), reference, media) else { break };
             l
         };
-        on_status(&format!("第 {} / {} 阶", rows.len() + 1, cfg.max_targets));
+        if rejected.is_empty() {
+            on_status(&format!("第 {} / {} 阶", rows.len() + 1, cfg.max_targets));
+        } else {
+            on_status(&format!(
+                "第 {} / {} 阶（已跳过 {} / {} 处）",
+                rows.len() + 1,
+                cfg.max_targets,
+                rejected.len(),
+                cfg.max_targets,
+            ));
+        }
         let m = match s.measure(reference, lba, cfg.reps) {
             Ok(m) => m,
             Err(e) if e == "已取消" => return Err(e),
