@@ -29,6 +29,16 @@
   <sub>Left: the preview in the app. Right: the result after a single automatic calibration.</sub>
 </p>
 
+<p align="center">
+  <a href="https://github.com/POPCORNBOOM/Discratcher/releases/latest/download/Discratcher_macOS_AppleSilicon.dmg"><img src="docs/download/macos-arm.en.svg" alt="Download for macOS on Apple silicon" width="200"></a>
+  <a href="https://github.com/POPCORNBOOM/Discratcher/releases/latest/download/Discratcher_macOS_Intel.dmg"><img src="docs/download/macos-intel.en.svg" alt="Download for macOS on Intel" width="200"></a>
+  <a href="https://github.com/POPCORNBOOM/Discratcher/releases/latest/download/Discratcher_Windows_x64-setup.exe"><img src="docs/download/windows.en.svg" alt="Download for Windows" width="200"></a>
+  <a href="https://github.com/POPCORNBOOM/Discratcher/releases/latest/download/Discratcher_Linux_amd64.AppImage"><img src="docs/download/linux.en.svg" alt="Download the Linux AppImage" width="200"></a>
+</p>
+<p align="center">
+  <sub>Other formats (deb, rpm, msi) are on the <a href="https://github.com/POPCORNBOOM/Discratcher/releases/latest">latest release</a>.</sub>
+</p>
+
 > [!NOTE]
 > Discratcher is at an early stage and **supports DVD and CD-R (CD-R patterns come out faint)**. Blu-ray is not supported yet. The combinations tested so far are under [Platform support](#platform-support), and [issues](https://github.com/POPCORNBOOM/Discratcher/issues) are welcome. For CDs the more mature choice is [DiscImageStudio](https://github.com/JiaFeiMiao-K-Cat/DiscImageStudio).
 

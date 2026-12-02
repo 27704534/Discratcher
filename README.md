@@ -29,6 +29,16 @@
   <sub>左：软件里的预览。右：单次自动标定后刻录的结果。</sub>
 </p>
 
+<p align="center">
+  <a href="https://github.com/POPCORNBOOM/Discratcher/releases/latest/download/Discratcher_macOS_AppleSilicon.dmg"><img src="docs/download/macos-arm.zh.svg" alt="下载 macOS Apple 芯片版" width="200"></a>
+  <a href="https://github.com/POPCORNBOOM/Discratcher/releases/latest/download/Discratcher_macOS_Intel.dmg"><img src="docs/download/macos-intel.zh.svg" alt="下载 macOS Intel 版" width="200"></a>
+  <a href="https://github.com/POPCORNBOOM/Discratcher/releases/latest/download/Discratcher_Windows_x64-setup.exe"><img src="docs/download/windows.zh.svg" alt="下载 Windows 版" width="200"></a>
+  <a href="https://github.com/POPCORNBOOM/Discratcher/releases/latest/download/Discratcher_Linux_amd64.AppImage"><img src="docs/download/linux.zh.svg" alt="下载 Linux AppImage" width="200"></a>
+</p>
+<p align="center">
+  <sub>deb、rpm、msi 等其他格式见 <a href="https://github.com/POPCORNBOOM/Discratcher/releases/latest">最新版本</a>。</sub>
+</p>
+
 > [!NOTE]
 > Discratcher 还在早期阶段，目前**支持 DVD 和 CD-R（CD-R 图案偏浅）**，暂不支持蓝光。实测过的组合见下方[支持情况](#平台支持)，遇到问题欢迎[提 Issue](https://github.com/POPCORNBOOM/Discratcher/issues)。CD 更成熟的选择是 [DiscImageStudio](https://github.com/JiaFeiMiao-K-Cat/DiscImageStudio)。
 

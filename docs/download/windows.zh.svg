@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="56" viewBox="0 0 200 56" role="img" aria-label="下载 Windows 64 位安装程序">
+  <style>
+    .bg { fill: #ffffff; stroke: #e4e2ec; }
+    .ink { fill: #1d1b24; }
+    .muted { fill: #6e6a7c; }
+    .accent { fill: #9045f9; }
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #16151b; stroke: #2c2a35; }
+      .ink { fill: #f2f0f7; }
+      .muted { fill: #9a96a8; }
+    }
+  </style>
+  <rect class="bg" x="0.5" y="0.5" width="199" height="55" rx="12"/>
+  <path class="accent" transform="translate(16 16)" d="M3,12V6.75L9,5.43V11.91L3,12M20,3V11.75L10,11.9V5.21L20,3M3,13L9,13.09V19.9L3,18.75V13M20,13.25V22L10,20.09V13.1L20,13.25Z"/>
+  <text class="ink" x="52" y="25" font-size="14" font-weight="600">Windows</text>
+  <text class="muted" x="52" y="42" font-size="12">64 位安装程序</text>
+  <path class="muted" transform="translate(164 18) scale(0.833)" d="M5,20H19V18H5M19,9H15V3H9V9H5L12,16L19,9Z"/>
+</svg>

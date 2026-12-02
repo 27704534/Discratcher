@@ -126,4 +126,12 @@ jobs:
           jq --rawfile notes notes.md --argjson by "$by" '.notes = $notes | if $by == {} then . else .notesByLocale = $by end' latest.json > notes.json
           mv notes.json latest.json
           gh release upload "$tag" latest.json --clobber
+          # Copies under names without the version, so the README can link to
+          # releases/latest/download/<name> and always get the newest build.
+          gh release download "$tag" --dir dl --pattern '*_aarch64.dmg' --pattern '*_x64.dmg' --pattern '*_x64-setup.exe' --pattern '*_amd64.AppImage'
+          cp dl/*_aarch64.dmg Discratcher_macOS_AppleSilicon.dmg
+          cp dl/*_x64.dmg Discratcher_macOS_Intel.dmg
+          cp dl/*_x64-setup.exe Discratcher_Windows_x64-setup.exe
+          cp dl/*_amd64.AppImage Discratcher_Linux_amd64.AppImage
+          gh release upload "$tag" Discratcher_macOS_AppleSilicon.dmg Discratcher_macOS_Intel.dmg Discratcher_Windows_x64-setup.exe Discratcher_Linux_amd64.AppImage --clobber
           gh release edit "$tag" --draft=false --latest --notes-file page.md
