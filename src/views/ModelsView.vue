@@ -67,10 +67,12 @@
 
       <div class="fallback">
         <span class="grow small muted">{{ t('models.fallback') }}</span>
+        <UiButton variant="ghost" :icon="mdiFileImportOutline" @click="importing = true">{{ t('import.open') }}</UiButton>
         <UiButton :variant="settled && !rows.length ? 'solid' : 'soft'" :icon="mdiDiscPlayer" @click="calibrate">{{ t('models.local') }}</UiButton>
       </div>
     </div>
 
+    <ImportPresetDialog v-if="importing" :code="query" @close="importing = false" />
     <ContributeDialog v-if="shareTarget" :preset="shareTarget" @close="shareTarget = null" />
     <UiDialog v-if="editTarget" :title="t('models.edit')" @close="editTarget = null">
       <label class="field">
@@ -98,12 +100,13 @@
 </template>
 
 <script setup lang="ts">
-import { mdiAlertOutline, mdiCheckCircleOutline, mdiDotsHorizontal, mdiCloudOutline, mdiDiscPlayer, mdiDownload, mdiExportVariant, mdiHarddisk, mdiInformationOutline, mdiOpenInNew, mdiPencilOutline, mdiRefresh, mdiShareVariantOutline, mdiStar, mdiTrashCanOutline } from '@mdi/js'
+import { mdiAlertOutline, mdiCheckCircleOutline, mdiDotsHorizontal, mdiCloudOutline, mdiDiscPlayer, mdiDownload, mdiExportVariant, mdiFileImportOutline, mdiHarddisk, mdiInformationOutline, mdiOpenInNew, mdiPencilOutline, mdiRefresh, mdiShareVariantOutline, mdiStar, mdiTrashCanOutline } from '@mdi/js'
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { call, loadIndex, loadPreset, openInBrowser, pickDataPath } from '../api'
 import { byRating, issueOf, issueUrl, labelOf, matches, sharedAs, sizeCm, sizeLabel, type CatalogEntry, type Rating } from '../catalog'
 import ContributeDialog from '../components/ContributeDialog.vue'
 import DiscColorField from '../components/DiscColorField.vue'
+import ImportPresetDialog from '../components/ImportPresetDialog.vue'
 import UiDialog from '../components/UiDialog.vue'
 import UiButton from '../components/UiButton.vue'
 import UiAdvanced from '../components/UiAdvanced.vue'
@@ -186,6 +189,7 @@ const offline = ref(false)
 const saving = ref('')
 /** The page's column, where rows are found to glide between the lists. */
 const list = ref<HTMLElement | null>(null)
+const importing = ref(false)
 const shareTarget = ref<DiscGeometryPreset | null>(null)
 const deleteTarget = ref<DiscGeometryPreset | null>(null)
 const editTarget = ref<DiscGeometryPreset | null>(null)

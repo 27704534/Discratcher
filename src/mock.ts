@@ -147,6 +147,16 @@ export async function call(cmd: string, a: Record<string, any>): Promise<unknown
     case 'save_preset': saved = [...saved.filter((p) => p.id !== a.preset.id), a.preset]; return null
     case 'delete_preset': saved = saved.filter((p) => p.id !== a.id); return null
     case 'export_preset': globalThis.__mockExported = a.path; return null
+    case 'read_preset_file': return [
+      { name: 'CMC MAG. AM3 (56-rung Full-Span Cubic)', preset: { ...demo, id: '', stamperCode: '', mediaId: '', driveModel: '', createdAt: '' } },
+      { name: 'Ritek F1', preset: { ...demo, id: '', stamperCode: '', mediaId: '', driveModel: '', createdAt: '', innerRadiusMm: 24.0631, outerRadiusMm: 58.1981, pitchLinear: 0, pitchQuadratic: 0, pitchCubic: 0, basePitchUm: 0.7453 } },
+    ]
+    case 'complete_preset': {
+      const p = a.preset
+      if (![p.innerRadiusMm, p.outerRadiusMm, p.channelBitLengthNm, p.pitchLinear, p.pitchQuadratic, p.pitchCubic].every(Number.isFinite) || !(p.totalSectors > 0)) throw '参数不完整，请填写全部数值'
+      if (!(p.outerRadiusMm > p.innerRadiusMm)) throw '参数无法构成有效的螺旋轨道，请检查半径和轨距系数'
+      return { ...p, basePitchUm: p.basePitchUm || 0.74 }
+    }
     case 'analyze_artwork':
       return { width: 2048, height: String(a.imagePath).includes('wide') ? 1024 : 2048, darkRatio: 0.41, suggestInvert: true, maxBlackRunPx: 86, thumbnail: disc(256, 30) }
     case 'preview_texture': {

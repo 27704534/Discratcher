@@ -234,6 +234,11 @@ fn check_cd_layout(drive: &mut dyn TimedDrive, lba: u32) -> Result<(), String> {
 /// a DVD's data zone must also end before 58.5 mm, with some room for discs measured so
 /// far (24.17 mm and 57.88 mm on CMC MAG. AM3). CDs come in too many lengths for that.
 pub fn spec_problem(p: &DiscGeometryPreset) -> Option<String> {
+    out_of_spec(p).map(|why| format!("测出的{why}，测量可能出错了。请重新测量这张盘"))
+}
+
+/// Which value lies outside what this kind of disc can be, in words; None when all fit.
+pub fn out_of_spec(p: &DiscGeometryPreset) -> Option<String> {
     let [pitch, inner] = p.media.spec();
     let mut checks = vec![("轨距", p.base_pitch_um, pitch.0, pitch.1, "µm"), ("内圈半径", p.inner_radius_mm, inner.0, inner.1, "mm")];
     if p.media == Media::Dvd {
@@ -241,7 +246,7 @@ pub fn spec_problem(p: &DiscGeometryPreset) -> Option<String> {
     }
     let family = p.media.name();
     checks.iter().find(|(_, v, lo, hi, _)| !(lo..=hi).contains(&v)).map(|(name, v, lo, hi, unit)| {
-        format!("测出的{name}是 {v:.4} {unit}，超出 {family} 的范围（{lo}–{hi} {unit}），测量可能出错了。请重新测量这张盘")
+        format!("{name}是 {v:.4} {unit}，超出 {family} 的范围（{lo}–{hi} {unit}）")
     })
 }
 

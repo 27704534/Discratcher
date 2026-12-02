@@ -1,7 +1,7 @@
 //! Stamper geometry presets and the IPC shapes shared with the front end.
 
 use crate::media::Media;
-use crate::spiral::SpiralParams;
+use crate::spiral::{Spiral, SpiralParams};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -66,6 +66,122 @@ impl DiscGeometryPreset {
     }
 }
 
+/// A calibration found in a file written elsewhere, ready to be named and saved here.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportedPreset {
+    /// What the file calls it, for choosing among several.
+    pub name: String,
+    pub preset: DiscGeometryPreset,
+}
+
+/// A DVD preset as DiscImageStudio keeps it in `disc-presets.json`: the same spiral and
+/// pitch polynomial as ours, field for field. Its CD presets follow another model and are
+/// not read.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DisDvdPreset {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    display_name: String,
+    total_sectors: u32,
+    inner_radius_mm: f64,
+    outer_radius_mm: f64,
+    #[serde(default = "nominal_dvd_bit_nm")]
+    channel_bit_length_nm: f64,
+    #[serde(default)]
+    pitch_linear: f64,
+    #[serde(default)]
+    pitch_quadratic: f64,
+    #[serde(default)]
+    pitch_cubic: f64,
+}
+
+fn nominal_dvd_bit_nm() -> f64 {
+    133.3
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DisPresetFile {
+    dvd_presets: Vec<DisDvdPreset>,
+}
+
+impl DisDvdPreset {
+    fn into_imported(self) -> ImportedPreset {
+        let name = [self.display_name, self.id].into_iter().find(|s| !s.is_empty()).unwrap_or_default();
+        let preset = DiscGeometryPreset {
+            id: String::new(),
+            drive_model: String::new(),
+            media_id: String::new(),
+            stamper_code: String::new(),
+            brand: String::new(),
+            color: String::new(),
+            burned_at: String::new(),
+            media: Media::Dvd,
+            along_track_frames: None,
+            total_sectors: self.total_sectors,
+            channel_bit_length_nm: self.channel_bit_length_nm,
+            inner_radius_mm: self.inner_radius_mm,
+            outer_radius_mm: self.outer_radius_mm,
+            pitch_linear: self.pitch_linear,
+            pitch_quadratic: self.pitch_quadratic,
+            pitch_cubic: self.pitch_cubic,
+            base_pitch_um: 0.0,
+            // Nothing was measured here: no residual to report.
+            rms_residual_deg: 0.0,
+            measured_span_mm: (self.inner_radius_mm, self.outer_radius_mm),
+            created_at: String::new(),
+        };
+        ImportedPreset { name, preset }
+    }
+}
+
+/// Reads calibrations from JSON written elsewhere: one exported from Discratcher, one
+/// DiscImageStudio DVD preset, or a whole DiscImageStudio `disc-presets.json`. Each comes
+/// back checked, through [`complete`].
+pub fn parse_imported(text: &str) -> Result<Vec<ImportedPreset>, String> {
+    let found = if let Ok(p) = serde_json::from_str::<DiscGeometryPreset>(text) {
+        let name = [&p.stamper_code, &p.media_id].into_iter().find(|s| !s.is_empty()).cloned().unwrap_or_default();
+        vec![ImportedPreset { name, preset: p }]
+    } else if let Ok(f) = serde_json::from_str::<DisPresetFile>(text) {
+        f.dvd_presets.into_iter().map(DisDvdPreset::into_imported).collect()
+    } else if let Ok(p) = serde_json::from_str::<DisDvdPreset>(text) {
+        vec![p.into_imported()]
+    } else {
+        return Err("文件中没有可识别的标定参数。支持 Discratcher 导出的标定和 DiscImageStudio 的 DVD 预设".into());
+    };
+    if found.is_empty() {
+        return Err("文件中没有 DVD 预设".into());
+    }
+    found
+        .into_iter()
+        .map(|mut i| {
+            i.preset = complete(i.preset)?;
+            Ok(i)
+        })
+        .collect()
+}
+
+/// Checks geometry typed or read from elsewhere. A base pitch of 0 means not known yet:
+/// it is worked out from the spiral. A known one is kept, since the library recognises a
+/// shared calibration by it.
+pub fn complete(mut p: DiscGeometryPreset) -> Result<DiscGeometryPreset, String> {
+    let numbers = [p.channel_bit_length_nm, p.inner_radius_mm, p.outer_radius_mm, p.pitch_linear, p.pitch_quadratic, p.pitch_cubic];
+    if numbers.iter().any(|v| !v.is_finite()) || p.total_sectors == 0 {
+        return Err("参数不完整，请填写全部数值".into());
+    }
+    let spiral = Spiral::new(p.spiral_params()).map_err(|_| "参数无法构成有效的螺旋轨道，请检查半径和轨距系数".to_string())?;
+    if p.base_pitch_um <= 0.0 {
+        p.base_pitch_um = spiral.p0 * 1000.0;
+    }
+    if let Some(why) = crate::calib::disc_check::out_of_spec(&p) {
+        return Err(format!("{why}，请检查参数"));
+    }
+    Ok(p)
+}
+
 /// A CD-R shaped like the one disc-probe measured (24.84 mm, 1.5003 µm), for the tests.
 #[cfg(test)]
 pub(crate) fn cd_test_preset() -> DiscGeometryPreset {
@@ -111,5 +227,64 @@ pub fn reference_preset() -> DiscGeometryPreset {
         rms_residual_deg: 0.402,
         measured_span_mm: (25.292, 56.914),
         created_at: "2026-11-06T21:53:00+08:00".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The reference disc as DiscImageStudio lists it in `disc-presets.json`.
+    const DIS_FILE: &str = r#"{
+      "schemaVersion": 4,
+      "cdPresets": [],
+      "dvdPresets": [
+        {
+          "id": "discprobe-lg-cmc-mag-am3-56rung-cubic",
+          "displayName": "CMC MAG. AM3 (56-rung Full-Span Cubic)",
+          "totalSectors": 2295104,
+          "innerRadiusMm": 24.173325346,
+          "outerRadiusMm": 57.878686008,
+          "channelBitLengthNm": 133.3,
+          "pitchLinear": -1.85716e-05,
+          "pitchQuadratic": 0.0001191945,
+          "pitchCubic": -0.0001373621
+        },
+        { "id": "flat", "totalSectors": 2295104, "innerRadiusMm": 24.0631, "outerRadiusMm": 58.1981 }
+      ]
+    }"#;
+
+    #[test]
+    fn disc_image_studio_preset_reads_as_the_same_geometry() {
+        let found = parse_imported(DIS_FILE).unwrap();
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].name, "CMC MAG. AM3 (56-rung Full-Span Cubic)");
+        let (got, want) = (&found[0].preset, reference_preset());
+        assert_eq!(got.spiral_params(), want.spiral_params());
+        assert!((got.base_pitch_um - want.base_pitch_um).abs() < 1e-6, "{}", got.base_pitch_um);
+        assert_eq!(found[1].name, "flat");
+        assert_eq!(found[1].preset.channel_bit_length_nm, 133.3);
+    }
+
+    #[test]
+    fn one_preset_on_its_own_and_our_own_export_both_read() {
+        let one = r#"{"totalSectors":2295104,"innerRadiusMm":24.0631,"outerRadiusMm":58.1981,"channelBitLengthNm":133.3}"#;
+        assert_eq!(parse_imported(one).unwrap().len(), 1);
+        let ours = serde_json::to_string(&reference_preset()).unwrap();
+        let back = parse_imported(&ours).unwrap();
+        assert_eq!(back[0].preset, reference_preset());
+        assert_eq!(back[0].name, reference_preset().stamper_code);
+    }
+
+    #[test]
+    fn geometry_outside_a_dvd_is_refused() {
+        let wide = DIS_FILE.replace("24.0631,", "21.0,");
+        let err = parse_imported(&wide).unwrap_err();
+        assert!(err.contains("超出 DVD 的范围"), "{err}");
+        assert!(parse_imported("{}").is_err());
+        assert!(parse_imported(r#"{"dvdPresets":[]}"#).is_err());
+        let mut p = reference_preset();
+        p.outer_radius_mm = p.inner_radius_mm;
+        assert!(complete(p).is_err());
     }
 }

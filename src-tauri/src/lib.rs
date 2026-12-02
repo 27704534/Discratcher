@@ -127,6 +127,19 @@ fn export_preset(path: String, preset: DiscGeometryPreset) -> Result<(), String>
     write_atomic(Path::new(&path), &text)
 }
 
+/// Calibrations in a JSON file from Discratcher or DiscImageStudio, not saved yet.
+#[tauri::command]
+fn read_preset_file(path: String) -> Result<Vec<disc_core::preset::ImportedPreset>, String> {
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("无法读取文件：{e}"))?;
+    disc_core::preset::parse_imported(&text)
+}
+
+/// Typed geometry, checked and with its base pitch worked out.
+#[tauri::command]
+fn complete_preset(preset: DiscGeometryPreset) -> Result<DiscGeometryPreset, String> {
+    disc_core::preset::complete(preset)
+}
+
 #[tauri::command]
 fn delete_preset(app: AppHandle, id: String) -> Result<(), String> {
     let mut v = user_presets(&app)?;
@@ -853,6 +866,8 @@ pub fn run() {
             save_preset,
             delete_preset,
             export_preset,
+            read_preset_file,
+            complete_preset,
             add_calibration_record,
             cancel_job,
             generate_calibration_iso,

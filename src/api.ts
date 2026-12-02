@@ -140,6 +140,13 @@ export async function pickDataPath(defaultPath: string): Promise<string | null> 
   return save({ defaultPath, filters: [{ name: t('dialog.dataFilter'), extensions: ['json'] }] })
 }
 
+/** A calibration file to import: one exported from here, or DiscImageStudio's presets. */
+export async function pickDataFile(): Promise<string | null> {
+  if (mock) return '/Users/demo/disc-presets.json'
+  const r = await open({ multiple: false, filters: [{ name: t('dialog.presetFilter'), extensions: ['json'] }] })
+  return typeof r === 'string' ? r : null
+}
+
 export async function pickSavePath(defaultPath: string): Promise<string | null> {
   if (mock) return `/Users/demo/${defaultPath}`
   return save({ defaultPath, filters: [{ name: t('dialog.isoFilter'), extensions: ['iso'] }] })
