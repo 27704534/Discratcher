@@ -47,6 +47,7 @@ import {
   Matrix4,
   Mesh,
   MOUSE,
+  Material,
   MeshBasicMaterial,
   MeshStandardMaterial,
   PCFShadowMap,
@@ -72,6 +73,7 @@ import {
   DEFAULT_TILT_DEG,
   DISC_HOLE_RADIUS_MM,
   DISC_PHYSICAL_OUTER_MM,
+  PORTRAIT_HALF_MM,
   LAMP_ID,
   LAMP_MAX_UP_MM,
   LAMP_MIN_UP_MM,
@@ -154,6 +156,11 @@ interface PictureDragState {
   started: boolean
 }
 
+/** Spacing of the tracks drawn across the data ring, mm. */
+const DATA_TRACK_MM = 1.2
+/** Where pictures and models may be drawn from: past the data ring, if there is one. */
+const pictureInner = () => Math.max(props.innerRadiusMm, props.dataOuterMm ?? 0)
+
 const props = defineProps<{
   objects: Model[]
   positions: HoloPosition[]
@@ -164,6 +171,8 @@ const props = defineProps<{
   snap: boolean
   innerRadiusMm: number
   outerRadiusMm: number
+  /** Where the design's data ring ends, mm: the picture starts there, not at `innerRadiusMm`. */
+  dataOuterMm?: number
   lampMm: Vec3
   showLight: boolean
   /** Draw the eye colour pictures are solved for, as a camera above the disc. */
@@ -238,7 +247,7 @@ let dropLine: Line | null = null
 let dropDot: Mesh | null = null
 let shadowMat: ShadowMaterial | null = null
 let discBaseMat: MeshStandardMaterial | null = null
-let ringLineMats: LineBasicMaterial[] = []
+let ringLineMats: Material[] = []
 
 /** Each position's objects, turned as the disc is turned. */
 const positionGroups = new Map<string, Group>()
@@ -300,7 +309,7 @@ function buildDisc() {
   ringLineMats.forEach((m) => m.dispose())
   ringLineMats = []
   discGroup = new Group()
-  const rIn = props.innerRadiusMm
+  const rIn = pictureInner()
   const rOut = props.outerRadiusMm
 
   // 1. Translucent polycarbonate disc: objects below z = 0 show through as behind glass.
@@ -334,6 +343,26 @@ function buildDisc() {
   usabilityMesh.position.z = 0.06
   usabilityMesh.renderOrder = 3
   discGroup.add(usabilityMesh)
+
+  // 3b. The data ring: files, not picture. Drawn as tracks so it reads apart from the hub,
+  // which the disc never records on, and from the hatched zones a picture cannot use.
+  if (rIn > props.innerRadiusMm) {
+    const fill = tint(new MeshBasicMaterial({ transparent: true, opacity: 0.28, side: DoubleSide, depthWrite: false }), '--oc-3d-files')
+    ringLineMats.push(fill)
+    const band = new Mesh(new RingGeometry(props.innerRadiusMm, rIn, 128), fill)
+    band.position.z = 0.05
+    band.renderOrder = 3
+    discGroup.add(band)
+    const tracks = Math.min(40, Math.max(2, Math.round((rIn - props.innerRadiusMm) / DATA_TRACK_MM)))
+    const trackMat = tint(new LineBasicMaterial({ transparent: true, opacity: 0.45 }), '--oc-3d-files')
+    ringLineMats.push(trackMat)
+    for (let i = 0; i <= tracks; i++) {
+      const loop = new LineLoop(new BufferGeometry().setFromPoints(makeCirclePoints(props.innerRadiusMm + ((rIn - props.innerRadiusMm) * i) / tracks)), trackMat)
+      loop.position.z = 0.07
+      loop.renderOrder = 4
+      discGroup.add(loop)
+    }
+  }
 
   // 4. Crisp ring borders (center hole, data inner, data outer, physical outer).
   // The data band in the accent; the disc's own edges in grey.
@@ -475,7 +504,7 @@ function updateZones() {
   ;(u.lamp.value as Vector3).set(...props.lampMm)
   u.distance.value = props.distanceMm
   u.kind.value = ZONE_KIND_VALUE[props.zones]
-  u.inner.value = props.innerRadiusMm
+  u.inner.value = pictureInner()
   u.outer.value = props.outerRadiusMm
   const here = currentPosition()
   u.spin.value = here?.spin ? 1 : 0
@@ -1310,7 +1339,7 @@ function pickImageId(e: PointerEvent): string | null {
     if (id === props.selectedImageId) return id
     group.worldToLocal(pickLocal.copy(hit.point))
     const r = Math.hypot(pickLocal.x, pickLocal.y)
-    if (r >= props.innerRadiusMm && r <= props.outerRadiusMm && inPositionCrop(pickLocal.x, pickLocal.y, props.outerRadiusMm, pos, cropMasks?.masks)) {
+    if (r >= pictureInner() && r <= props.outerRadiusMm && inPositionCrop(pickLocal.x, pickLocal.y, props.outerRadiusMm, pos, cropMasks?.masks)) {
       return id
     }
   }
@@ -1835,7 +1864,7 @@ onMounted(() => {
   animate()
 })
 
-watch(() => [props.innerRadiusMm, props.outerRadiusMm], () => {
+watch(() => [props.innerRadiusMm, props.outerRadiusMm, props.dataOuterMm], () => {
   buildDisc()
   buildMarkers()
   syncLamp()
@@ -1882,14 +1911,14 @@ function syncPictures() {
     images: props.images, positions: props.positions, positionId: props.positionId, thumbnails: props.thumbnails,
     cropFor: (id) => cropMasks!.get(id),
     // The 2D manipulation frame renders the selection outline and handles.
-    selectedId: null, pickedId: props.selectedImageId, only: isolated(), innerRadiusMm: props.innerRadiusMm, outerRadiusMm: props.outerRadiusMm,
+    selectedId: null, pickedId: props.selectedImageId, only: isolated(), innerRadiusMm: pictureInner(), outerRadiusMm: props.outerRadiusMm,
   })
   // The rim's position arrows go with everything else that is not the selection.
   if (markers) markers.visible = !isolated()
   syncGizmoAttachment()
 }
 
-watch(() => [props.images, props.thumbnails, props.selectedId, props.selectedImageId, props.selectedCropId, props.isolate, props.positions, props.positionId, props.innerRadiusMm, props.outerRadiusMm], syncPictures, { deep: true })
+watch(() => [props.images, props.thumbnails, props.selectedId, props.selectedImageId, props.selectedCropId, props.isolate, props.positions, props.positionId, props.innerRadiusMm, props.dataOuterMm, props.outerRadiusMm], syncPictures, { deep: true })
 
 onBeforeUnmount(() => {
   canvas.value?.removeEventListener('pointermove', onGizmoHoverPriority)
@@ -1973,7 +2002,7 @@ function portraits(px: number, look: SimulatedLook | null): { design: HTMLCanvas
   // Narrow, so that the disc is seen nearly flat, and framed to its rim.
   const fov = 12
   const cam = new PerspectiveCamera(fov, 1, 1, 8000)
-  cam.position.set(0, 0, (DISC_PHYSICAL_OUTER_MM * 1.02) / Math.tan(MathUtils.degToRad(fov / 2)))
+  cam.position.set(0, 0, PORTRAIT_HALF_MM / Math.tan(MathUtils.degToRad(fov / 2)))
   cam.lookAt(0, 0, 0)
   // Each picture its own target: read back after a second render into the same multisampled
   // target, three hands over the first picture again.

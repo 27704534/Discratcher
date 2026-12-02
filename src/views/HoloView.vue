@@ -737,6 +737,53 @@
             </UiAccordion>
           </UiSection>
 
+          <!-- Files in the inner ring: the disc also works as a data disc. -->
+          <UiSection name="data" :icon="mdiHarddisk" :title="t('holo.data')">
+            <template #actions>
+              <UiButton icon-only variant="ghost" :icon="mdiFilePlusOutline" :aria-label="t('holo.dataAddFiles')" :data-tooltip="t('holo.dataAddFiles')" @click="addDataFiles" />
+              <UiButton icon-only variant="ghost" :icon="mdiFolderPlusOutline" :aria-label="t('holo.dataAddFolder')" :data-tooltip="t('holo.dataAddFolder')" @click="addDataFolder" />
+            </template>
+            <div v-if="dataSources.length" class="obj-list">
+              <div v-for="src in dataSources" :key="src.path" class="obj-row">
+                <span class="thumb"><UiIcon :path="mdiFileOutline" :size="16" class="muted" /></span>
+                <span class="grow ellipsis" :data-tooltip="src.path">{{ fileBaseName(src.path) }}</span>
+                <span class="obj-tools">
+                  <UiButton icon-only variant="ghost" :icon="mdiTrashCanOutline" :aria-label="t('holo.delete')" :data-tooltip="t('holo.delete')" @click="removeDataSource(src.path)" />
+                </span>
+              </div>
+            </div>
+            <!-- Read like the sliders: a name on the left, its value in even-width digits on the right. -->
+            <div v-if="dataSummary" class="data-facts">
+              <div class="fact-row">
+                <span>{{ t('holo.dataUsed') }}</span>
+                <span class="mono muted">{{ scene.data?.outerMm == null ? bytesText(dataSummary.bytes) : `${bytesText(dataSummary.bytes)} / ${bytesText(dataSummary.capacityBytes)}` }}</span>
+              </div>
+              <div v-if="scene.data?.outerMm != null" class="meter"><i :style="{ width: `${Math.min(100, (100 * dataSummary.bytes) / Math.max(1, dataSummary.capacityBytes))}%` }" /></div>
+              <div v-else class="fact-row">
+                <span>{{ t('holo.dataOuter') }}</span>
+                <span class="mono muted">{{ mm1(dataSummary.outerMm) }}</span>
+              </div>
+            </div>
+            <div v-if="dataError" class="notice danger">
+              <UiIcon :path="mdiAlertOutline" />
+              <div class="grow">{{ dataError }}</div>
+            </div>
+            <UiAdvanced v-model:open="dataAdvanced">
+              <UiSwitch :model-value="scene.data?.outerMm == null" @update:model-value="setDataAuto">{{ t('holo.dataAuto') }}</UiSwitch>
+              <UiSlider
+                v-if="scene.data?.outerMm != null"
+                :model-value="scene.data.outerMm"
+                :label="t('holo.dataOuter')"
+                :min="dataMinMm"
+                :max="dataMaxMm"
+                :step="0.1"
+                :format="mm1"
+                @pointerdown="beginControlEdit"
+                @update:model-value="setDataOuter"
+              />
+            </UiAdvanced>
+          </UiSection>
+
           <!-- The lamp and where you look from, shared by every position. -->
           <UiSection name="lighting" :icon="mdiLightbulbOutline" :title="t('holo.lighting')">
             <div class="location-row">
@@ -939,6 +986,7 @@
           :mode="gizmoMode"
           :snap="snap"
           :inner-radius-mm="radii.inner"
+          :data-outer-mm="dataSummary?.outerMm"
           :outer-radius-mm="radii.outer"
           :lamp-mm="opts.lampMm"
           :show-light="openGroup === 'lighting' || selectedId === LAMP_ID"
@@ -1075,9 +1123,9 @@
 <script setup lang="ts">
 import { composeThumb, THUMB_DISC } from '../holo/designThumb'
 import { thanksScene } from '../holo/thanksDisc'
-import { mdiAlertOctagonOutline, mdiAlertOutline, mdiAxisArrow, mdiCircleOutline, mdiCircleSlice2, mdiClose, mdiCloseBoxOutline, mdiContentCopy, mdiContentCut, mdiContentSaveOutline, mdiCrosshairsGps, mdiCubeOutline, mdiCursorDefaultOutline, mdiCursorMove, mdiDotsHorizontal, mdiEarthArrowUp, mdiEyeOffOutline, mdiEyeOutline, mdiFire, mdiFolderAlertOutline, mdiFolderOpenOutline, mdiFolderOutline, mdiFolderSearchOutline, mdiGrid, mdiImageFilterBlackWhite, mdiImageFilterCenterFocus, mdiImageOutline, mdiImagePlusOutline, mdiLayersOutline, mdiLightbulbOutline, mdiMouse, mdiMouseLeftClickOutline, mdiMouseRightClickOutline, mdiMouseScrollWheel, mdiPencilOutline, mdiPentagonOutline, mdiPlus, mdiRedo, mdiResize, mdiRestore, mdiRotateOrbit, mdiShapePlusOutline, mdiTrashCanOutline, mdiUndo } from '@mdi/js'
+import { mdiAlertOctagonOutline, mdiAlertOutline, mdiAxisArrow, mdiCircleOutline, mdiCircleSlice2, mdiClose, mdiCloseBoxOutline, mdiContentCopy, mdiContentCut, mdiContentSaveOutline, mdiCrosshairsGps, mdiCubeOutline, mdiCursorDefaultOutline, mdiCursorMove, mdiDotsHorizontal, mdiEarthArrowUp, mdiEyeOffOutline, mdiEyeOutline, mdiFire, mdiFolderAlertOutline, mdiFolderOpenOutline, mdiFolderOutline, mdiFolderSearchOutline, mdiFilePlusOutline, mdiFileOutline, mdiFolderPlusOutline, mdiGrid, mdiHarddisk, mdiImageFilterBlackWhite, mdiImageFilterCenterFocus, mdiImageOutline, mdiImagePlusOutline, mdiLayersOutline, mdiLightbulbOutline, mdiMouse, mdiMouseLeftClickOutline, mdiMouseRightClickOutline, mdiMouseScrollWheel, mdiPencilOutline, mdiPentagonOutline, mdiPlus, mdiRedo, mdiResize, mdiRestore, mdiRotateOrbit, mdiShapePlusOutline, mdiTrashCanOutline, mdiUndo } from '@mdi/js'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowReactive, shallowRef, watch } from 'vue'
-import { call, on, defaultDesignLocation, pickDesign, pickFolder, pickImage, pickModel, pickSavePath, revealPath, openInBrowser, type RecentDesign } from '../api'
+import { call, on, defaultDesignLocation, pickDataSources, pickDesign, pickFolder, pickImage, pickModel, pickSavePath, revealPath, openInBrowser, type RecentDesign } from '../api'
 import type { LocalTemplate } from '../holo/templates'
 import type { ZoneKind } from '../holo/usability'
 import HoloPreview from '../components/HoloPreview.vue'
@@ -1112,6 +1160,7 @@ import {
   transformTiltDeg,
   DEFAULT_TRANSFORM_TILT_DEG,
   MAX_TRANSFORM_TILT_DEG,
+  PORTRAIT_HALF_MM,
   type LampPresetId,
   type Vec3,
 } from '../holo/constants'
@@ -1178,7 +1227,7 @@ import {
 import { hasActiveCrop } from '../holo/cropGlsl'
 import { t } from '../i18n'
 import { notifyError, notifySuccess } from '../notices'
-import { useProcess, type StepContext } from '../stores/process'
+import { useProcess, type DiscPicture, type StepContext, type ViewingSetup } from '../stores/process'
 import { COMPOSE_SECONDS } from '../etaModel'
 import { useStudio } from '../stores/studio'
 import type { ArtworkAnalysis, DiscGeometryPreset } from '../types'
@@ -1388,6 +1437,86 @@ const previewReadout = computed(() =>
   previewMode.value.mode === 'transform'
     ? `${degInt(lookTurn.value)}  ${deg(transformTiltDeg(previewMode.value.tiltDeg, previewT.value))}`
     : degInt(lookTurn.value),
+)
+
+// ---- Data in the inner ring ----
+/** What `data_area::plan` says about the area (`DataSummary`). */
+interface DataSummary { files: number; bytes: number; neededMm: number; outerMm: number; pictureLost: number; capacityBytes: number }
+const dataSources = computed(() => scene.value.data?.sources ?? [])
+const dataSummary = ref<DataSummary | null>(null)
+const dataError = ref('')
+/** Open whenever the ring is set by hand, so the setting in force is never hidden. */
+const dataAdvanced = ref(false)
+watch(() => scene.value.data?.outerMm != null, (byHand) => byHand && (dataAdvanced.value = true), { immediate: true })
+const mm1 = (x: number) => `${x.toFixed(1)} mm`
+/** The ring may not be narrower than the files need, nor reach the rim. */
+const dataMinMm = computed(() => Math.ceil((dataSummary.value?.neededMm ?? radii.value.inner) * 10) / 10)
+const dataMaxMm = computed(() => Math.floor(radii.value.outer - 2))
+
+function bytesText(n: number): string {
+  const units = ['B', 'KB', 'MB', 'GB']
+  let i = 0
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++ }
+  return `${n.toFixed(i ? 1 : 0)} ${units[i]}`
+}
+
+function setData(sources: { path: string }[], outerMm: number | undefined) {
+  pushHistory()
+  scene.value.data = sources.length || outerMm != null ? { sources, ...(outerMm != null ? { outerMm } : {}) } : undefined
+}
+
+function addDataPaths(paths: string[]) {
+  const have = new Set(dataSources.value.map((s) => s.path))
+  const fresh = paths.filter((p) => !have.has(p))
+  if (fresh.length) setData([...dataSources.value, ...fresh.map((path) => ({ path }))], scene.value.data?.outerMm)
+}
+async function addDataFiles() {
+  addDataPaths(await pickDataSources())
+}
+async function addDataFolder() {
+  const dir = await pickFolder()
+  if (dir) addDataPaths([dir])
+}
+function removeDataSource(path: string) {
+  setData(dataSources.value.filter((s) => s.path !== path), scene.value.data?.outerMm)
+}
+/** Automatic: the ring fits the files. Off: it starts where it is now, to be dragged wider. */
+function setDataAuto(auto: boolean) {
+  const start = Math.max(dataMinMm.value, Math.round((dataSummary.value?.outerMm ?? radii.value.inner + 3) * 10) / 10)
+  setData([...dataSources.value], auto ? undefined : Math.min(start, dataMaxMm.value))
+}
+function setDataOuter(r: number) {
+  if (scene.value.data) scene.value.data.outerMm = r
+}
+
+let dataAsk = 0
+watch(
+  [() => JSON.stringify(scene.value.data ?? null), () => activePresetForPreview()],
+  async () => {
+    const data = scene.value.data
+    const ask = ++dataAsk
+    if (!data) {
+      dataSummary.value = null
+      dataError.value = ''
+      return
+    }
+    const preset = activePresetForPreview()
+    try {
+      const now = await call<DataSummary | null>('holo_data_area', { data, preset })
+      if (ask !== dataAsk) return
+      dataSummary.value = now
+      dataError.value = ''
+    } catch (e) {
+      if (ask !== dataAsk) return
+      dataError.value = String(e)
+      // A ring set by hand that the files outgrew: what they need still sets the slider's minimum.
+      if (data.outerMm != null) {
+        const fit = await call<DataSummary | null>('holo_data_area', { data: { sources: data.sources }, preset }).catch(() => null)
+        if (ask === dataAsk) dataSummary.value = fit
+      }
+    }
+  },
+  { immediate: true },
 )
 
 // ---- History helpers ----
@@ -3344,17 +3473,26 @@ function discImage() {
   // Counted now, worded when shown, so a change of language reaches the burn page.
   const models = visibleObjects.value.length
   const pictures = scenePictures.value.length
-  const colour = allPictures(sceneSnapshot).some((img) => img.colour)
-  const note = () => {
-    const base = models ? t('holo.burnNoteModels', { n: models }) : t('holo.burnNoteImages', { n: pictures })
-    return colour ? `${base}\n${t('holo.burnNoteColour')}` : base
-  }
+  const note = () => (models ? t('holo.burnNoteModels', { n: models }) : t('holo.burnNoteImages', { n: pictures }))
   const build = async (path: string, ctx: StepContext) => {
     ctx.report(5, () => t('holo.previewSolve'))
     await call('holo_build_scene_iso', { preset, scene: sceneSnapshot, options: sceneOpts, tone, outputIsoPath: path })
   }
   return { guidePos, note, build }
 }
+
+/** How the burn page shows the disc being looked at, from `guidePos`. */
+function viewingOf(guidePos: HoloPosition | null): ViewingSetup | undefined {
+  return guidePos ? { ...lookOf(guidePos), lampMm: [...opts.lampMm] as Vec3, distanceMm: opts.distanceMm } : undefined
+}
+
+/** The design face on, as the editor shows it, for the burn page's disc. */
+function designPicture(): DiscPicture | undefined {
+  const shot = home.value ? null : viewportRef.value?.portraits(BURN_PICTURE_PX, null)
+  return shot ? { image: shot.design, halfMm: PORTRAIT_HALF_MM } : undefined
+}
+/** The burn page's design picture, px square: sharp on the stage's disc at any window size. */
+const BURN_PICTURE_PX = 1024
 
 function burnDesign() {
   const { guidePos, note, build } = discImage()
@@ -3363,7 +3501,8 @@ function burnDesign() {
     note,
     fileName: 'holo.iso',
     prepareLabel: () => t('holo.compose'),
-    viewing: guidePos ? { ...lookOf(guidePos), lampMm: [...opts.lampMm] as Vec3, distanceMm: opts.distanceMm } : undefined,
+    viewing: viewingOf(guidePos),
+    picture: designPicture(),
     prepare: build,
   })
 }
@@ -3484,6 +3623,14 @@ onMounted(async () => {
     burn: burnDesign,
     editing: () => !home.value,
     canBurn: () => canBurn.value,
+    undo,
+    redo,
+    canUndo: () => !home.value && undoStack.value.length > 0,
+    canRedo: () => !home.value && redoStack.value.length > 0,
+    duplicate: duplicateSelected,
+    remove: deleteSelected,
+    burnLook: () => ({ viewing: viewingOf(discImage().guidePos), picture: designPicture() }),
+    hasSelection: () => !home.value && !!(itemPicks.value.length || selectedObj.value || selectedImage.value || selectedCrop.value),
   }
   window.addEventListener('keydown', onKeyDown)
   void setupTauriFileDrop()
@@ -3567,6 +3714,11 @@ img.thumb { object-fit: cover; }
 .positions .pos { touch-action: none; }
 .positions .pos.dragging { position: relative; z-index: 1; cursor: grabbing; box-shadow: inset 0 0 0 1px var(--oc-accent), var(--oc-shadow-md); }
 .field { display: flex; flex-direction: column; gap: var(--oc-space-2xs); }
+.data-facts { display: flex; flex-direction: column; gap: var(--oc-space-xs); }
+.fact-row { display: flex; justify-content: space-between; gap: var(--oc-space-sm); }
+/* How full the ring set by hand is, drawn like a slider's rail. */
+.meter { height: 4px; border-radius: var(--oc-radius-pill); background: var(--oc-bg-input); overflow: hidden; }
+.meter > i { display: block; height: 100%; background: var(--oc-accent); }
 .location-row { display: flex; align-items: center; gap: var(--oc-space-sm); min-width: 0; }
 .location-row > :not(.grow) { flex: none; }
 .field-error { color: var(--oc-fg-danger); }

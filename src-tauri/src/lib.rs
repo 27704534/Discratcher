@@ -541,9 +541,26 @@ fn solved_scene(
         }
     }
     let shared = design::shared_codebook(preset.channel_bit_length_nm * 1e-3);
-    let s = turntable::solve(scene, options, &shared.0, &shared.1, preset)?;
+    // The picture is solved outside the data ring. A file gone missing shows when burning,
+    // not as a preview that stops working.
+    let planned = data_plan(scene, preset).ok().flatten();
+    let drawn = disc_core::holo::data_area::picture_preset(preset, planned.as_ref());
+    let s = turntable::solve(scene, options, &shared.0, &shared.1, &drawn)?;
     *LAST.lock().unwrap() = Some((key, s.clone()));
     Ok(s)
+}
+
+fn data_plan(scene: &disc_core::holo::model3d::Scene, preset: &DiscGeometryPreset) -> Result<Option<disc_core::holo::data_area::Planned>, String> {
+    match &scene.data {
+        Some(d) => disc_core::holo::data_area::plan(d, preset, disc_core::iso9660::HOLO_VOLUME),
+        None => Ok(None),
+    }
+}
+
+/// How much the design's files take and where its data ring ends.
+#[tauri::command]
+async fn holo_data_area(data: disc_core::holo::data_area::DataArea, preset: DiscGeometryPreset) -> Result<Option<disc_core::holo::data_area::DataSummary>, String> {
+    blocking(move || Ok(disc_core::holo::data_area::plan(&data, &preset, disc_core::iso9660::HOLO_VOLUME)?.map(|p| p.summary))).await
 }
 
 /// The solved scene's weights, for the page to draw on the graphics card.
@@ -616,7 +633,8 @@ async fn holo_build_scene_iso(
         // Flat pictures at full size, as the carve page burns them.
         let flat = if s.flat.pictures.is_empty() { None } else { Some(disc_core::holo::flat::Flat::load(s.flat.clone(), &scene, None)?) };
         let tone = disc_core::carver::Tone::from_duty(tone.servo_safe_dither, tone.max_dark_duty_cycle);
-        disc_core::holo::design::build_iso(&preset, &shared.0, &s.solved, flat.as_ref().map(|f| (f, tone)), &output_iso_path, &cancel, &|p| {
+        let data = data_plan(&scene, &preset)?;
+        disc_core::holo::design::build_iso(&preset, &shared.0, &s.solved, flat.as_ref().map(|f| (f, tone)), data.as_ref(), &output_iso_path, &cancel, &|p| {
             let _ = app.emit("carve://progress", p);
         })
     })
@@ -867,6 +885,7 @@ pub fn run() {
             delete_preset,
             export_preset,
             read_preset_file,
+            holo_data_area,
             complete_preset,
             add_calibration_record,
             cancel_job,

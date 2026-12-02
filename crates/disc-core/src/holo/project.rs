@@ -474,7 +474,8 @@ pub fn save_template(root: &Path, name: &str, scene: &Scene) -> Result<(), Strin
     if super::community::source_of(&dir).is_some() {
         return Err("该名称已被模板库中的模板使用".into());
     }
-    save(&dir, scene).map(|_| ())
+    // Data files stay with the design they were added to: a template is a starting picture.
+    save(&dir, &Scene { data: None, ..scene.clone() }).map(|_| ())
 }
 
 /// The templates under `root`, the user's and those downloaded from the library alike, by name.

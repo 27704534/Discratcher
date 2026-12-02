@@ -140,6 +140,13 @@ export async function pickDataPath(defaultPath: string): Promise<string | null> 
   return save({ defaultPath, filters: [{ name: t('dialog.dataFilter'), extensions: ['json'] }] })
 }
 
+/** Files of any kind to write on the disc beside the picture. */
+export async function pickDataSources(): Promise<string[]> {
+  if (mock) return ['/Users/demo/music/song.mp3']
+  const r = await open({ multiple: true })
+  return Array.isArray(r) ? r : typeof r === 'string' ? [r] : []
+}
+
 /** A calibration file to import: one exported from here, or DiscImageStudio's presets. */
 export async function pickDataFile(): Promise<string | null> {
   if (mock) return '/Users/demo/disc-presets.json'

@@ -75,17 +75,16 @@
 </template>
 
 <script setup lang="ts">
-import { mdiArrowLeft, mdiArrowUpCircleOutline, mdiPlus, mdiClose, mdiCloseBoxOutline, mdiContentSaveOutline, mdiEject, mdiExportVariant, mdiFire, mdiFlowerOutline, mdiFolderOpenOutline, mdiGithub, mdiHomeOutline, mdiImageEditOutline, mdiImagePlusOutline, mdiMagnify, mdiMessageAlertOutline, mdiRulerSquareCompass, mdiTrashCanOutline, mdiTuneVariant, mdiWindowMaximize, mdiWindowMinimize, mdiWindowRestore } from '@mdi/js'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { mdiArrowLeft, mdiArrowUpCircleOutline, mdiPlus, mdiClose, mdiCloseBoxOutline, mdiContentDuplicate, mdiContentSaveOutline, mdiEject, mdiExportVariant, mdiFire, mdiFlowerOutline, mdiFolderOpenOutline, mdiGithub, mdiHomeOutline, mdiMagnify, mdiMessageAlertOutline, mdiRedo, mdiRulerSquareCompass, mdiTrashCanOutline, mdiTuneVariant, mdiUndo, mdiWindowMaximize, mdiWindowMinimize, mdiWindowRestore } from '@mdi/js'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { call, isWindowMaximized, openInBrowser, windowControl } from '../api'
 import { labelOf, REPOSITORY_URL } from '../catalog'
-import { startMockJob } from '../devJobs'
+import { startMockHoloBurn, startMockJob } from '../devJobs'
 import { poseTuner } from '../discPose'
 import { locale, t } from '../i18n'
 import { notices, notifyError, notifySuccess } from '../notices'
 import { useProcess } from '../stores/process'
-import { useComposition } from '../stores/composition'
-import { useStudio, type CarveCommands } from '../stores/studio'
+import { useStudio, type HoloCommands } from '../stores/studio'
 import { overallProgress, tasks } from '../tasks'
 import { installUpdate, notesOpen, releaseNotes, update } from '../updater'
 import BrandMark from './BrandMark.vue'
@@ -103,7 +102,6 @@ const PANEL_CLOSE_DELAY_MS = 120
 const mac = navigator.userAgent.includes('Mac')
 
 const s = useStudio()
-const comp = useComposition()
 const p = useProcess()
 const notes = computed(() => (update.value ? releaseNotes(update.value, locale.value) : []))
 const confirmDelete = ref(false)
@@ -174,49 +172,51 @@ function closeTasks() {
   closeTimer = window.setTimeout(() => (taskPanel.value = false), PANEL_CLOSE_DELAY_MS)
 }
 
-/** Menu actions that belong to the carve page open it first. */
-async function onCarve(run: (c: CarveCommands) => void) {
-  s.view = 'carve'
-  await nextTick()
-  if (s.carve) run(s.carve)
-}
 const modKey = mac ? '⌘' : 'Ctrl+'
 
-/** In the designer the file and disc menus act on the design; everywhere else on the carving. */
+/** File actions act on the design: from another page they open the designer first. */
+async function onHolo(run: (h: HoloCommands) => void) {
+  s.view = 'holo'
+  // The designer loads on first visit, so its commands may arrive a moment later.
+  const h = s.holo ?? (await new Promise<HoloCommands>((resolve) => {
+    const stop = watch(() => s.holo, (v) => { if (v) { stop(); resolve(v) } })
+  }))
+  run(h)
+}
+
 const fileMenu = computed<Menu>(() => {
-  const h = s.view === 'holo' ? s.holo : null
-  if (h) {
-    const editing = h.editing()
-    return {
-      key: 'file',
-      label: t('menu.file'),
-      actions: [
-        { key: 'home', title: t('menu.home'), icon: mdiHomeOutline, run: () => (s.view = 'home') },
-        { key: 'd1', divider: true },
-        { key: 'new', title: t('menu.newDesign'), icon: mdiPlus, run: h.newDesign },
-        { key: 'open', title: t('menu.openDesign'), icon: mdiFolderOpenOutline, shortcut: `${modKey}O`, run: h.openDesign },
-        { key: 'save', title: t('menu.saveDesign'), icon: mdiContentSaveOutline, shortcut: `${modKey}S`, disabled: !editing, run: h.save },
-        { key: 'saveAs', title: t('menu.saveDesignAs'), shortcut: `${mac ? '⇧⌘' : 'Ctrl+Shift+'}S`, disabled: !editing, run: h.saveAs },
-        { key: 'd2', divider: true },
-        { key: 'export', title: t('menu.export'), icon: mdiExportVariant, disabled: !editing || !h.canBurn(), run: h.exportIso },
-        { key: 'd3', divider: true },
-        { key: 'close', title: t('holo.closeDesign'), icon: mdiCloseBoxOutline, disabled: !editing, run: h.close },
-      ],
-    }
-  }
+  const h = s.holo
+  const editing = !!h?.editing()
   return {
     key: 'file',
     label: t('menu.file'),
     actions: [
       { key: 'home', title: t('menu.home'), icon: mdiHomeOutline, run: () => (s.view = 'home') },
       { key: 'd1', divider: true },
-      { key: 'new', title: t('menu.new'), icon: mdiImageEditOutline, run: () => onCarve((c) => c.newComposition()) },
-      { key: 'open', title: t('menu.open'), icon: mdiFolderOpenOutline, run: () => onCarve((c) => c.openComposition()) },
-      { key: 'save', title: t('menu.save'), icon: mdiContentSaveOutline, shortcut: `${modKey}S`, disabled: !comp.layers.length, run: () => onCarve((c) => c.save()) },
-      { key: 'saveAs', title: t('menu.saveAs'), disabled: !comp.layers.length, run: () => onCarve((c) => c.saveAs()) },
+      { key: 'new', title: t('menu.newDesign'), icon: mdiPlus, run: () => onHolo((c) => c.newDesign()) },
+      { key: 'open', title: t('menu.openDesign'), icon: mdiFolderOpenOutline, shortcut: `${modKey}O`, run: () => onHolo((c) => c.openDesign()) },
+      { key: 'save', title: t('menu.saveDesign'), icon: mdiContentSaveOutline, shortcut: `${modKey}S`, disabled: !editing, run: () => onHolo((c) => c.save()) },
+      { key: 'saveAs', title: t('menu.saveDesignAs'), shortcut: `${mac ? '⇧⌘' : 'Ctrl+Shift+'}S`, disabled: !editing, run: () => onHolo((c) => c.saveAs()) },
       { key: 'd2', divider: true },
-      { key: 'add', title: t('menu.addImage'), icon: mdiImagePlusOutline, disabled: comp.full, run: () => onCarve((c) => c.choose()) },
-      { key: 'export', title: t('menu.export'), icon: mdiExportVariant, disabled: !s.carveReady, run: () => s.carve?.exportIso() },
+      { key: 'export', title: t('menu.export'), icon: mdiExportVariant, disabled: !editing || !h?.canBurn(), run: () => onHolo((c) => c.exportIso()) },
+      { key: 'd3', divider: true },
+      { key: 'close', title: t('holo.closeDesign'), icon: mdiCloseBoxOutline, disabled: !editing, run: () => onHolo((c) => c.close()) },
+    ],
+  }
+})
+
+/** Undo and the selection commands, for the design on the designer page. */
+const editMenu = computed<Menu>(() => {
+  const h = s.view === 'holo' ? s.holo : null
+  return {
+    key: 'edit',
+    label: t('menu.edit'),
+    actions: [
+      { key: 'undo', title: t('holo.undo'), icon: mdiUndo, shortcut: `${modKey}Z`, disabled: !h?.canUndo(), run: () => h?.undo() },
+      { key: 'redo', title: t('holo.redo'), icon: mdiRedo, shortcut: `${mac ? '⇧⌘' : 'Ctrl+Shift+'}Z`, disabled: !h?.canRedo(), run: () => h?.redo() },
+      { key: 'd1', divider: true },
+      { key: 'duplicate', title: t('holo.duplicate'), icon: mdiContentDuplicate, shortcut: `${modKey}D`, disabled: !h?.hasSelection(), run: () => h?.duplicate() },
+      { key: 'delete', title: t('holo.delete'), icon: mdiTrashCanOutline, shortcut: mac ? '⌫' : 'Delete', disabled: !h?.hasSelection(), run: () => h?.remove() },
     ],
   }
 })
@@ -229,6 +229,7 @@ const burnAction = computed(() => {
 
 const menus = computed<Menu[]>(() => [
   fileMenu.value,
+  editMenu.value,
   {
     key: 'disc',
     label: t('menu.disc'),
@@ -256,6 +257,7 @@ const menus = computed<Menu[]>(() => [
         actions: [
           { key: 'mockJob', title: 'Mock job', icon: mdiFire, disabled: !!s.job, run: () => startMockJob() },
           { key: 'mockFail', title: 'Mock job that fails', icon: mdiFire, disabled: !!s.job, run: () => startMockJob(true) },
+          { key: 'mockHolo', title: 'Mock hologram burn', icon: mdiFire, disabled: !!s.job, run: () => startMockHoloBurn() },
           { key: 'pose', title: 'Disc pose…', icon: mdiTuneVariant, run: () => (poseTuner.open = true) },
           // The seen keys must match ThanksPrompt's seenKey.
           { key: 'thanksReset', title: 'Reset thanks prompt', icon: mdiFlowerOutline, run: () => {

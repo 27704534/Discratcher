@@ -70,6 +70,8 @@ export const DEFAULT_VIEWS = 24
 
 /** Physical 120 mm DVD dimensions (mm). */
 export const DISC_PHYSICAL_OUTER_MM = 60
+/** The radius at the edges of a design's face-on picture (the viewport's `portraits`), mm. */
+export const PORTRAIT_HALF_MM = DISC_PHYSICAL_OUTER_MM * 1.02
 export const DISC_HOLE_RADIUS_MM = 7.5
 export const DEFAULT_DATA_INNER_MM = 24.173
 export const DEFAULT_DATA_OUTER_MM = 57.879

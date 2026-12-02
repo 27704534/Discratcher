@@ -94,13 +94,17 @@
               @click="removing = current.local.name"
             />
           </div>
-          <!-- Where it comes from, and for one from the library, who gave it. -->
-          <div class="meta">
-            <template v-if="current?.community">
+          <!-- Where it comes from, and who made it when that is known. -->
+          <div v-if="current" class="meta">
+            <template v-if="current.community">
               <span class="fact" :data-tooltip="t('wizard.source')"><UiIcon :path="mdiBookshelf" :size="14" />{{ t('wizard.library') }}</span>
               <a class="fact" role="button" tabindex="0" :data-tooltip="t('wizard.contributor')" @click="openInBrowser(profileOf(current.community))" @keydown.enter="openInBrowser(profileOf(current.community))"><UiIcon :path="mdiAccountOutline" :size="14" />{{ current.community.author.name || current.community.author.login }}</a>
             </template>
-            <span v-else>{{ current?.tag }}</span>
+            <template v-else-if="current.builtin">
+              <span class="fact" :data-tooltip="t('wizard.source')"><UiIcon :path="mdiPackageVariantClosed" :size="14" />{{ t('wizard.builtin') }}</span>
+              <a class="fact" role="button" tabindex="0" :data-tooltip="t('wizard.author')" @click="openInBrowser(REPOSITORY_URL)" @keydown.enter="openInBrowser(REPOSITORY_URL)"><UiIcon :path="mdiAccountOutline" :size="14" />Discratcher</a>
+            </template>
+            <span v-else class="fact" :data-tooltip="t('wizard.source')"><UiIcon :path="mdiHarddisk" :size="14" />{{ t('wizard.savedHere') }}</span>
           </div>
           <p v-if="current?.description" class="desc">{{ current.description }}</p>
           <div v-if="current?.newer" class="notice info">
@@ -161,10 +165,10 @@
 </template>
 
 <script setup lang="ts">
-import { mdiAccountOutline, mdiAlertCircleOutline, mdiBookshelf, mdiCloudOffOutline, mdiDownload, mdiEarth, mdiFlowerOutline, mdiInformationOutline, mdiOpenInNew, mdiRefresh, mdiShapeOutline, mdiTrashCanOutline } from '@mdi/js'
+import { mdiAccountOutline, mdiAlertCircleOutline, mdiBookshelf, mdiCloudOffOutline, mdiDownload, mdiEarth, mdiFlowerOutline, mdiHarddisk, mdiInformationOutline, mdiOpenInNew, mdiPackageVariantClosed, mdiRefresh, mdiShapeOutline, mdiTrashCanOutline } from '@mdi/js'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { call, defaultDesignLocation, loadIndex, openInBrowser, pickFolder } from '../api'
-import { contributorHere, contributors } from '../catalog'
+import { contributorHere, contributors, REPOSITORY_URL } from '../catalog'
 import { communityThumb, fetchCommunity, profileOf, TEMPLATES_REPOSITORY_URL, type CommunityTemplate } from '../holo/community'
 import type { LocalTemplate } from '../holo/templates'
 import { t } from '../i18n'
@@ -218,6 +222,8 @@ interface Card {
   community?: CommunityTemplate
   /** A newer version of one already here, there to download. */
   newer?: CommunityTemplate
+  /** Comes with the app. */
+  builtin?: boolean
 }
 const latest = computed(() => new Map(community.templates.map((c) => [c.id, c])))
 /** Who shared a calibration from here, as the library has it, and everyone else who has; null for someone who has not. */
@@ -236,8 +242,8 @@ async function loadThanks() {
   }
 }
 const localCards = computed<Card[]>(() => [
-  { key: 'blank', title: t('template.empty'), tag: t('wizard.blankTag'), icon: '' },
-  ...(thanks.value ? [{ key: 'thanks', title: t('thanks.title'), tag: t('thanks.tag'), icon: mdiFlowerOutline, description: t('thanks.description') }] : []),
+  { key: 'blank', title: t('template.empty'), tag: t('wizard.blankTag'), icon: '', builtin: true },
+  ...(thanks.value ? [{ key: 'thanks', title: t('thanks.title'), tag: t('thanks.tag'), icon: mdiFlowerOutline, description: t('thanks.description'), builtin: true }] : []),
   ...local.value.map((u): Card => {
     const base = { key: `local:${u.name}`, description: u.description, local: u }
     if (!u.source) return { ...base, title: u.name, tag: t('wizard.savedHere'), icon: mdiShapeOutline }

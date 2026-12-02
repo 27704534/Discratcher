@@ -48,6 +48,13 @@ export interface ViewingSetup {
   distanceMm: number
 }
 
+/** A design's picture of its disc face on, shown on the stage's disc as it is written. */
+export interface DiscPicture {
+  image: HTMLCanvasElement
+  /** The radius the picture's edges are at, mm: the disc is centred in it. */
+  halfMm: number
+}
+
 export interface ProcessRequest {
   title: Text
   note: Text
@@ -57,7 +64,7 @@ export interface ProcessRequest {
    *  offer for the whole job, or one per step that failed. */
   redo?: ProcessRedo | ((failedStep: number) => ProcessRedo | undefined)
   /** Asked when 开始刻录 is pressed: the steps for the disc as it is then, not when the page opened. */
-  restep?: () => Promise<Pick<ProcessRequest, 'steps' | 'revealStep'>>
+  restep?: () => Promise<Pick<ProcessRequest, 'steps' | 'writeStep'>>
   steps: ProcessStep[]
   /** Leave the page by itself when finished, for work with a next step of its own. */
   autoClose?: boolean
@@ -70,11 +77,17 @@ export interface ProcessRequest {
   onBurned?: () => void
   cleanup?: () => Promise<unknown>
   onDone?: () => void
-  /** The step that writes the composition: as it runs, the picture appears on the disc. */
-  revealStep?: number
+  /** The step that writes the disc: its progress is the share written. */
+  writeStep?: number
+  /** Show the composition growing on the disc as it is written. */
+  reveal?: boolean
   /** Show how to look at the burned hologram on the burn screen. */
   viewing?: ViewingSetup
+  /** Grows on the disc as it is written. */
+  picture?: DiscPicture
 }
+
+export type DiscFamily = 'CD' | 'DVD'
 
 export interface BurnPlan {
   title: Text
@@ -91,8 +104,14 @@ export interface BurnPlan {
   reveal?: boolean
   /** Show how to look at the burned hologram on the burn screen. */
   viewing?: ViewingSetup
+  picture?: DiscPicture
   /** Work on the burned disc that belongs to the same job, such as measuring it. */
   after?: ProcessStep[]
+  /**
+   * The disc family the image is made for, null while not yet known. Left out, it is the
+   * selected calibration's; a calibration image is made for whatever disc is in the drive.
+   */
+  family?: () => DiscFamily | null
   doneMessage?: Text
 }
 
@@ -149,7 +168,7 @@ export const useProcess = defineStore('process', () => {
   function report(p: number | null, m?: Text) {
     if (status.value !== 'running') return
     if (p != null) percent.value = p
-    if (p != null && stepIndex.value === request.value?.revealStep) written.value = Math.max(written.value, Math.min(1, p / 100))
+    if (p != null && stepIndex.value === request.value?.writeStep) written.value = Math.max(written.value, Math.min(1, p / 100))
     if (m) messageText.value = m
     publish()
   }
@@ -175,11 +194,17 @@ export const useProcess = defineStore('process', () => {
     if (!req.writes) void start()
   }
 
-  /** A disc of the other family than the calibration's (a CD for a DVD calibration) is refused. */
-  function checkFamily() {
+  /** A disc of the other family than the image is made for (a CD for a DVD calibration) is refused. */
+  function checkFamily(plan: BurnPlan) {
     const d = s.drive
     if (!d || d.disc === 'none' || d.disc === 'unsupported') return
-    const [disc, preset] = [isCd(d) ? 'CD' : 'DVD', s.preset?.media === 'cd' ? 'CD' : 'DVD']
+    const disc: DiscFamily = isCd(d) ? 'CD' : 'DVD'
+    if (plan.family) {
+      const image = plan.family()
+      if (image && disc !== image) throw t('process.discChanged', { disc, image })
+      return
+    }
+    const preset: DiscFamily = s.preset?.media === 'cd' ? 'CD' : 'DVD'
     if (disc !== preset) throw t('process.familyMismatch', { disc, preset })
   }
 
@@ -193,7 +218,7 @@ export const useProcess = defineStore('process', () => {
     const burn = () => {
       if (!burning) {
         // Again at the write: the disc may have been changed while the image was made.
-        checkFamily()
+        checkFamily(plan)
         const p = call('burn_iso_to_drive', { driveId: s.drive!.id, isoPath: path, speed: burnSettings.speed, verify: burnSettings.verify })
         burning = p.catch((e) => {
           burning = null
@@ -223,7 +248,7 @@ export const useProcess = defineStore('process', () => {
       estimate: () => COMPOSE_SECONDS,
       run: async (ctx) => {
         // Before minutes of making an image for the wrong disc.
-        checkFamily()
+        checkFamily(plan)
         path = await call<string>('cache_iso_path', { name: plan.fileName })
         await plan.prepare(path, ctx)
       },
@@ -237,7 +262,7 @@ export const useProcess = defineStore('process', () => {
     const restep = async () => {
       await s.refreshDrives(true)
       const now = stepsFor()
-      return { steps: now, revealStep: plan.reveal ? now.indexOf(writeStep) : undefined }
+      return { steps: now, writeStep: now.indexOf(writeStep) }
     }
     // Starts again from the erase (or the write when there is none), with the image kept.
     const redo: ProcessRedo = {
@@ -263,8 +288,10 @@ export const useProcess = defineStore('process', () => {
       rateIssue: plan.rateIssue,
       shareable: plan.shareable,
       onBurned: plan.onBurned,
-      revealStep: plan.reveal ? steps.indexOf(writeStep) : undefined,
+      writeStep: steps.indexOf(writeStep),
+      reveal: plan.reveal,
       viewing: plan.viewing,
+      picture: plan.picture,
       restep,
       cleanup: () => (path ? call('remove_cached_iso', { path }) : Promise.resolve()),
       steps,
@@ -307,7 +334,7 @@ export const useProcess = defineStore('process', () => {
       notifySuccess(req.doneMessage ? say(req.doneMessage) : t('process.doneSuffix', { title: say(req.title) }))
       status.value = 'done'
       percent.value = 100
-      if (req.revealStep != null) written.value = 1
+      if (req.writeStep != null) written.value = 1
       messageText.value = req.doneMessage ?? (() => t('process.finished'))
       // A job that ended while the user was elsewhere waits in the rail for them to look.
       if (req.autoClose) close()

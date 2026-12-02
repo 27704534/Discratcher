@@ -94,6 +94,8 @@
   /* The disc and what stands on it in the 3D views; read by WebGL through themeColor. */
   --oc-3d-disc-face: #2a2c38;
   --oc-3d-disc-data: #3a3d4c;
+  /* The design's data ring: files, not picture. */
+  --oc-3d-files: #6f8fbf;
   --oc-3d-disc-edge: #5d6072;
   --oc-3d-hole-edge: #525466;
   --oc-3d-model: #d0d2dc;
@@ -202,6 +204,7 @@
   /* The 3D views on a light page: a pale disc, mid-grey models, darker lines. */
   --oc-3d-disc-face: #c9cdda;
   --oc-3d-disc-data: #b9bed0;
+  --oc-3d-files: #5577a8;
   --oc-3d-disc-edge: #8e94a8;
   --oc-3d-hole-edge: #9da2b4;
   --oc-3d-model: #a9aebf;

@@ -106,7 +106,7 @@ function placement(): ArtPlacement {
   const p = s.preset
   if (!p) return NO_ART
   // A burn writes from the hub outwards at an even density, so written area tracks progress.
-  const burning = revealing()
+  const burning = growing()
   const [ri, ro] = [p.innerRadiusMm, p.outerRadiusMm]
   const revealMm = burning ? (process.written > 0 ? Math.sqrt(ri * ri + process.written * (ro * ro - ri * ri)) : 0) : 100
   // Tone::from_duty in carver.rs.
@@ -125,9 +125,17 @@ function placement(): ArtPlacement {
 }
 
 /** The burn page is writing this composition, so it shows on the spinning disc. */
-const revealing = () => s.view === 'process' && process.request?.revealStep != null
+const revealing = () => s.view === 'process' && !!process.request?.reveal
+/** Either grows on the disc from the hub as the burn writes it, turning with the disc. */
+const growing = () => revealing() || (s.view === 'process' && !!process.request?.picture)
 let spinAtBurn = 0
-watch(revealing, (on) => on && (spinAtBurn = state.spin))
+watch(growing, (on) => on && (spinAtBurn = state.spin))
+
+const showPicture = () => renderer?.setPicture(process.request?.picture?.image ?? null, process.request?.picture?.halfMm ?? 0)
+watch(() => process.request?.picture, () => {
+  showPicture()
+  snap()
+})
 
 let carveSince = 0
 watch(() => s.view, (v) => v === 'carve' && (carveSince = performance.now()))
@@ -313,6 +321,7 @@ onMounted(() => {
   if (!renderer) return
   reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
   renderer.setEtch(look.value.code, true)
+  showPicture()
   lensRenderer = createDiscRenderer(lensCanvas.value!)
   lensRenderer?.resize()
   lensRenderer?.setEtch(look.value.code, true)

@@ -38,7 +38,7 @@ import UiAdvanced from '../components/UiAdvanced.vue'
 import UiButton from '../components/UiButton.vue'
 import UiSlider from '../components/UiSlider.vue'
 import { notifyError } from '../notices'
-import { useProcess, type ProcessStep, type StepContext } from '../stores/process'
+import { useProcess, type DiscFamily, type ProcessStep, type StepContext } from '../stores/process'
 import { useStudio } from '../stores/studio'
 import type { CalibRungEvent, CalibrationRecord, CalibrationResult, CalibrationRungRecord, DiscCheck, DiscGeometryPreset, DiscKind, OpticalDriveInfo } from '../types'
 
@@ -197,12 +197,18 @@ const measureStep: ProcessStep = { label: () => t('cal.measureStep'), estimate: 
 
 /** Burns a calibration disc, reads it back and measures it, in one job. */
 function burnCalibration() {
+  // The image is sized for the disc in the drive, so that disc is what it must be written to.
+  let madeFor: DiscFamily | null = null
   p.openBurn({
     title: () => t('cal.title'),
     note: '',
     fileName: 'calibration.iso',
     prepareLabel: () => t('cal.prepare'),
-    prepare: (outputPath) => call('generate_calibration_iso', { outputPath, totalSectors: imageSectors.value }),
+    prepare: (outputPath) => {
+      madeFor = isCd(s.drive) ? 'CD' : 'DVD'
+      return call('generate_calibration_iso', { outputPath, totalSectors: imageSectors.value })
+    },
+    family: () => madeFor,
     autoClose: true,
     doneMessage: () => t('cal.measureDone'),
     after: [{ label: () => t('cal.waitStep'), estimate: () => 10, run: waitForDisc }, checkStep, measureStep],

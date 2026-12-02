@@ -6,6 +6,7 @@ import { isCd } from '../etaModel'
 import { notifyError } from '../notices'
 import { useComposition } from './composition'
 import type { DiscGeometryPreset, OpticalDriveInfo, PresetLook } from '../types'
+import type { BurnPlan } from './process'
 
 export type View = 'home' | 'models' | 'calibrate' | 'carve' | 'holo' | 'settings' | 'process'
 
@@ -64,6 +65,16 @@ export interface HoloCommands {
   editing: () => boolean
   /** It can be made into a disc: DVD calibration, something visible. */
   canBurn: () => boolean
+  undo: () => void
+  redo: () => void
+  canUndo: () => boolean
+  canRedo: () => boolean
+  duplicate: () => void
+  remove: () => void
+  /** Something is selected that duplicate and delete act on. */
+  hasSelection: () => boolean
+  /** How the burn page shows the open design: how to look at it, and its picture growing on the disc. */
+  burnLook: () => Pick<BurnPlan, 'viewing' | 'picture'>
 }
 
 export const useStudio = defineStore('studio', () => {

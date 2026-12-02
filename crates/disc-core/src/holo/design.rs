@@ -935,6 +935,7 @@ pub fn build_iso(
     cb: &Codebook,
     solved: &Solved,
     flat: Option<(&super::flat::Flat, crate::carver::Tone)>,
+    data: Option<&super::data_area::Planned>,
     output_iso_path: &str,
     cancel: &AtomicBool,
     progress: &(dyn Fn(CarveProgress) + Sync),
@@ -952,6 +953,11 @@ pub fn build_iso(
     }
     let spiral = Spiral::new(preset.spiral_params())?;
     let total = preset.total_sectors;
+    let data_end = data.map_or(0, |d| d.end_sector);
+    // One bar for both passes, each by the bytes it handles: the picture fills the disc, the
+    // files are copied after it.
+    let file_bytes = data.map_or(0, |d| d.summary.bytes) as f64;
+    let picture_share = total as f64 * SECTOR_BYTES as f64 / (total as f64 * SECTOR_BYTES as f64 + file_bytes);
     let path = Path::new(output_iso_path);
     let mut map = create_mapped(path, total as u64 * SECTOR_BYTES as u64)?;
     let lut = build_scrambler_lut();
@@ -969,7 +975,8 @@ pub fn build_iso(
         let mut acc = crate::carver::block_phase(b as u32);
         for (i, s) in chunk.chunks_exact_mut(SECTOR_BYTES).enumerate() {
             let lba = (b * ECC_BLOCK_SECTORS + i) as u32;
-            if crate::iso9660::is_system_sector(lba, total) {
+            // The file system and files are written over these afterwards.
+            if crate::iso9660::is_system_sector(lba, total) || lba < data_end {
                 local[plain] += slots.len() as u64;
                 continue;
             }
@@ -1014,7 +1021,7 @@ pub fn build_iso(
         }
         let d = done.fetch_add(1, Ordering::Relaxed) + 1;
         if d % tick == 0 {
-            progress(CarveProgress { percent: d as f64 / blocks as f64 * 100.0, ..Default::default() });
+            progress(CarveProgress { percent: d as f64 / blocks as f64 * 100.0 * picture_share, ..Default::default() });
         }
         Ok(())
     });
@@ -1024,6 +1031,17 @@ pub fn build_iso(
         return Err("已取消".into());
     }
     crate::iso9660::write_system_area(&mut map, crate::iso9660::HOLO_VOLUME, total);
+    if let Some(d) = data {
+        let area = &mut map[..d.end_sector as usize * SECTOR_BYTES];
+        let written = crate::datafs::write(&d.layout, area, cancel, &|done, all| {
+            progress(CarveProgress { percent: 100.0 * (picture_share + (1.0 - picture_share) * done as f64 / all.max(1) as f64), ..Default::default() })
+        });
+        if let Err(e) = written {
+            drop(map);
+            let _ = std::fs::remove_file(path);
+            return Err(e);
+        }
+    }
     map.flush().map_err(|e| e.to_string())?;
     let all: u64 = usage.iter().map(|u| u.load(Ordering::Relaxed)).sum();
     Ok(DesignSummary {
@@ -1263,13 +1281,50 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("holo-design-sys-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let iso = dir.join("design.iso");
-        let sum = build_iso(&preset, cb, &solved, None, iso.to_str().unwrap(), &AtomicBool::new(false), &|_| {}).unwrap();
+        let sum = build_iso(&preset, cb, &solved, None, None, iso.to_str().unwrap(), &AtomicBool::new(false), &|_| {}).unwrap();
         assert_eq!(sum.total_sectors, total);
         let bytes = std::fs::read(&iso).unwrap();
         crate::iso9660::tests::assert_system_area(&bytes, crate::iso9660::HOLO_VOLUME, total);
         // Middle sectors still carry the codebook pattern (non-zero host bytes after XOR).
         let mid = &bytes[600 * SECTOR_BYTES..601 * SECTOR_BYTES];
         assert!(mid.iter().any(|&b| b != 0), "middle sector must hold hologram data");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Files given an inner ring come back from a real mount; the picture still starts past it.
+    #[test]
+    #[ignore = "mounts an image with hdiutil; macOS only"]
+    fn build_iso_with_data_mounts_and_keeps_the_picture_outside() {
+        use super::super::data_area::{self, DataArea};
+        let shared = shared_codebook(0.1333);
+        let (cb, resp) = &*shared;
+        let total = 16 * 400;
+        let preset = DiscGeometryPreset { total_sectors: total, ..reference_preset() };
+        let (grid, k) = (16, resp.options);
+        let mut weights = vec![0.0f32; grid * grid * k];
+        for c in 0..grid * grid {
+            weights[c * k] = 1.0;
+        }
+        let solved = Solved { grid, options: k, weights, error: 0.0 };
+        let dir = std::env::temp_dir().join(format!("holo-design-data-{}", std::process::id()));
+        let src = dir.join("音乐");
+        std::fs::create_dir_all(&src).unwrap();
+        let song: Vec<u8> = (0..3_000_000u32).map(|i| (i * 7 % 251) as u8).collect();
+        std::fs::write(src.join("第一首.mp3"), &song).unwrap();
+        let area = DataArea { sources: vec![crate::datafs::DataSource { path: src.to_string_lossy().into() }], outer_mm: None };
+        let planned = data_area::plan(&area, &preset, crate::iso9660::HOLO_VOLUME).unwrap().unwrap();
+        let iso = dir.join("design.iso");
+        build_iso(&preset, cb, &solved, None, Some(&planned), iso.to_str().unwrap(), &AtomicBool::new(false), &|_| {}).unwrap();
+        let bytes = std::fs::read(&iso).unwrap();
+        let after = planned.end_sector as usize * SECTOR_BYTES;
+        assert!(bytes[after..after + SECTOR_BYTES].iter().any(|&b| b != 0), "the picture must start right after the data");
+
+        let out = std::process::Command::new("hdiutil").args(["attach", "-nobrowse", "-readonly", "-plist"]).arg(&iso).output().unwrap();
+        let plist = String::from_utf8_lossy(&out.stdout).into_owned();
+        let mount = plist.split("<key>mount-point</key>").nth(1).and_then(|r| r.split("<string>").nth(1)).and_then(|r| r.split("</string>").next()).expect(&plist).to_string();
+        let read = std::fs::read(Path::new(&mount).join("音乐").join("第一首.mp3"));
+        let _ = std::process::Command::new("hdiutil").args(["detach", &mount]).output();
+        assert_eq!(read.unwrap(), song);
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1297,7 +1352,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("holo-design-ext-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let iso = dir.join("design-ext.iso");
-        let sum = build_iso(&preset, cb, &solved, None, iso.to_str().unwrap(), &AtomicBool::new(false), &|_| {}).unwrap();
+        let sum = build_iso(&preset, cb, &solved, None, None, iso.to_str().unwrap(), &AtomicBool::new(false), &|_| {}).unwrap();
         assert_eq!(sum.usage.len(), k);
         let sys_sectors = (crate::iso9660::SYSTEM_HEAD_SECTORS + crate::iso9660::SYSTEM_TAIL_SECTORS) as f64;
         let expected_extra = (total as f64 - sys_sectors) / total as f64;
@@ -1332,7 +1387,7 @@ mod tests {
 
         // Mismatched codebook vs solved option count must return an error rather than panic.
         let swatch = swatch_codebook(0.1333);
-        assert!(build_iso(&preset, &swatch, &solved, None, iso.to_str().unwrap(), &AtomicBool::new(false), &|_| {}).is_err());
+        assert!(build_iso(&preset, &swatch, &solved, None, None, iso.to_str().unwrap(), &AtomicBool::new(false), &|_| {}).is_err());
 
         let _ = std::fs::remove_dir_all(dir);
     }

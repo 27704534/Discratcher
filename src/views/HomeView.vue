@@ -3,7 +3,7 @@
     <div class="hero">
       <p class="welcome">{{ t('home.welcome') }}</p>
       <h1 aria-label="Discratcher">
-        <span class="di" aria-hidden="true"><BrandMark class="mark" />i</span><span class="sc" aria-hidden="true">sc</span><span class="rest" aria-hidden="true">ratcher</span>
+        <span class="di" aria-hidden="true"><BrandMark class="mark" colourful />i</span><span class="sc" aria-hidden="true">sc</span><span class="rest" aria-hidden="true">ratcher</span>
       </h1>
       <p class="lede">{{ t('home.lede') }}</p>
       <div class="actions">

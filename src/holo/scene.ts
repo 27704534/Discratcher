@@ -213,6 +213,21 @@ export interface HoloScene {
   distanceMm?: number
   /** A line about the design, saved with it; absent when empty. */
   description?: string
+  /** Files written in the inner ring (`data_area::DataArea`); absent when the disc is all picture. */
+  data?: HoloDataArea
+}
+
+export interface HoloDataArea {
+  /** Files and folders by path, not copied into the design: videos are large. */
+  sources: { path: string }[]
+  /** Where the ring ends, set by hand, mm; absent sizes it to the files. */
+  outerMm?: number
+}
+
+/** The area, or nothing when it holds nothing and asks for no ring. */
+export function tidyData(d: HoloDataArea | undefined): HoloDataArea | undefined {
+  if (!d || (!d.sources.length && d.outerMm == null)) return undefined
+  return { sources: d.sources.map((s) => ({ path: s.path })), ...(d.outerMm != null ? { outerMm: d.outerMm } : {}) }
 }
 
 /**
@@ -286,6 +301,7 @@ export function cloneScene(scene: HoloScene): HoloScene {
     ...(scene.lampMm ? { lampMm: [...scene.lampMm] as Vec3 } : {}),
     ...(scene.distanceMm != null ? { distanceMm: scene.distanceMm } : {}),
     ...(scene.description ? { description: scene.description } : {}),
+    ...(tidyData(scene.data) ? { data: tidyData(scene.data) } : {}),
     positions: scene.positions.map((p) => ({ ...p, crops: p.crops.map((c) => cloneCrop(c)), items: p.items.map(cloneItem) })),
   }
 }
@@ -608,5 +624,17 @@ export function validateScene(raw: unknown): HoloScene {
     // A design from before the distance was saved was solved at the usual one.
     distanceMm: typeof rec.distanceMm === 'number' && Number.isFinite(rec.distanceMm) ? Math.round(Math.min(600, Math.max(150, rec.distanceMm))) : DEFAULT_DISTANCE_MM,
     ...(typeof rec.description === 'string' && rec.description.trim() ? { description: rec.description.trim() } : {}),
+    ...(asData(rec.data) ? { data: asData(rec.data) } : {}),
   }
+}
+
+function asData(raw: unknown): HoloDataArea | undefined {
+  const d = raw as Record<string, unknown> | null
+  if (!d || typeof d !== 'object') return undefined
+  const sources = (Array.isArray(d.sources) ? d.sources : [])
+    .map((s) => (s as Record<string, unknown> | null)?.path)
+    .filter((p): p is string => typeof p === 'string' && !!p)
+    .map((path) => ({ path }))
+  const outerMm = typeof d.outerMm === 'number' && Number.isFinite(d.outerMm) ? d.outerMm : undefined
+  return tidyData({ sources, outerMm })
 }

@@ -128,6 +128,8 @@ pub fn export(scene: &Scene, name: &str, description: &str, thumb_png: &[u8], ap
     let _ = std::fs::remove_dir_all(&staging);
     let result = (|| {
         let mut scene = scene.clone();
+        // Data files are the sharer's own and named by paths on their machine.
+        scene.data = None;
         scene.description = Some(description.trim().to_string()).filter(|d| !d.is_empty());
         project::save(&staging, &scene)?;
         let mut files: Vec<(String, Vec<u8>)> = vec![(DESIGN_FILE.into(), std::fs::read(staging.join(DESIGN_FILE)).map_err(|e| e.to_string())?)];

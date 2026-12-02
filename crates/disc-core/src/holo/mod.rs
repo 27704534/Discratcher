@@ -16,6 +16,7 @@ pub mod lightfield;
 pub mod ink;
 pub mod turntable;
 pub mod flat;
+pub mod data_area;
 pub mod project;
 pub mod community;
 #[cfg(test)]

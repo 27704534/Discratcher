@@ -147,6 +147,14 @@ export async function call(cmd: string, a: Record<string, any>): Promise<unknown
     case 'save_preset': saved = [...saved.filter((p) => p.id !== a.preset.id), a.preset]; return null
     case 'delete_preset': saved = saved.filter((p) => p.id !== a.id); return null
     case 'export_preset': globalThis.__mockExported = a.path; return null
+    case 'holo_data_area': {
+      // About 60 MB a file, laid out from 24.17 mm on the reference disc.
+      const n = a.data.sources.length, bytes = n * 60 * 2 ** 20
+      const needed = Math.sqrt(24.17 ** 2 + bytes / 2048 * 38688 * 133.3e-6 * 0.734e-3 / Math.PI)
+      const outer = a.data.outerMm ?? needed
+      if (outer < needed - 1e-3) throw `数据区外沿 ${outer.toFixed(1)} mm 装不下所选文件，至少需要 ${needed.toFixed(1)} mm`
+      return { files: n, bytes, neededMm: needed, outerMm: outer, pictureLost: (outer ** 2 - 24.17 ** 2) / (57.88 ** 2 - 24.17 ** 2), capacityBytes: Math.round((outer ** 2 - 24.17 ** 2) * Math.PI / 0.734e-3 / (38688 * 133.3e-6) * 2048) }
+    }
     case 'read_preset_file': return [
       { name: 'CMC MAG. AM3 (56-rung Full-Span Cubic)', preset: { ...demo, id: '', stamperCode: '', mediaId: '', driveModel: '', createdAt: '' } },
       { name: 'Ritek F1', preset: { ...demo, id: '', stamperCode: '', mediaId: '', driveModel: '', createdAt: '', innerRadiusMm: 24.0631, outerRadiusMm: 58.1981, pitchLinear: 0, pitchQuadratic: 0, pitchCubic: 0, basePitchUm: 0.7453 } },

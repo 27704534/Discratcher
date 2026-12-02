@@ -100,6 +100,10 @@ uniform vec3 uDye;
 uniform sampler2D uEtchA;
 uniform sampler2D uEtchB;
 uniform highp sampler2DArray uArt;
+// A design being burned, its disc face on: shown over what is written so far.
+// uHoloGeo: shown or not, and the radius at the picture's edges in mm.
+uniform sampler2D uHolo;
+uniform vec2 uHoloGeo;
 out vec4 fragColor;
 
 const float PI = 3.14159265;
@@ -323,6 +327,13 @@ void main() {
     float carved = data * shownArt.y * uArtMix;
     float ink = pow(shownArt.x, 2.0);
     metalColor = mix(metalColor, metalColor * (0.2 + ink) + ink * 0.02, carved);
+    if (uHoloGeo.x > 0.0) {
+      float hc = cos(uArtTurn.x), hs = sin(uArtTurn.x);
+      vec4 holo = texture(uHolo, mat2(hc, -hs, hs, hc) * local.xy * DISC_MM / (2.0 * uHoloGeo.y) + 0.5);
+      // As the editor shows it, over its dark background: the disc there is partly see-through.
+      // The picture is in sRGB; the disc is lit in linear light.
+      metalColor = mix(metalColor, pow(holo.rgb * holo.a, vec3(2.2)), step(0.004, holo.a) * data * step(rr, uArtTurn.y) * uHoloGeo.x);
+    }
 
     // Clear hub: mostly what is behind it, tinted by the polycarbonate.
     vec3 clearHub = color * vec3(0.80, 0.82, 0.86) + vec3(0.012, 0.013, 0.016);
@@ -496,7 +507,8 @@ export function createDiscRenderer(canvas: HTMLCanvasElement) {
   gl.bindVertexArray(gl.createVertexArray())
 
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true)
-  const textures = [gl.createTexture()!, gl.createTexture()!, gl.createTexture()!]
+  // By texture unit: the two etch textures, unit 2 unused here (the art array has its own), the design picture.
+  const textures = [gl.createTexture()!, gl.createTexture()!, gl.createTexture()!, gl.createTexture()!]
 
   function upload(unit: number, source: TexImageSource) {
     gl!.activeTexture(gl!.TEXTURE0 + unit)
@@ -535,9 +547,12 @@ export function createDiscRenderer(canvas: HTMLCanvasElement) {
   const u = {
     res: at('uRes'), rot: at('uRot'), center: at('uCenter'), pointer: at('uPointer'), spin: at('uSpin'), time: at('uTime'),
     scale: at('uScale'), light: at('uLight'), win: at('uWin'), pitch: at('uPitch'), seed: at('uSeed'), dim: at('uDim'), fx: at('uFx'), etchMix: at('uEtchMix'), artMix: at('uArtMix'),
-    artGeo: at('uArtGeo'), artTurn: at('uArtTurn'), layers: at('uLayers'), layerA: at('uLayerA'), layerB: at('uLayerB'), layerC: at('uLayerC'), layerD: at('uLayerD'), codeLight: at('uCodeLight'), dye: at('uDye'), back: at('uBack'), etchA: at('uEtchA'), etchB: at('uEtchB'), art: at('uArt'),
+    artGeo: at('uArtGeo'), holo: at('uHolo'), holoGeo: at('uHoloGeo'), artTurn: at('uArtTurn'), layers: at('uLayers'), layerA: at('uLayerA'), layerB: at('uLayerB'), layerC: at('uLayerC'), layerD: at('uLayerD'), codeLight: at('uCodeLight'), dye: at('uDye'), back: at('uBack'), etchA: at('uEtchA'), etchB: at('uEtchB'), art: at('uArt'),
   }
   gl.uniform1i(u.art, 2)
+  gl.uniform1i(u.holo, 3)
+  /** Radius at the design picture's edges, mm; 0 for none. */
+  let holoOuter = 0
 
   function resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO)
@@ -564,6 +579,7 @@ export function createDiscRenderer(canvas: HTMLCanvasElement) {
     const a = s.art
     gl!.uniform3f(u.artGeo, a.innerMm, a.outerMm, a.floor)
     gl!.uniform2f(u.artTurn, a.turn, a.revealMm)
+    gl!.uniform2f(u.holoGeo, holoOuter > 0 ? 1 : 0, holoOuter || 1)
     const shown = a.layers.slice(0, MAX_LAYERS)
     gl!.uniform1i(u.layers, shown.length)
     if (shown.length) {
@@ -589,6 +605,11 @@ export function createDiscRenderer(canvas: HTMLCanvasElement) {
     swapEtch: () => (front = 1 - front),
     /** The pictures, bottom first; `art.layers` must follow the same order. */
     setArt: (fields: ArtField[]) => uploadArt(fields),
+    /** The design being burned, face on with the disc centred and `halfMm` at its edges; null to show none. */
+    setPicture: (picture: HTMLCanvasElement | null, halfMm: number) => {
+      holoOuter = picture ? halfMm : 0
+      if (picture) upload(3, picture)
+    },
     dispose: () => gl.getExtension('WEBGL_lose_context')?.loseContext(),
   }
 }
