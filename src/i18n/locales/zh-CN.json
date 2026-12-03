@@ -30,6 +30,7 @@
   "burn.warnNoDrive": "没有检测到光驱。",
   "burn.warnNoSpeed": "未检测到此光盘和光驱支持的刻录速度。",
   "burn.warnNotBlank": "这张盘已经刻过，不能再写。请换一张空白光盘",
+  "cal.burnedBlank": "刻录后光盘仍是空白，没有写入数据。请换一张盘或换一台光驱再试",
   "cal.burnedUnreadable": "刚刻好的盘一直读不出来，可能刻坏了",
   "cal.checkStep": "检查校准盘",
   "cal.checking": "正在识别光盘…",

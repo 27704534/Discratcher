@@ -30,6 +30,7 @@
   "burn.warnNoDrive": "No drive found.",
   "burn.warnNoSpeed": "No burn speed supported by this disc and drive was found.",
   "burn.warnNotBlank": "This disc has been burned already and cannot be written again. Use a blank disc",
+  "cal.burnedBlank": "The disc is still blank after the burn: nothing was written. Try another disc or another drive",
   "cal.burnedUnreadable": "The disc just burned never became readable; the burn may have failed",
   "cal.checkStep": "Checking the calibration disc",
   "cal.checking": "Identifying the disc…",
