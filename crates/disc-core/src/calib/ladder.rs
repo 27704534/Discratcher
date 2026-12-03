@@ -545,6 +545,41 @@ mod tests {
         assert!((r.spindle_period_ms - 25.474).abs() < 0.01);
     }
 
+    #[test]
+    fn recovers_geometry_on_simulated_mini_dvd() {
+        let p = SpiralParams {
+            total_sectors: 713_936,
+            sector_bits: 38_688,
+            bit_mm: 133.3e-6,
+            ri: 24.12,
+            ro: 38.06,
+            c1: 0.0,
+            c2: 1e-4,
+            c3: 0.0,
+        };
+        let truth = Spiral::new(p).unwrap();
+        let mut d = SimDrive::new(p, 19);
+        let cfg = LadderConfig::default();
+        let r = run_ladder(&mut d, &cfg, &AtomicBool::new(false), &mut |_| {}, &mut |_| {}).unwrap();
+        assert_eq!(r.preset.total_sectors, 713_936);
+        assert!(!r.suspect && r.spec_problem.is_none(), "{:?}", r.spec_problem);
+        assert_eq!(r.rungs.len(), 56);
+        let span = r.preset.measured_span_mm;
+        assert!(span.0 < 25.5 && span.1 > 37.0, "{span:?}");
+        let fitted = Spiral::new(r.preset.spiral_params()).unwrap();
+        let nref = completion_bit(Media::Dvd.align((713_936f64 * 0.49) as u32));
+        let (a, b) = (truth.theta_at_bit(nref), fitted.theta_at_bit(nref));
+        let err = (0..=300)
+            .map(|k| {
+                let n = truth.total_bits() * (0.02 + 0.94 * k as f64 / 300.0);
+                ((fitted.theta_at_bit(n) - b) - (truth.theta_at_bit(n) - a)).to_degrees().abs()
+            })
+            .fold(0.0, f64::max);
+        eprintln!("mini dvd: rms {:.3}, worst {err:.3} deg, ro {:.4}", r.cubic_rms_deg, r.preset.outer_radius_mm);
+        assert!(r.cubic_rms_deg < 0.5, "{}", r.cubic_rms_deg);
+        assert!(err < 1.0, "{err}");
+    }
+
     /// Unwrapping is the fragile step: a wrong prior must not silently miscount turns.
     #[test]
     fn survives_discs_far_from_nominal() {

@@ -42,8 +42,9 @@ import { useProcess, type DiscFamily, type ProcessStep, type StepContext } from 
 import { useStudio } from '../stores/studio'
 import type { CalibRungEvent, CalibrationRecord, CalibrationResult, CalibrationRungRecord, DiscCheck, DiscGeometryPreset, DiscKind, OpticalDriveInfo } from '../types'
 
-/** Every DVD calibration image is DVD sized, whatever the drive said a moment ago (issue #8). */
-const DVD_SECTORS = 2295104
+/** Standard 12 cm DVD capacity, used when the drive does not report the blank's size. */
+const DVD_NOMINAL_SECTORS = 2295104
+const DVD_ECC_SECTORS = 16
 /** CD-Rs come in several lengths, so a CD image follows the disc, less a margin for the burner's run-out blocks. */
 const CD_NOMINAL_SECTORS = 359849
 const CD_MARGIN_SECTORS = 64
@@ -140,7 +141,12 @@ const cd = computed(() => isCd(s.drive))
 /** Held from the last time the drive showed its disc: it lists none for a moment after each session. */
 const mediaType = ref('DVD-R')
 watch(() => s.drive, (d) => d && d.disc !== 'none' && d.disc !== 'unsupported' && (mediaType.value = d.mediaType), { immediate: true })
-const imageSectors = computed(() => (cd.value ? (s.drive?.totalSectors || CD_NOMINAL_SECTORS) - CD_MARGIN_SECTORS : DVD_SECTORS))
+const imageSectors = computed(() => {
+  const reported = s.drive?.totalSectors || 0
+  if (cd.value) return (reported || CD_NOMINAL_SECTORS) - CD_MARGIN_SECTORS
+  const raw = reported >= DVD_ECC_SECTORS ? reported : DVD_NOMINAL_SECTORS
+  return Math.floor(raw / DVD_ECC_SECTORS) * DVD_ECC_SECTORS
+})
 const discSectors = computed(() => s.drive?.totalSectors || imageSectors.value)
 // disc-probe's CD ladder: fewer rungs cover a track a quarter as long.
 watch(cd, (yes) => ([rungs.value, reads.value] = yes ? [36, 32] : [56, 40]), { immediate: true })

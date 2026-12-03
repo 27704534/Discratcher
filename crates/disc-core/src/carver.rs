@@ -648,6 +648,39 @@ mod tests {
         std::fs::remove_file(&out).unwrap();
     }
 
+    /// An 8 cm DVD preset (~38 mm outer radius, 713936 sectors) maps artwork across its
+    /// own smaller data ring and produces valid scrambled ECC blocks from inner to outer edge.
+    #[test]
+    fn mini_dvd_maps_art_across_smaller_ring() {
+        let mut preset = reference_preset();
+        preset.total_sectors = 713_936;
+        preset.inner_radius_mm = 24.12;
+        preset.outer_radius_mm = 38.06;
+        let spiral = Spiral::new(preset.spiral_params()).unwrap();
+        // Inner half dark (r < 0.78 * ro), outer half light (r >= 0.78 * ro).
+        let pic = Picture::from_luma(
+            64,
+            64,
+            (0..64 * 64)
+                .map(|i| {
+                    let x = (i % 64) as f64 / 64.0 - 0.5;
+                    let y = (i / 64) as f64 / 64.0 - 0.5;
+                    if x.hypot(y) < 0.39 { 0 } else { 255 }
+                })
+                .collect(),
+        );
+        let art = crate::artwork::tests::whole(pic);
+        let lut = build_scrambler_lut();
+        let ctx = CarveCtx { spiral: &spiral, art: &art, lut: &lut, tone: safe() };
+        let mut buf = vec![0u8; ECC_BLOCK_BYTES];
+        // Near inner radius (~25 mm < 0.78 * 38.06 = 29.7 mm): dark.
+        let inner = carve_block(&ctx, 1000, &mut buf);
+        assert!(inner.dark_bytes > (ECC_BLOCK_BYTES / 2) as u64, "inner should be dark: {}", inner.dark_bytes);
+        // Near outer radius (~37 mm > 29.7 mm): light.
+        let outer = carve_block(&ctx, 713_936 / 16 - 500, &mut buf);
+        assert_eq!(outer.dark_bytes, 0, "outer should be light: {}", outer.dark_bytes);
+    }
+
     /// What a CD player's laser would meet: walk whole recorded frames, find which host
     /// byte the encoder put in each symbol, and compare its tone with the picture at that
     /// spot on the disc. This runs the mapping backwards from how the carver uses it.

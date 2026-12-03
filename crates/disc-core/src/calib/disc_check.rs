@@ -3,7 +3,6 @@
 //! Everything here only reads.
 
 use crate::drive::{list_drives, open_reader, open_timed, DiscUse, TimedDrive};
-use crate::ecma267::DEFAULT_TOTAL_SECTORS;
 use crate::media::Media;
 use crate::iso9660::{calibration_sector, CALIBRATION_VOLUME, FS_LAST_LBA};
 use crate::preset::DiscGeometryPreset;
@@ -188,18 +187,18 @@ pub fn check_calibration_disc(
     Ok(c)
 }
 
-/// A calibration image far smaller than a DVD was made for another disc (issue #8: a
-/// CD-sized image on a DVD) and leaves most of the disc unmeasured.
+/// A calibration image far smaller than the disc family was made for another disc
+/// (issue #8: a CD-sized image on a DVD) and leaves most of the disc unmeasured.
 fn short_image(sectors: u32, media: Media) -> Option<String> {
-    if media == Media::Cd {
-        return (sectors < media.ladder().min_sectors).then(|| format!("这张校准盘只有 {sectors} 个扇区，太少了，测不了整张盘"));
+    if sectors >= media.ladder().min_sectors {
+        return None;
     }
-    (sectors < DEFAULT_TOTAL_SECTORS / 100 * 99).then(|| {
-        format!(
-            "这张校准盘只有 {sectors} 个扇区，约为 DVD 的 {}%：镜像是按别的光盘大小生成的，测不了整张盘。请用一张空白 DVD 重新标定",
-            sectors as u64 * 100 / DEFAULT_TOTAL_SECTORS as u64
-        )
-    })
+    if media == Media::Cd {
+        return Some(format!("这张校准盘只有 {sectors} 个扇区，太少了，测不了整张盘"));
+    }
+    Some(format!(
+        "这张校准盘只有 {sectors} 个扇区，镜像可能是按别的光盘大小生成的，测不了整张盘。请用一张空白 DVD 重新标定"
+    ))
 }
 
 fn verdict(sectors: u32, matched: usize, read: usize) -> Result<DiscCheck, String> {
@@ -229,10 +228,19 @@ fn check_cd_layout(drive: &mut dyn TimedDrive, lba: u32) -> Result<(), String> {
     }
 }
 
+/// Plausible outer radius for a DVD of `total_sectors`, around the nominal constant-pitch
+/// spiral (covers both 12 cm ~58 mm and 8 cm ~38 mm discs).
+fn dvd_outer_range_mm(total_sectors: u32) -> (f64, f64) {
+    let s = Media::Dvd.ladder();
+    let bits = total_sectors as f64 * Media::Dvd.sector_bits() as f64;
+    let nominal = (s.nominal_ri_mm.powi(2) + bits * Media::Dvd.bit_mm() * s.nominal_pitch_mm / std::f64::consts::PI).sqrt();
+    (((nominal - 0.8) * 10.0).floor() / 10.0, ((nominal + 0.8) * 10.0).ceil() / 10.0)
+}
+
 /// A measured geometry outside what the disc family can be means the measurement went
 /// wrong, however small its residual. Pitch and inner radius come from `Media::spec`;
-/// a DVD's data zone must also end before 58.5 mm, with some room for discs measured so
-/// far (24.17 mm and 57.88 mm on CMC MAG. AM3). CDs come in too many lengths for that.
+/// a DVD's outer radius must match its sector count at nominal pitch. CDs come in too
+/// many lengths for that.
 pub fn spec_problem(p: &DiscGeometryPreset) -> Option<String> {
     out_of_spec(p).map(|why| format!("测出的{why}，测量可能出错了。请重新测量这张盘"))
 }
@@ -242,7 +250,8 @@ pub fn out_of_spec(p: &DiscGeometryPreset) -> Option<String> {
     let [pitch, inner] = p.media.spec();
     let mut checks = vec![("轨距", p.base_pitch_um, pitch.0, pitch.1, "µm"), ("内圈半径", p.inner_radius_mm, inner.0, inner.1, "mm")];
     if p.media == Media::Dvd {
-        checks.push(("外圈半径", p.outer_radius_mm, 57.3, 58.5, "mm"));
+        let (lo, hi) = dvd_outer_range_mm(p.total_sectors);
+        checks.push(("外圈半径", p.outer_radius_mm, lo, hi, "mm"));
     }
     let family = p.media.name();
     checks.iter().find(|(_, v, lo, hi, _)| !(lo..=hi).contains(&v)).map(|(name, v, lo, hi, unit)| {
@@ -255,6 +264,7 @@ mod tests {
     use super::*;
     use crate::drive::sim::SimDrive;
     use crate::drive::TimedRead;
+    use crate::ecma267::DEFAULT_TOTAL_SECTORS;
     use crate::preset::reference_preset;
 
     #[test]
@@ -289,6 +299,7 @@ mod tests {
     fn a_cd_sized_image_is_refused() {
         // Issue #8: 702 MB written to a DVD.
         assert!(short_image(359_849, Media::Dvd).unwrap().contains("别的光盘"));
+        assert!(short_image(713_936, Media::Dvd).is_none());
         assert!(short_image(DEFAULT_TOTAL_SECTORS, Media::Dvd).is_none());
         assert!(short_image(359_779, Media::Cd).is_none());
     }
@@ -408,5 +419,15 @@ mod tests {
         p = reference_preset();
         p.inner_radius_mm = 22.0;
         assert!(spec_problem(&p).unwrap().contains("内圈半径"));
+        p = reference_preset();
+        p.outer_radius_mm = 60.0;
+        assert!(spec_problem(&p).unwrap().contains("外圈半径"));
+        // 8 cm mini DVD: ~713936 sectors, outer radius ~38.05 mm.
+        p = reference_preset();
+        p.total_sectors = 713_936;
+        p.outer_radius_mm = 38.05;
+        assert_eq!(spec_problem(&p), None);
+        p.outer_radius_mm = 42.0;
+        assert!(spec_problem(&p).unwrap().contains("外圈半径"));
     }
 }

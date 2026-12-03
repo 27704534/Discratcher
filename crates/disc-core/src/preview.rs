@@ -42,6 +42,7 @@ fn trace(p: &PreviewInput, r: f64, phi: f64) -> Option<f32> {
 pub fn render(p: &PreviewInput) -> Vec<u8> {
     let size = p.size as usize;
     let view_r = p.actual.params.ro.max(p.design.params.ro) + 0.6;
+    let disc_outer = if p.actual.params.ro < 45.0 { 39.0 } else { 59.0 };
     let mm_per_px = 2.0 * view_r / size as f64;
     let mut img = vec![0u8; size * size * 4];
     img.par_chunks_mut(size * 4).enumerate().for_each(|(y, row)| {
@@ -53,7 +54,7 @@ pub fn render(p: &PreviewInput) -> Vec<u8> {
             let (v, a) = match trace(p, r, phi) {
                 Some(v) => (v, 255.0),
                 // Unrecorded mirror band and lead areas read as the bare disc.
-                None if (15.0..=59.0).contains(&r) => (232.0, 255.0),
+                None if (15.0..=disc_outer).contains(&r) => (232.0, 255.0),
                 None => (0.0, 0.0),
             };
             px.copy_from_slice(&[v as u8, v as u8, v as u8, a as u8]);
