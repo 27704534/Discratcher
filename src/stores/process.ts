@@ -348,6 +348,8 @@ export const useProcess = defineStore('process', () => {
       close()
     } else {
       failedStep.value = stepIndex.value
+      // A tool may report 100% on its way out of a failed write: the figure would claim a finished step.
+      percent.value = null
       // The drive is asked now, not when shown: this is the disc the job stopped on.
       const terminated = s.drive?.rewritable ? 'process.terminatedRw' : 'process.terminatedBad'
       failureText.value = stopping.value ? () => t(terminated) : s.error

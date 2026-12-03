@@ -279,6 +279,15 @@ impl Object {
     }
 
     fn strings(&self, name: &str) -> Result<Vec<String>, String> {
+        self.items(name, |item| (item.vt == VT_BSTR).then(|| unsafe { read_bstr(item.data[0] as BStr) }))
+    }
+
+    fn numbers(&self, name: &str) -> Result<Vec<i64>, String> {
+        self.items(name, Variant::as_i64)
+    }
+
+    /// The items of a property that is a SAFEARRAY of VARIANTs, as `read` takes them.
+    fn items<T>(&self, name: &str, read: impl Fn(&Variant) -> Option<T>) -> Result<Vec<T>, String> {
         let value = self.get(name)?;
         if value.vt != (VT_ARRAY | VT_VARIANT) {
             return Ok(Vec::new());
@@ -297,13 +306,7 @@ impl Object {
                 return Ok(Vec::new());
             }
             let items = raw as *const Variant;
-            let mut out = Vec::new();
-            for i in 0..=(high - low).max(-1) {
-                let item = &*items.add(i as usize);
-                if item.vt == VT_BSTR {
-                    out.push(read_bstr(item.data[0] as BStr));
-                }
-            }
+            let out = (0..=(high - low).max(-1)).filter_map(|i| read(&*items.add(i as usize))).collect();
             SafeArrayUnaccessData(array);
             Ok(out)
         }
@@ -375,6 +378,111 @@ fn set_write_speed(format: &Object, sectors_per_second: i32) -> Result<(), Strin
         }
     }
     Err(refused.unwrap_or_default())
+}
+
+/// Sets the write speed chosen as `speed` x and returns what was asked for, in sectors per
+/// second, with the speeds the drive listed.
+fn choose_speed(format: &Object, speed: u8) -> Result<(i64, Vec<i64>), String> {
+    // One DVD speed is 692.5 sectors per second, one CD speed 75.
+    let media = format.number("CurrentPhysicalMediaType").unwrap_or(0);
+    let per_speed = if (1..=3).contains(&media) { 75.0 } else { 692.5 };
+    let wanted = (speed as f64 * per_speed).round() as i64;
+    let listed = format.numbers("SupportedWriteSpeeds").unwrap_or_default();
+    let asked = super::burner::pick_speed(wanted, &listed);
+    trace(&format!("speed: wanted {wanted}, listed {listed:?}, asking {asked}"));
+    set_write_speed(format, asked as i32)?;
+    Ok((asked, listed))
+}
+
+/// IBurnVerification, which IDiscFormat2Data also implements: a plain vtable, not IDispatch.
+const IID_BURN_VERIFICATION: Guid = guid(0xD2FF_D834, 0x958B, 0x426D, [0x84, 0x70, 0x2A, 0x13, 0x87, 0x9C, 0x6A, 0x91]);
+
+#[repr(C)]
+struct BurnVerificationVtbl {
+    query_interface: unsafe extern "system" fn(*mut c_void, *const Guid, *mut *mut c_void) -> HResult,
+    add_ref: unsafe extern "system" fn(*mut c_void) -> u32,
+    release: unsafe extern "system" fn(*mut c_void) -> u32,
+    put_level: unsafe extern "system" fn(*mut c_void, i32) -> HResult,
+    get_level: unsafe extern "system" fn(*mut c_void, *mut i32) -> HResult,
+}
+
+#[repr(C)]
+struct BurnVerification {
+    vtbl: *const BurnVerificationVtbl,
+}
+
+/// IMAPI_BURN_VERIFICATION_LEVEL: none, quick (IMAPI's default) and full.
+const VERIFY_NONE: i32 = 0;
+const VERIFY_QUICK: i32 = 1;
+
+/// Sets how far the drive checks the disc after writing it, and reads the level back.
+/// Off unless asked for: some drives fail their own check on a disc they wrote in full,
+/// and the burn is then reported as failed.
+fn set_verification(format: &Object, verify: bool) -> Result<i32, String> {
+    let level = if verify { VERIFY_QUICK } else { VERIFY_NONE };
+    unsafe {
+        let v: *mut BurnVerification = query(format.0, &IID_BURN_VERIFICATION)?;
+        let vt = &*(*v).vtbl;
+        let hr = (vt.put_level)(v as *mut c_void, level);
+        let mut now = -1;
+        let read = (vt.get_level)(v as *mut c_void, &mut now);
+        (vt.release)(v as *mut c_void);
+        if hr < 0 {
+            return Err(format!("设置刻录后校验失败 (0x{:08X})", hr as u32));
+        }
+        if read >= 0 && now != level {
+            return Err(format!("刻录后校验级别为 {now}，应为 {level}"));
+        }
+        Ok(level)
+    }
+}
+
+/// IDiscRecorder2Ex, which the recorder also implements: sends a SCSI command as it is.
+const IID_DISC_RECORDER_EX: Guid = guid(0x2735_4132, 0x7F64, 0x5B0F, [0x8F, 0x00, 0x5D, 0x77, 0xAF, 0xBE, 0x26, 0x1E]);
+
+#[repr(C)]
+struct RecorderExVtbl {
+    query_interface: unsafe extern "system" fn(*mut c_void, *const Guid, *mut *mut c_void) -> HResult,
+    add_ref: unsafe extern "system" fn(*mut c_void) -> u32,
+    release: unsafe extern "system" fn(*mut c_void) -> u32,
+    send_command_no_data: unsafe extern "system" fn(*mut c_void, *const u8, u32, *mut u8, u32) -> HResult,
+}
+
+#[repr(C)]
+struct RecorderEx {
+    vtbl: *const RecorderExVtbl,
+}
+
+/// The tray held shut while the disc is written: an eject halfway ruins the disc. Let go
+/// when dropped, however the burn ended. Only PREVENT ALLOW MEDIUM REMOVAL is sent, a
+/// command that carries no data.
+struct TrayLock(*mut RecorderEx);
+
+impl TrayLock {
+    fn hold(recorder: &Object) -> Result<TrayLock, String> {
+        let ex: *mut RecorderEx = unsafe { query(recorder.0, &IID_DISC_RECORDER_EX)? };
+        let lock = TrayLock(ex);
+        lock.prevent(true)?;
+        Ok(lock)
+    }
+
+    fn prevent(&self, on: bool) -> Result<(), String> {
+        let cdb = [0x1Eu8, 0, 0, 0, on as u8, 0];
+        let mut sense = [0u8; 18];
+        let hr = unsafe { ((*(*self.0).vtbl).send_command_no_data)(self.0 as *mut c_void, cdb.as_ptr(), cdb.len() as u32, sense.as_mut_ptr(), 10) };
+        if hr < 0 {
+            return Err(format!("无法锁定托盘 (0x{:08X})", hr as u32));
+        }
+        Ok(())
+    }
+}
+
+impl Drop for TrayLock {
+    fn drop(&mut self) {
+        let unlocked = self.prevent(false);
+        trace(&format!("tray: unlocked {unlocked:?}"));
+        unsafe { ((*(*self.0).vtbl).release)(self.0 as *mut c_void) };
+    }
 }
 
 /// What an IDispatch call raised, read out of its EXCEPINFO.
@@ -700,6 +808,7 @@ pub fn burn(
     drive: &str,
     iso: &str,
     speed: u8,
+    verify: bool,
     cancel: Arc<AtomicBool>,
     on_progress: impl Fn(f64, &str) + Send + Sync + 'static,
 ) -> Result<(), String> {
@@ -711,19 +820,17 @@ pub fn burn(
     format.put("ClientName", Variant::from_bstr("Discratcher")?)?;
     let _ = format.put("ForceMediaToBeClosed", Variant::from_bool(true));
 
+    // Buffer underrun protection is IMAPI's default; asked for in so many words, in case a
+    // driver thinks otherwise. A drive without it just writes as before.
+    let underrun = format.put("BufferUnderrunFreeDisabled", Variant::from_bool(false));
+    trace(&format!("underrun protection: {underrun:?}"));
+    let verification = set_verification(&format, verify);
+    trace(&format!("verification: {verification:?}"));
+
     if speed > 0 {
-        // Sectors per second, which is the unit IMAPI2 reports and takes: one DVD speed is
-        // 692.5 of them, one CD speed is 75.
-        let media = format.number("CurrentPhysicalMediaType").unwrap_or(0);
-        let per_speed = if (1..=3).contains(&media) { 75.0 } else { 692.5 };
-        let sectors_per_second = (speed as f64 * per_speed).round() as i32;
-        // The second argument asks for pure CAV rotation. Leaving it false lets the
-        // drive pick the rotation type it supports, which is what the comment above
-        // always meant. Asking for pure CAV makes a drive look up a feature page it
-        // does not mark as current, and the whole burn stops with "the feature page
-        // requested is supported, but is not marked as current" before anything is
-        // written (issue #9).
-        set_write_speed(&format, sectors_per_second).map_err(|e| format!("Failed to set the write speed: {e}"))?;
+        // Rotation is left to the drive: asking for pure CAV makes some drives refuse the
+        // whole burn before anything is written (issue #9; see set_write_speed).
+        choose_speed(&format, speed).map_err(|e| format!("无法设置写入速度：{e}"))?;
         if let Ok(current) = format.number("CurrentWriteSpeed") {
             reporter(0.0, &format!("写入速度 {current} 扇区/秒"));
         }
@@ -777,9 +884,13 @@ pub fn burn(
         })
     };
 
+    // Held until Write returns, whatever it returns. A drive that will not lock still burns.
+    let tray = TrayLock::hold(&recorder);
+    trace(&format!("tray: {}", tray.as_ref().map_or_else(|e| e.clone(), |_| "locked".into())));
     trace("write: begin");
     let written = shared.call("Write", vec![Variant::from_unknown(stream.0)]);
     trace("write: returned");
+    drop(tray);
     stop.store(true, Ordering::Relaxed);
     let _ = watcher.join();
 
@@ -850,13 +961,8 @@ pub fn probe_burn_setup(drive: &str, iso: &str, speed: u8) -> Result<String, Str
     format.put("ForceMediaToBeClosed", Variant::from_bool(true)).map_err(|e| format!("force close: {e}"))?;
     trace("setup: media type");
     let media = format.number("CurrentPhysicalMediaType").unwrap_or(0);
-    let per_speed = if (1..=3).contains(&media) { 75.0 } else { 692.5 };
-    let sectors = (speed as f64 * per_speed).round() as i32;
-    trace(&format!("setup: set speed {sectors}"));
-    if speed > 0 {
-        // False leaves the rotation type to the drive, as in burn().
-        set_write_speed(&format, sectors).map_err(|e| format!("set write speed: {e}"))?;
-    }
+    let (sectors, listed) = if speed > 0 { choose_speed(&format, speed).map_err(|e| format!("set write speed: {e}"))? } else { (0, Vec::new()) };
+    let verification = set_verification(&format, false);
     let current = format.number("CurrentWriteSpeed").unwrap_or(0);
     trace("setup: supported");
     let supported = bool_of(format.call("IsRecorderSupported", vec![Variant::from_unknown(recorder.0)]).map_err(|e| format!("is recorder supported: {e}"))?).unwrap_or(false);
@@ -870,7 +976,7 @@ pub fn probe_burn_setup(drive: &str, iso: &str, speed: u8) -> Result<String, Str
     let sink = Box::into_raw(Sink::new(Arc::new(|_p: f64, _a: &str| {}), Arc::default()));
     let events = advice(&format, unsafe { &*sink });
     Ok(format!(
-        "media_type={media} speed={sectors} current={current} supported={supported} media_ok={media_ok} stream_hr=0x{hr:08X} events={}",
+        "media_type={media} speed={sectors} listed={listed:?} current={current} verification={verification:?} supported={supported} media_ok={media_ok} stream_hr=0x{hr:08X} events={}",
         match events { Ok(()) => "ok".to_string(), Err(e) => e }
     ))
 }

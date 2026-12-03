@@ -836,11 +836,10 @@ async fn burn_iso_to_drive(
         // arrives from the drive and no window or helper process is involved.
         #[cfg(target_os = "windows")]
         {
-            let _ = verify;
             let drive = disc_core::drive::windows::drive_letter(&drive_id)
                 .ok_or_else(|| format!("{drive_id} 没有盘符，无法交给刻录机"))?;
             let reporter = app.clone();
-            return disc_core::drive::imapi::burn(&drive, &iso_path, speed, cancel, move |percent, phase| {
+            return disc_core::drive::imapi::burn(&drive, &iso_path, speed, verify, cancel, move |percent, phase| {
                 let p = burner::BurnProgress { percent: Some(percent), message: phase.to_string(), ..Default::default() };
                 let _ = reporter.emit("burn://progress", p);
             });

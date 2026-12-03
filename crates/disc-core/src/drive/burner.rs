@@ -45,6 +45,20 @@ pub fn parse_hdiutil_line(line: &str) -> Option<BurnProgress> {
     Some(BurnProgress { message: msg.to_string(), ..Default::default() })
 }
 
+/// The speed to ask for, in sectors per second: the fastest the drive lists for this disc
+/// at or below `wanted`, or its slowest when it lists none that low.
+///
+/// One "x" is not the same number everywhere: 4x is 2770 sectors per second by the book
+/// (692.5 each) and 2705 on an ASUS DRW-24D1ST (676.25 each). Sent as it is, 2770 is a
+/// speed the drive does not have, and what it does then is up to its firmware: some take
+/// the next one up, which writes faster than was chosen. A listed value is honoured as it
+/// is. The 2% allows a drive that rounds its own 4x a little above the book's.
+pub fn pick_speed(wanted: i64, listed: &[i64]) -> i64 {
+    let ceiling = wanted + wanted / 50;
+    let positive = || listed.iter().copied().filter(|&s| s > 0);
+    positive().filter(|&s| s <= ceiling).max().or_else(|| positive().min()).unwrap_or(wanted)
+}
+
 /// IMAPI_FORMAT2_DATA_WRITE_ACTION_FINALIZATION: entered once IMAPI starts
 /// closing the disc (and also emitted during abort/timeout cleanup).
 pub const ACTION_FINALIZING: i64 = 5;
@@ -123,12 +137,67 @@ fn terminate(child: &mut Child) {
 /// exits. Setting `cancel` stops the burn and returns `已取消`; a disc stopped mid-write is
 /// lost.
 pub fn burn(argv: &[String], cancel: &AtomicBool, on_progress: &mut dyn FnMut(BurnProgress)) -> Result<(), String> {
+    let log = burn_log::mark();
     run(argv, cancel, &mut |line| {
         if let Some(p) = parse_hdiutil_line(line) {
             on_progress(p);
         }
     })
-    .map_err(|e| said("刻录失败", e))
+    .map_err(|e| if e == "已取消" { e } else { burn_log::reason_since(log).map_or_else(|| said("刻录失败", e), |why| format!("刻录失败：{why}")) })
+}
+
+/// macOS writes the drive's own answer to a failed burn only to its DiscRecording log;
+/// hdiutil itself prints a generic error, sometimes one that has nothing to do with it
+/// ("Not a directory" for a drive that could not calibrate its laser on the disc).
+mod burn_log {
+    #[cfg(target_os = "macos")]
+    fn path() -> Option<std::path::PathBuf> {
+        std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join("Library/Logs/DiscRecording.log"))
+    }
+
+    /// Where the log ends before a burn, so only that burn's lines are read after it.
+    pub fn mark() -> Option<u64> {
+        #[cfg(target_os = "macos")]
+        return Some(path().and_then(|p| std::fs::metadata(p).ok()).map_or(0, |m| m.len()));
+        #[cfg(not(target_os = "macos"))]
+        None
+    }
+
+    pub fn reason_since(mark: Option<u64>) -> Option<String> {
+        #[cfg(target_os = "macos")]
+        {
+            use std::io::{Read, Seek, SeekFrom};
+            let mut f = std::fs::File::open(path()?).ok()?;
+            f.seek(SeekFrom::Start(mark?)).ok()?;
+            let mut bytes = Vec::new();
+            f.read_to_end(&mut bytes).ok()?;
+            return super::logged_failure(&String::from_utf8_lossy(&bytes));
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = mark;
+            None
+        }
+    }
+}
+
+/// The reason a burn failed, from the drive's sense code in a DiscRecording log, in words
+/// the page can show. None when the log names no sense code.
+pub fn logged_failure(log: &str) -> Option<String> {
+    let sense = log.lines().rev().find_map(|l| l.split_once("Burn sense:").map(|(_, s)| s.trim()))?;
+    let (code, text) = sense.split_once(' ').unwrap_or((sense, ""));
+    let mut parts = code.split('/').map(|p| u8::from_str_radix(p, 16).ok());
+    let (key, asc, ascq) = (parts.next()??, parts.next()??, parts.next()??);
+    Some(match (key, asc, ascq) {
+        (_, 0x73, 0x03) => "光驱无法在这张盘上校准激光功率，盘上没有写入数据。这张盘可能与此光驱不兼容，请换一张盘或换一台光驱再试".into(),
+        (_, 0x73, _) => format!("光驱无法在这张盘上完成写入准备（{text}）。请换一张盘或换一台光驱再试"),
+        (_, 0x0C, _) => "写入过程中光盘出错，这张盘已无法使用。可降低刻录速度或换一张盘再试".into(),
+        (_, 0x30, _) => "光驱不支持这张光盘".into(),
+        (_, 0x3A, _) => "光驱中没有光盘".into(),
+        (_, 0x21, _) => "镜像超出了光盘的容量".into(),
+        (0x04, ..) => format!("光驱硬件出错（{text}）"),
+        _ => format!("光驱报告错误 {code}（{text}）"),
+    })
 }
 
 /// The tool's own words, under a heading that says which step they are about: hdiutil and
@@ -214,6 +283,37 @@ fn run(argv: &[String], cancel: &AtomicBool, on_line: &mut dyn FnMut(&str)) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_burn_is_explained_by_the_drive_sense_in_the_log() {
+        // Thu Dec 3 2026: an 8 cm DVD-R the GUD1N could not calibrate its laser on.
+        let log = "hdiutil: Burn started, Thu Dec  3 14:08:54 2026\n\
+            hdiutil: Write (10), block: 0, count: 64 -> 3/73/03 Medium Error, Power calibration area error\n\
+            hdiutil: Burn failed, Thu Dec  3 14:10:20 2026\n\
+            hdiutil: Burn sense: 3/73/03 Medium Error, Power calibration area error\n\
+            hdiutil: Burn error: 0x8002006D \u{FFFD}\n";
+        assert!(logged_failure(log).unwrap().contains("校准激光功率"));
+        assert!(logged_failure("hdiutil: Burn sense: 3/0C/00 Medium Error, Write error").unwrap().contains("写入过程中"));
+        assert_eq!(logged_failure("hdiutil: Burn sense: 5/24/00 Invalid field in CDB").unwrap(), "光驱报告错误 5/24/00（Invalid field in CDB）");
+        assert_eq!(logged_failure("hdiutil: Burn finished, Thu Dec  3 12:34:04 2026"), None);
+    }
+
+    /// The speed sent is one the drive listed: the fastest not above the one chosen.
+    #[test]
+    fn the_speed_asked_for_is_one_the_drive_lists() {
+        // The ASUS DRW-24D1ST: 4x, 8x and 16x at 676.25 sectors per second each.
+        let asus = [2705, 5410, 10820];
+        assert_eq!(pick_speed(2770, &asus), 2705);
+        assert_eq!(pick_speed(5540, &asus), 5410);
+        assert_eq!(pick_speed(11080, &asus), 10820);
+        // Slower than all of them: the slowest, not the request.
+        assert_eq!(pick_speed(1385, &asus), 2705);
+        // A drive that lists the book values, or rounds a little above them.
+        assert_eq!(pick_speed(2770, &[1385, 2770, 5540]), 2770);
+        assert_eq!(pick_speed(2770, &[2800, 5540]), 2800);
+        // Nothing listed: the request as it is.
+        assert_eq!(pick_speed(2770, &[]), 2770);
+    }
 
     #[test]
     fn an_error_after_the_last_sector_is_not_a_failed_burn() {
