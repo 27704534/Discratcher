@@ -349,6 +349,7 @@
   "models.share": "贡献到标定库",
   "models.shareTip": "先用这份标定正式刻录一张光盘，效果确认后才能贡献",
   "models.size": "光盘尺寸",
+  "models.media": "介质",
   "models.sizeAll": "全部",
   "models.sort": "排序",
   "models.sortNew": "最新",

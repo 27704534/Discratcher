@@ -10,6 +10,10 @@
           <UiSegmented v-model="size" :options="sizes" />
         </div>
         <div class="field">
+          <span class="small muted">{{ t('models.media') }}</span>
+          <UiSegmented v-model="media" :options="medias" />
+        </div>
+        <div class="field">
           <span class="small muted">{{ t('models.sort') }}</span>
           <UiSegmented v-model="order" :options="orders" />
         </div>
@@ -103,7 +107,7 @@
 import { mdiAlertOutline, mdiCheckCircleOutline, mdiDotsHorizontal, mdiCloudOutline, mdiDiscPlayer, mdiDownload, mdiExportVariant, mdiFileImportOutline, mdiHarddisk, mdiInformationOutline, mdiOpenInNew, mdiPencilOutline, mdiRefresh, mdiShareVariantOutline, mdiStar, mdiTrashCanOutline } from '@mdi/js'
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { call, loadIndex, loadPreset, openInBrowser, pickDataPath } from '../api'
-import { byRating, issueOf, issueUrl, labelOf, matches, sharedAs, sizeCm, sizeLabel, type CatalogEntry, type Rating } from '../catalog'
+import { byRating, issueOf, issueUrl, labelOf, matches, mediaOf, sharedAs, sizeCm, sizeLabel, type CatalogEntry, type Rating } from '../catalog'
 import ContributeDialog from '../components/ContributeDialog.vue'
 import DiscColorField from '../components/DiscColorField.vue'
 import ImportPresetDialog from '../components/ImportPresetDialog.vue'
@@ -176,6 +180,8 @@ function menuOf(r: Row): MenuItem[] {
 const sizes = computed(() => [{ value: '', label: t('models.sizeAll') }, { value: '12', label: '12 cm' }, { value: '8', label: '8 cm' }])
 const orders = computed(() => [{ value: 'rating', label: t('models.sortRating') }, { value: 'new', label: t('models.sortNew') }])
 const size = ref('')
+const medias = computed(() => [{ value: '', label: t('models.sizeAll') }, { value: 'dvd', label: 'DVD' }, { value: 'cd', label: 'CD' }])
+const media = ref('')
 const order = ref('rating')
 
 const s = useStudio()
@@ -221,11 +227,11 @@ function localRow(preset: DiscGeometryPreset): Row {
 // Others' calibrations of the same disc stay listed.
 const split = computed(() => {
   const want = Number(size.value) || 0
-  const fits = (cm: number) => !want || cm === want
-  const local = s.presets.filter((p) => fits(sizeCm(p)) && matches(p, settled.value))
+  const fits = (cm: number, family: 'dvd' | 'cd') => (!want || cm === want) && (!media.value || family === media.value)
+  const local = s.presets.filter((p) => fits(sizeCm(p), mediaOf(p)) && matches(p, settled.value))
   const here = new Set(s.presets.flatMap((p) => libraryRowOf(p)?.id ?? []))
   const remote = index.value
-    .filter((e) => e.verified && fits(e.size) && matches(e, settled.value) && !here.has(e.id))
+    .filter((e) => e.verified && fits(e.size, mediaOf(e)) && matches(e, settled.value) && !here.has(e.id))
     .sort(order.value === 'rating' ? byRating : (a, b) => b.createdAt.localeCompare(a.createdAt))
   return {
     local: local.map(localRow),

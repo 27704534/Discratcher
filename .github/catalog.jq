@@ -71,6 +71,7 @@ def images($issue):
         color: $p.color,
         basePitchUm: $p.basePitchUm,
         size: (if $p.outerRadiusMm > 45 then 12 else 8 end),
+        media: (if $p.media == "cd" then "cd" else "dvd" end),
         createdAt: $p.createdAt,
         contributor: ($issue.user.login // ""),
         verified: ([$issue.labels[].name] | index("verified") != null),

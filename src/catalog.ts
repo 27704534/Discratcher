@@ -27,6 +27,8 @@ export interface CatalogEntry extends PresetLook {
   color?: string
   /** Disc diameter, worked out by the workflow so searching never loads the geometry. */
   size: 8 | 12
+  /** Absent in an index published before it was added: those are read as DVD. */
+  media?: 'dvd' | 'cd'
   /** The GitHub account that opened the issue: nobody types it, so nobody can fake it. */
   contributor: string
   verified: boolean
@@ -70,6 +72,9 @@ export function fetchPreset(id: string): Promise<DiscGeometryPreset> {
 export const sizeCm = (preset: { outerRadiusMm: number }): 8 | 12 => (preset.outerRadiusMm > 45 ? 12 : 8)
 
 export const sizeLabel = (cm: number) => `${cm} cm`
+
+/** The disc family a calibration or library row is for; one without a family is a DVD. */
+export const mediaOf = (p: { media?: 'dvd' | 'cd' }): 'dvd' | 'cd' => (p.media === 'cd' ? 'cd' : 'dvd')
 
 /** The issue number a downloaded preset came from, or null for anything made locally. */
 export function issueOf(id: string) {
