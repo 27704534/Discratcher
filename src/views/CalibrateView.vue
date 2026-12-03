@@ -45,6 +45,8 @@ import type { CalibRungEvent, CalibrationRecord, CalibrationResult, CalibrationR
 /** Standard 12 cm DVD capacity, used when the drive does not report the blank's size. */
 const DVD_NOMINAL_SECTORS = 2295104
 const DVD_ECC_SECTORS = 16
+/** Smallest DVD the core accepts as a calibration disc (`Media::ladder().min_sectors`); an 8 cm DVD holds about 714 000. */
+const DVD_MIN_SECTORS = 500000
 /** CD-Rs come in several lengths, so a CD image follows the disc, less a margin for the burner's run-out blocks. */
 const CD_NOMINAL_SECTORS = 359849
 const CD_MARGIN_SECTORS = 64
@@ -144,7 +146,8 @@ watch(() => s.drive, (d) => d && d.disc !== 'none' && d.disc !== 'unsupported' &
 const imageSectors = computed(() => {
   const reported = s.drive?.totalSectors || 0
   if (cd.value) return (reported || CD_NOMINAL_SECTORS) - CD_MARGIN_SECTORS
-  const raw = reported >= DVD_ECC_SECTORS ? reported : DVD_NOMINAL_SECTORS
+  // A size left over from a CD the drive held a moment ago is no DVD (issue #8).
+  const raw = reported >= DVD_MIN_SECTORS ? reported : DVD_NOMINAL_SECTORS
   return Math.floor(raw / DVD_ECC_SECTORS) * DVD_ECC_SECTORS
 })
 const discSectors = computed(() => s.drive?.totalSectors || imageSectors.value)
