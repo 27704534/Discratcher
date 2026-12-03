@@ -7,6 +7,9 @@ import {
   DEFAULT_OBJECT_SCALE_MM,
   DEFAULT_DISTANCE_MM,
   LAMP_HELD_MM,
+  MINI_DISC_THRESHOLD_MM,
+  defaultDataOuterMm,
+  type DiscSizeCm,
   type Vec3,
 } from './constants'
 import {
@@ -206,6 +209,8 @@ export type Placed<T> = T & { positionId: string }
 
 export interface HoloScene {
   version: typeof SCENE_VERSION
+  /** Disc diameter the design is made for (12 cm standard or 8 cm mini); absent loads as 12 cm. */
+  discSizeCm?: DiscSizeCm
   /** Ways the disc is turned to be looked at, each with what it shows. */
   positions: HoloPosition[]
   lampMm?: Vec3
@@ -215,6 +220,10 @@ export interface HoloScene {
   description?: string
   /** Files written in the inner ring (`data_area::DataArea`); absent when the disc is all picture. */
   data?: HoloDataArea
+}
+
+export function sceneDiscSize(scene: Pick<HoloScene, 'discSizeCm'> | null | undefined): DiscSizeCm {
+  return scene?.discSizeCm === 8 ? 8 : 12
 }
 
 export interface HoloDataArea {
@@ -254,7 +263,13 @@ export function viewerEyeDiscMm(distanceMm: number, tiltDeg: number, headXMm: nu
   return sceneToDiscVec3(viewerEyeSceneMm(distanceMm, tiltDeg, headXMm))
 }
 
-export function discRadiiMm(preset: DiscGeometryPreset | null | undefined): { inner: number; outer: number } {
+export function discRadiiMm(preset: DiscGeometryPreset | null | undefined, sizeCm?: DiscSizeCm): { inner: number; outer: number } {
+  if (sizeCm != null) {
+    if (preset && preset.media !== 'cd' && (preset.outerRadiusMm < MINI_DISC_THRESHOLD_MM ? 8 : 12) === sizeCm) {
+      return { inner: preset.innerRadiusMm, outer: preset.outerRadiusMm }
+    }
+    return { inner: DEFAULT_DATA_INNER_MM, outer: defaultDataOuterMm(sizeCm) }
+  }
   if (!preset || preset.media === 'cd') {
     return { inner: DEFAULT_DATA_INNER_MM, outer: DEFAULT_DATA_OUTER_MM }
   }
@@ -265,8 +280,9 @@ export function discRadiiMm(preset: DiscGeometryPreset | null | undefined): { in
 export function defaultObjectPlacement(
   preset: DiscGeometryPreset | null | undefined,
   existingCount = 0,
+  sizeCm?: DiscSizeCm,
 ): Pick<HoloSceneObject, 'positionMm' | 'rotationDeg' | 'scaleMm'> {
-  const { inner, outer } = discRadiiMm(preset)
+  const { inner, outer } = discRadiiMm(preset, sizeCm)
   const rMid = 0.5 * (inner + outer)
   // The first stands at the top, the next at the bottom, then beside them.
   const spots: [number, number][] = [
@@ -298,6 +314,7 @@ function cloneItem(i: HoloItem): HoloItem {
 export function cloneScene(scene: HoloScene): HoloScene {
   return {
     version: SCENE_VERSION,
+    discSizeCm: sceneDiscSize(scene),
     ...(scene.lampMm ? { lampMm: [...scene.lampMm] as Vec3 } : {}),
     ...(scene.distanceMm != null ? { distanceMm: scene.distanceMm } : {}),
     ...(scene.description ? { description: scene.description } : {}),
@@ -306,8 +323,8 @@ export function cloneScene(scene: HoloScene): HoloScene {
   }
 }
 
-export function emptyScene(): HoloScene {
-  return { version: SCENE_VERSION, positions: [makePosition(0)] }
+export function emptyScene(discSizeCm: DiscSizeCm = 12): HoloScene {
+  return { version: SCENE_VERSION, discSizeCm, positions: [makePosition(0)] }
 }
 
 export function makePosition(phiDeg: number, crops: HoloCrop[] = []): HoloPosition {
@@ -617,7 +634,8 @@ export function validateScene(raw: unknown): HoloScene {
   // A scene from before there were positions is one, not turned.
   if (!positions.length) positions.push(makePosition(0))
   if (old) migrateItems(rec, rawPositions, positions)
-  const scene: HoloScene = { version: SCENE_VERSION, positions }
+  const discSizeCm: DiscSizeCm = rec.discSizeCm === 8 ? 8 : 12
+  const scene: HoloScene = { version: SCENE_VERSION, discSizeCm, positions }
   return {
     ...scene,
     ...(Array.isArray(rec.lampMm) ? { lampMm: asVec3(rec.lampMm, LAMP_HELD_MM) } : {}),

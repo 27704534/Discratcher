@@ -78,7 +78,7 @@
 import { mdiArrowLeft, mdiArrowUpCircleOutline, mdiPlus, mdiClose, mdiCloseBoxOutline, mdiContentDuplicate, mdiContentSaveOutline, mdiEject, mdiExportVariant, mdiFire, mdiFlowerOutline, mdiFolderOpenOutline, mdiGithub, mdiHomeOutline, mdiMagnify, mdiMessageAlertOutline, mdiRedo, mdiRulerSquareCompass, mdiTrashCanOutline, mdiTuneVariant, mdiUndo, mdiWindowMaximize, mdiWindowMinimize, mdiWindowRestore } from '@mdi/js'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { call, isWindowMaximized, openInBrowser, windowControl } from '../api'
-import { labelOf, REPOSITORY_URL } from '../catalog'
+import { labelOf, REPOSITORY_URL, sizeCm } from '../catalog'
 import { startMockHoloBurn, startMockJob } from '../devJobs'
 import { poseTuner } from '../discPose'
 import { locale, t } from '../i18n'
@@ -112,7 +112,16 @@ let fadeTimer = 0
 let closeTimer = 0
 
 /** The disc the next burn will use, chosen from every calibration on this machine. */
-const presetOptions = computed(() => s.presets.map((p) => ({ value: p.id, label: p.stamperCode || p.mediaId || (p.media === 'cd' ? `CD ${(p.createdAt || '').slice(0, 10) || '—'}` : labelOf(p)), keywords: `${p.stamperCode} ${p.mediaId} ${p.brand ?? ''}` })))
+const presetOptions = computed(() => {
+  const wantSize = s.view === 'holo' && s.holo?.editing() ? s.holo.discSize() : null
+  return s.presets.map((p) => {
+    const base = p.stamperCode || p.mediaId || (p.media === 'cd' ? `CD ${(p.createdAt || '').slice(0, 10) || '—'}` : labelOf(p))
+    const pSize = sizeCm(p)
+    const mismatch = wantSize != null && p.media !== 'cd' && pSize !== wantSize
+    const label = mismatch ? `${base} (${t('presets.sizeMismatchTag', { size: pSize })})` : base
+    return { value: p.id, label, keywords: `${p.stamperCode} ${p.mediaId} ${p.brand ?? ''} ${pSize}cm` }
+  })
+})
 const preview = (id: string | null) => (s.discPreview = s.presets.find((p) => p.id === id) ?? null)
 
 async function removePreset() {

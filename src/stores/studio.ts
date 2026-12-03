@@ -5,6 +5,7 @@ import { normalizeCode } from '../catalog'
 import { isCd } from '../etaModel'
 import { notifyError } from '../notices'
 import { useComposition } from './composition'
+import type { DiscSizeCm } from '../holo/constants'
 import type { DiscGeometryPreset, OpticalDriveInfo, PresetLook } from '../types'
 import type { BurnPlan } from './process'
 
@@ -63,6 +64,8 @@ export interface HoloCommands {
   burn: () => void
   /** A design is open, not the designer's start page. */
   editing: () => boolean
+  /** Disc diameter (cm) the open design is made for. */
+  discSize: () => DiscSizeCm
   /** It can be made into a disc: DVD calibration, something visible. */
   canBurn: () => boolean
   undo: () => void

@@ -74,6 +74,10 @@
               <UiButton icon-only variant="ghost" :icon="mdiPencilOutline" :aria-label="t('holo.editDescription')" @click="startEdit('description')" />
             </template>
           </div>
+          <div class="row small disc-size-row">
+            <span class="grow muted">{{ t('holo.discSize') }}</span>
+            <UiSegmented :model-value="String(designSize)" :options="discSizeOptions" :aria-label="t('holo.discSize')" @update:model-value="setDiscSize" />
+          </div>
         </div>
 
         <div v-if="missingFiles.length" class="notice warn">
@@ -814,6 +818,10 @@
         <UiIcon :path="mdiAlertOutline" />
         <div class="grow">{{ t('holo.needDvd') }}</div>
       </div>
+      <div v-else-if="sizeMismatch" class="notice warn">
+        <UiIcon :path="mdiAlertOutline" />
+        <div class="grow">{{ t('holo.sizeMismatch', { design: designSize, preset: presetSize ?? 12 }) }}</div>
+      </div>
 
       <div class="actions">
         <UiButton
@@ -1160,7 +1168,10 @@ import {
   transformTiltDeg,
   DEFAULT_TRANSFORM_TILT_DEG,
   MAX_TRANSFORM_TILT_DEG,
-  PORTRAIT_HALF_MM,
+  MINI_DATA_OUTER_MM,
+  physicalOuterOfSize,
+  portraitHalfMm,
+  type DiscSizeCm,
   type LampPresetId,
   type Vec3,
 } from '../holo/constants'
@@ -1195,6 +1206,7 @@ import {
   makeSectorCrop,
   wrapDeg,
   round1,
+  sceneDiscSize,
   SCENE_VERSION,
   validateScene,
   type CropKind,
@@ -1225,6 +1237,7 @@ import {
   MAX_CROP_OFFSET_DEG,
 } from '../holo/scene'
 import { hasActiveCrop } from '../holo/cropGlsl'
+import { sizeCm } from '../catalog'
 import { t } from '../i18n'
 import { notifyError, notifySuccess } from '../notices'
 import { useProcess, type DiscPicture, type StepContext, type ViewingSetup } from '../stores/process'
@@ -1263,6 +1276,15 @@ const FALLBACK_DVD_PRESET: DiscGeometryPreset = {
   measuredSpanMm: [25.3, 56.9],
   createdAt: '',
   media: 'dvd',
+}
+
+/** Reference 8 cm mini DVD preset used only for preview when no matching 8 cm DVD calibration is selected. */
+const FALLBACK_MINI_DVD_PRESET: DiscGeometryPreset = {
+  ...FALLBACK_DVD_PRESET,
+  id: 'preview-reference-8cm',
+  totalSectors: 713936,
+  outerRadiusMm: MINI_DATA_OUTER_MM,
+  measuredSpanMm: [25.3, 37.5],
 }
 
 const s = useStudio()
@@ -1390,13 +1412,28 @@ const previewGestures = computed(() => [
 let previewTimer = 0
 
 // ---- Derived values ----
+const designSize = computed<DiscSizeCm>(() => sceneDiscSize(scene.value))
+const presetSize = computed<DiscSizeCm | null>(() => (s.preset && s.preset.media !== 'cd' ? sizeCm(s.preset) : null))
+const sizeMismatch = computed(() => presetSize.value != null && presetSize.value !== designSize.value)
 const isDvd = computed(() => !!s.preset && s.preset.media !== 'cd')
-const ready = computed(() => isDvd.value && !s.job)
+const ready = computed(() => isDvd.value && !sizeMismatch.value && !s.job)
 const visibleObjects = computed(() => sceneModels.value.filter((o) => o.visible))
 const hasPreviewSource = computed(() => visibleObjects.value.length > 0 || scenePictures.value.length > 0)
 const canBurn = computed(() => ready.value && hasPreviewSource.value)
-const radii = computed(() => discRadiiMm(s.preset))
+const radii = computed(() => discRadiiMm(s.preset, designSize.value))
 const selectedObj = computed(() => findModel(scene.value, selectedId.value) ?? null)
+
+const discSizeOptions = [
+  { value: '12', label: '12 cm' },
+  { value: '8', label: '8 cm' },
+]
+function setDiscSize(val: string) {
+  const next: DiscSizeCm = val === '8' ? 8 : 12
+  if (next === designSize.value) return
+  pushHistory()
+  scene.value.discSizeCm = next
+  sceneChanged()
+}
 
 const tabOptions = computed(() => [
   { value: 'edit', label: t('holo.modeEdit') },
@@ -1588,7 +1625,7 @@ async function addModelPath(path: string, displayName?: string) {
   try {
     await loadMeshForPath(path)
     pushHistory()
-      const place = defaultObjectPlacement(s.preset, positionObjects.value.length)
+      const place = defaultObjectPlacement(s.preset, positionObjects.value.length, designSize.value)
     const obj: HoloSceneObject = {
       kind: 'model',
       id: makeObjectId(),
@@ -2543,7 +2580,7 @@ function resetSelected() {
   const obj = selectedObj.value
   if (!obj) return
   pushHistory()
-  const place = defaultObjectPlacement(s.preset, 0)
+  const place = defaultObjectPlacement(s.preset, 0, designSize.value)
   obj.positionMm = [...place.positionMm] as Vec3
   obj.rotationDeg = [...place.rotationDeg] as Vec3
   obj.scaleMm = [...place.scaleMm] as Vec3
@@ -3284,14 +3321,17 @@ watch(
 
 /** A new design from the dialog, saved in its folder straight away. A template that cannot be read leaves the dialog open with why. */
 async function startDesign(start: DesignStart, target: DesignTarget) {
+  const defaultSize: DiscSizeCm = s.preset && s.preset.media !== 'cd' ? sizeCm(s.preset) : 12
   if (start.kind === 'blank') {
-    const fresh = emptyScene()
+    const fresh = emptyScene(defaultSize)
     fresh.lampMm = [...LAMP_HELD_MM] as Vec3
     fresh.distanceMm = DEFAULT_DISTANCE_MM
     await applyLoadedScene(fresh, null)
   } else if (start.kind === 'thanks') {
     const made = await thanksScene({ login: start.login, others: start.others, innerMm: radii.value.inner, outerMm: radii.value.outer, thanks: t('thanks.line'), lotusName: t('thanks.lotus'), leafName: t('thanks.leaf') })
-    await applyLoadedScene(validateScene(JSON.parse(JSON.stringify(made))), null)
+    const validated = validateScene(JSON.parse(JSON.stringify(made)))
+    validated.discSizeCm = defaultSize
+    await applyLoadedScene(validated, null)
   } else {
     const opened = await call<{ scene: unknown }>('design_template_open', { name: start.name })
     await applyLoadedScene(validateScene(opened.scene), null)
@@ -3388,7 +3428,10 @@ async function setupTauriFileDrop() {
 
 // ---- Preview & Burn pipeline ----
 function activePresetForPreview(): DiscGeometryPreset {
-  return s.preset && s.preset.media !== 'cd' ? s.preset : FALLBACK_DVD_PRESET
+  if (s.preset && s.preset.media !== 'cd' && sizeCm(s.preset) === designSize.value) {
+    return s.preset
+  }
+  return designSize.value === 8 ? FALLBACK_MINI_DVD_PRESET : FALLBACK_DVD_PRESET
 }
 
 const sceneOptions = () => ({
@@ -3483,18 +3526,24 @@ function discImage() {
 
 /** How the burn page shows the disc being looked at, from `guidePos`. */
 function viewingOf(guidePos: HoloPosition | null): ViewingSetup | undefined {
-  return guidePos ? { ...lookOf(guidePos), lampMm: [...opts.lampMm] as Vec3, distanceMm: opts.distanceMm } : undefined
+  return guidePos
+    ? { ...lookOf(guidePos), lampMm: [...opts.lampMm] as Vec3, distanceMm: opts.distanceMm, discOuterMm: physicalOuterOfSize(designSize.value) }
+    : undefined
 }
 
 /** The design face on, as the editor shows it, for the burn page's disc. */
 function designPicture(): DiscPicture | undefined {
   const shot = home.value ? null : viewportRef.value?.portraits(BURN_PICTURE_PX, null)
-  return shot ? { image: shot.design, halfMm: PORTRAIT_HALF_MM } : undefined
+  return shot ? { image: shot.design, halfMm: portraitHalfMm(physicalOuterOfSize(designSize.value)) } : undefined
 }
 /** The burn page's design picture, px square: sharp on the stage's disc at any window size. */
 const BURN_PICTURE_PX = 1024
 
 function burnDesign() {
+  if (sizeMismatch.value) {
+    notifyError(t('holo.sizeMismatch', { design: designSize.value, preset: presetSize.value ?? 12 }))
+    return
+  }
   const { guidePos, note, build } = discImage()
   p.openBurn({
     title: () => t('holo.burnTitle'),
@@ -3509,6 +3558,10 @@ function burnDesign() {
 
 /** The same image as a burn makes, written to a file the user picks; nothing touches a disc. */
 async function exportDesignIso() {
+  if (sizeMismatch.value) {
+    notifyError(t('holo.sizeMismatch', { design: designSize.value, preset: presetSize.value ?? 12 }))
+    return
+  }
   const { build } = discImage()
   const out = await pickSavePath(`${designName.value}.iso`)
   if (!out) return
@@ -3622,6 +3675,7 @@ onMounted(async () => {
     exportIso: () => void exportDesignIso(),
     burn: burnDesign,
     editing: () => !home.value,
+    discSize: () => designSize.value,
     canBurn: () => canBurn.value,
     undo,
     redo,
@@ -3665,6 +3719,7 @@ onBeforeUnmount(() => {
 .design-name .unsaved { flex: none; color: var(--oc-fg-warning); }
 .design-name .placeholder { color: var(--oc-fg-subtle); }
 .design-name .edit-input { flex: 1; height: var(--oc-size-md); }
+.disc-size-row { margin-top: var(--oc-space-xs); }
 .start { flex: 1; min-width: 0; }
 .start .lead.missing, .start .said.missing { color: var(--oc-fg-warning); }
 /* A design's own picture, two discs on nothing, in place of the folder. */
