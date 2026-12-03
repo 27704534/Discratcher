@@ -46,6 +46,8 @@ export interface ViewingSetup {
   tiltDeg: number
   lampMm: Vec3
   distanceMm: number
+  /** Physical disc outer radius in mm (40 for 8 cm, 60 for 12 cm); defaults to 60. */
+  discOuterMm?: number
 }
 
 /** A design's picture of its disc face on, shown on the stage's disc as it is written. */

@@ -104,11 +104,12 @@ uniform highp sampler2DArray uArt;
 // uHoloGeo: shown or not, and the radius at the picture's edges in mm.
 uniform sampler2D uHolo;
 uniform vec2 uHoloGeo;
+// Physical outer radius and data outer radius in mm (e.g. 60/58.5 for 12 cm, 40/38.1 for 8 cm).
+uniform vec2 uDiscGeo;
 out vec4 fragColor;
 
 const float PI = 3.14159265;
 const float FOCAL = 3.1;
-const float DISC_MM = 60.0;
 ${SPECTRUM_TABLE}
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -180,11 +181,12 @@ ${RING_GLSL}
 // share of the diameter, y down) and the turn's cosine and sine; uLayerB the picture's
 // width and height as shares of the diameter, the contrast gain and invert; uLayerC the brightness shift (a share of the grey range), whether it is pixelated and the picture's own pixel size; uLayerD the tile grid: the share of a cell a tile fills (0 when the layer does not repeat), its turn in radians, the row stagger, and 1 when it is bent into a ring.
 vec2 carvedAt(vec2 xy) {
-  float r = length(xy) * DISC_MM;
+  float discMm = uDiscGeo.x;
+  float r = length(xy) * discMm;
   // uArtTurn: how far the disc has turned since the burn began, and the radius written so far.
   float tc = cos(uArtTurn.x), ts = sin(uArtTurn.x);
   xy = mat2(tc, -ts, ts, tc) * xy;
-  vec2 p = vec2(xy.x, -xy.y) * DISC_MM / (2.0 * uArtGeo.y);
+  vec2 p = vec2(xy.x, -xy.y) * discMm / (2.0 * uArtGeo.y);
   float grey = 1.0;
   // Tiling and pixel snapping jump in uv; the texture's own filtering reads the unbroken slope.
   vec2 dpx = dFdx(p), dpy = dFdy(p);
@@ -228,7 +230,7 @@ vec2 carvedAt(vec2 xy) {
   grey = max(grey, uArtGeo.z);
   // Unrecorded mirror band and lead areas read as the bare disc.
   float band = step(uArtGeo.x, r) * step(r, uArtGeo.y);
-  return vec2(mix(232.0 / 255.0, grey, band), step(15.0, r) * step(r, 59.0) * step(r, uArtTurn.y));
+  return vec2(mix(232.0 / 255.0, grey, band), step(15.0, r) * step(r, discMm - 1.0) * step(r, uArtTurn.y));
 }
 
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
@@ -242,7 +244,9 @@ void main() {
   float t = dot(uCenter - ro, n) / dot(rd, n);
   vec3 hit = ro + t * rd;
   vec3 local = transpose(uRot) * (hit - uCenter) / uScale;
-  float rr = length(local.xy) * DISC_MM;
+  float discMm = uDiscGeo.x;
+  float dataOut = uDiscGeo.y;
+  float rr = length(local.xy) * discMm;
   float aa = max(fwidth(rr), 0.02);
   vec2 shownArt = carvedAt(local.xy);
 
@@ -261,7 +265,7 @@ void main() {
   }
   vec3 color = backdrop(p) * shadow;
 
-  float solid = smoothstep(7.5 - aa, 7.5 + aa, rr) * (1.0 - smoothstep(60.0 - aa, 60.0 + aa, rr));
+  float solid = smoothstep(7.5 - aa, 7.5 + aa, rr) * (1.0 - smoothstep(discMm - aa, discMm + aa, rr));
   if (solid > 0.0 && t > 0.0) {
     vec3 radial = uRot * vec3(local.xy / max(length(local.xy), 1e-5), 0.0);
     vec3 along = cross(n, radial);
@@ -274,13 +278,13 @@ void main() {
     slope += 0.30 * bump((rr - 16.6) / 0.35) - 0.30 * bump((rr - 17.3) / 0.35);
     slope += 0.10 * bump((rr - 18.0) / 0.12);
     slope += 0.07 * bump((rr - 22.6) / 0.14);
-    slope += 0.60 * bump((rr - 59.6) / 0.42);
+    slope += 0.60 * bump((rr - (discMm - 0.4)) / 0.42);
     // Moulding stress: discs are never optically flat.
     float angle = atan(local.y, local.x);
     slope += 0.0012 * sin(rr * 0.23 + 1.3 * sin(angle * 2.0 + 0.6));
     vec3 normal = normalize(n + radial * slope + along * 0.0006 * sin(angle * 3.0 + rr * 0.11));
 
-    float data = smoothstep(22.7, 23.0, rr) * (1.0 - smoothstep(58.2, 58.5, rr));
+    float data = smoothstep(22.7, 23.0, rr) * (1.0 - smoothstep(dataOut - 0.3, dataOut, rr));
     float mirror = smoothstep(18.0, 18.1, rr) * (1.0 - smoothstep(22.7, 23.0, rr));
     float metal = data + mirror;
 
@@ -313,9 +317,10 @@ void main() {
     metalColor += rainbow * data * zones * 6.0 * uFx;
     metalColor = mix(metalColor, vec3(0.02, 0.02, 0.024) * mix(vec3(1.0), uDye, data), (1.0 - uFx) * metal);
 
-    // The mirror band holds the stamper's etched code.
+    // The mirror band holds the stamper's etched code (drawn at 20.6 / 60 in etchCanvas).
     vec2 spun = mat2(cos(uSpin), -sin(uSpin), sin(uSpin), cos(uSpin)) * local.xy;
-    float etch = mix(texture(uEtchA, spun * 0.5 + 0.5).r, texture(uEtchB, spun * 0.5 + 0.5).r, uEtchMix);
+    vec2 etchUv = spun * (discMm / 60.0) * 0.5 + 0.5;
+    float etch = mix(texture(uEtchA, etchUv).r, texture(uEtchB, etchUv).r, uEtchMix);
     metalColor *= 1.0 - 0.72 * etch * mirror * (1.0 - 0.75 * uCodeLight);
     // When the code field has focus the characters are struck by a low warm key light:
     // raised letters catch it, and a soft ring says where to look.
@@ -329,7 +334,7 @@ void main() {
     metalColor = mix(metalColor, metalColor * (0.2 + ink) + ink * 0.02, carved);
     if (uHoloGeo.x > 0.0) {
       float hc = cos(uArtTurn.x), hs = sin(uArtTurn.x);
-      vec4 holo = texture(uHolo, mat2(hc, -hs, hs, hc) * local.xy * DISC_MM / (2.0 * uHoloGeo.y) + 0.5);
+      vec4 holo = texture(uHolo, mat2(hc, -hs, hs, hc) * local.xy * discMm / (2.0 * uHoloGeo.y) + 0.5);
       // As the editor shows it, over its dark background: the disc there is partly see-through.
       // The picture is in sRGB; the disc is lit in linear light.
       metalColor = mix(metalColor, pow(holo.rgb * holo.a, vec3(2.2)), step(0.004, holo.a) * data * step(rr, uArtTurn.y) * uHoloGeo.x);
@@ -342,7 +347,7 @@ void main() {
     vec3 surface = mix(clearHub, metalColor, metal);
 
     // Outer lip beyond the recording layer is clear too.
-    float lip = smoothstep(58.5, 58.8, rr);
+    float lip = smoothstep(dataOut, dataOut + 0.3, rr);
     surface = mix(surface, clearHub * 1.2, lip);
 
     // Lacquer: dust and hairlines only show where light catches them.
@@ -358,7 +363,7 @@ void main() {
     color = mix(color, surface * uDim, solid);
   }
 
-  float plain = uArtMix * (1.0 - uFx) * shownArt.y * solid * smoothstep(22.7, 23.0, rr) * (1.0 - smoothstep(58.2, 58.5, rr));
+  float plain = uArtMix * (1.0 - uFx) * shownArt.y * solid * smoothstep(22.7, 23.0, rr) * (1.0 - smoothstep(dataOut - 0.3, dataOut, rr));
 
   float vignette = 1.0 - mix(0.34, 0.08, uLight) * smoothstep(0.7, 2.3, length(p * vec2(0.8, 1.0)));
   color = aces(color * vignette * 1.05);
@@ -434,6 +439,10 @@ export interface DiscState {
   time: number
   /** The backdrop's tint (already times its brightness) and its glow; plain when left out. */
   back?: [number, number, number, number]
+  /** Physical outer radius in mm (40 for 8 cm, 60 for 12 cm); defaults to 60. */
+  discOuterMm?: number
+  /** Data zone outer radius in mm; defaults to discOuterMm - 1.5. */
+  dataOuterMm?: number
 }
 
 /** A picture squeezed onto a square: per pixel its luma, then its coverage. */
@@ -547,7 +556,7 @@ export function createDiscRenderer(canvas: HTMLCanvasElement) {
   const u = {
     res: at('uRes'), rot: at('uRot'), center: at('uCenter'), pointer: at('uPointer'), spin: at('uSpin'), time: at('uTime'),
     scale: at('uScale'), light: at('uLight'), win: at('uWin'), pitch: at('uPitch'), seed: at('uSeed'), dim: at('uDim'), fx: at('uFx'), etchMix: at('uEtchMix'), artMix: at('uArtMix'),
-    artGeo: at('uArtGeo'), holo: at('uHolo'), holoGeo: at('uHoloGeo'), artTurn: at('uArtTurn'), layers: at('uLayers'), layerA: at('uLayerA'), layerB: at('uLayerB'), layerC: at('uLayerC'), layerD: at('uLayerD'), codeLight: at('uCodeLight'), dye: at('uDye'), back: at('uBack'), etchA: at('uEtchA'), etchB: at('uEtchB'), art: at('uArt'),
+    artGeo: at('uArtGeo'), holo: at('uHolo'), holoGeo: at('uHoloGeo'), discGeo: at('uDiscGeo'), artTurn: at('uArtTurn'), layers: at('uLayers'), layerA: at('uLayerA'), layerB: at('uLayerB'), layerC: at('uLayerC'), layerD: at('uLayerD'), codeLight: at('uCodeLight'), dye: at('uDye'), back: at('uBack'), etchA: at('uEtchA'), etchB: at('uEtchB'), art: at('uArt'),
   }
   gl.uniform1i(u.art, 2)
   gl.uniform1i(u.holo, 3)
@@ -577,6 +586,9 @@ export function createDiscRenderer(canvas: HTMLCanvasElement) {
     gl!.uniform1f(u.etchMix, s.etchMix)
     gl!.uniform1f(u.artMix, s.artMix)
     const a = s.art
+    const discMm = s.discOuterMm ?? 60
+    const dataOut = Math.min(discMm - 0.5, s.dataOuterMm ?? discMm - 1.5)
+    gl!.uniform2f(u.discGeo, discMm, dataOut)
     gl!.uniform3f(u.artGeo, a.innerMm, a.outerMm, a.floor)
     gl!.uniform2f(u.artTurn, a.turn, a.revealMm)
     gl!.uniform2f(u.holoGeo, holoOuter > 0 ? 1 : 0, holoOuter || 1)

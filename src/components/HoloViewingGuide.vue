@@ -47,19 +47,19 @@ function keep<T extends { dispose(): void }>(x: T): T {
 }
 
 /** The disc, with a mark near the rim so its turning shows. */
-function buildDisc(): Group {
+function buildDisc(discOuter: number): Group {
   const disc = new Group()
   const face = new Mesh(
-    keep(new RingGeometry(DISC_HOLE_RADIUS_MM, DISC_PHYSICAL_OUTER_MM, 128)),
+    keep(new RingGeometry(DISC_HOLE_RADIUS_MM, discOuter, 128)),
     keep(tint(new MeshStandardMaterial({ roughness: 0.35, metalness: 0.18, side: DoubleSide }), '--oc-3d-disc-face')),
   )
   const edge = new Mesh(
-    keep(new RingGeometry(DISC_PHYSICAL_OUTER_MM - 0.8, DISC_PHYSICAL_OUTER_MM, 128)),
+    keep(new RingGeometry(discOuter - 0.8, discOuter, 128)),
     keep(tint(new MeshBasicMaterial({ side: DoubleSide }), '--oc-3d-disc-edge')),
   )
   edge.position.z = 0.1
   const mark = new Mesh(keep(new CircleGeometry(3, 24)), keep(tint(new MeshBasicMaterial(), '--oc-accent')))
-  mark.position.set(0, DISC_PHYSICAL_OUTER_MM * 0.8, 0.2)
+  mark.position.set(0, discOuter * 0.8, 0.2)
   disc.add(face, edge, mark)
   return disc
 }
@@ -83,11 +83,12 @@ onMounted(() => {
   key.position.set(80, 40, 240)
   scene.add(key)
 
-  const disc = buildDisc()
+  const discOuter = props.discOuterMm ?? DISC_PHYSICAL_OUTER_MM
+  const disc = buildDisc(discOuter)
   scene.add(disc)
   const lamp = keep(createLampModel())
   lamp.mesh.position.set(...props.lampMm)
-  lamp.aim(lamp.mesh.position, DISC_PHYSICAL_OUTER_MM)
+  lamp.aim(lamp.mesh.position, discOuter)
   scene.add(lamp.mesh, lamp.cone)
   const eye = keep(createEyeCamera())
   eye.fade(1)

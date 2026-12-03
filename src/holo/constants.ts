@@ -68,13 +68,33 @@ export const STAGE_TILT_DEG = 0
 export const DEFAULT_HEAD_SPAN_MM = 40
 export const DEFAULT_VIEWS = 24
 
-/** Physical 120 mm DVD dimensions (mm). */
+/** Nominal optical disc diameter in centimetres: 12 cm standard or 8 cm mini. */
+export type DiscSizeCm = 8 | 12
+
+/** Physical 120 mm and 80 mm DVD dimensions (mm). */
 export const DISC_PHYSICAL_OUTER_MM = 60
+export const MINI_DISC_PHYSICAL_OUTER_MM = 40
+/** Data outer radius below this (mm) identifies an 8 cm mini disc rather than a 12 cm one. */
+export const MINI_DISC_THRESHOLD_MM = 45
+/** Physical disc outer radius (mm) from a data outer radius (mm): 40 mm for 8 cm, 60 mm for 12 cm. */
+export function physicalOuterMm(dataOuterMm: number | null | undefined): number {
+  return dataOuterMm != null && dataOuterMm < MINI_DISC_THRESHOLD_MM ? MINI_DISC_PHYSICAL_OUTER_MM : DISC_PHYSICAL_OUTER_MM
+}
+export function physicalOuterOfSize(sizeCm: DiscSizeCm): number {
+  return sizeCm === 8 ? MINI_DISC_PHYSICAL_OUTER_MM : DISC_PHYSICAL_OUTER_MM
+}
 /** The radius at the edges of a design's face-on picture (the viewport's `portraits`), mm. */
-export const PORTRAIT_HALF_MM = DISC_PHYSICAL_OUTER_MM * 1.02
+export function portraitHalfMm(physicalMm: number): number {
+  return physicalMm * 1.02
+}
+export const PORTRAIT_HALF_MM = portraitHalfMm(DISC_PHYSICAL_OUTER_MM)
 export const DISC_HOLE_RADIUS_MM = 7.5
 export const DEFAULT_DATA_INNER_MM = 24.173
 export const DEFAULT_DATA_OUTER_MM = 57.879
+export const MINI_DATA_OUTER_MM = 38.05
+export function defaultDataOuterMm(sizeCm: DiscSizeCm): number {
+  return sizeCm === 8 ? MINI_DATA_OUTER_MM : DEFAULT_DATA_OUTER_MM
+}
 
 /** Default placement for newly added 3D models (mm). */
 export const DEFAULT_OBJECT_SCALE_MM = 24

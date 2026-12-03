@@ -104,6 +104,7 @@ import UiIcon from '../components/UiIcon.vue'
 import UiSlider from '../components/UiSlider.vue'
 import { CARVE_FIT } from '../discLook'
 import { COMPOSE_SECONDS, isCd } from '../etaModel'
+import { physicalOuterMm } from '../holo/constants'
 import { t } from '../i18n'
 import { issueOf } from '../catalog'
 import { notifyError, notifySuccess } from '../notices'
@@ -241,8 +242,9 @@ let observer: ResizeObserver | null = null
 const frame = computed(() => {
   if (!box.value) return null
   const radiusPx = (Math.min(box.value.w, box.value.h) / 2) * CARVE_FIT * zoom.value
-  // The renderer's disc spans 60 mm to its edge; positions are shares of the diameter.
-  const k = (radiusPx / 60) * 2 * (s.preset?.outerRadiusMm ?? 58)
+  // The renderer's disc spans physicalOuterMm to its edge; positions are shares of the diameter.
+  const discMm = physicalOuterMm(s.preset?.outerRadiusMm)
+  const k = (radiusPx / discMm) * 2 * (s.preset?.outerRadiusMm ?? discMm - 1.5)
   return { cx: box.value.w / 2 + pan.x, cy: box.value.h / 2 + pan.y, k }
 })
 const toScreen = (x: number, y: number): [number, number] => [frame.value!.cx + x * frame.value!.k, frame.value!.cy + y * frame.value!.k]

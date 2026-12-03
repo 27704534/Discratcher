@@ -72,8 +72,8 @@ import { retint, themeColor, themeTick, tint } from '../theme'
 import {
   DEFAULT_TILT_DEG,
   DISC_HOLE_RADIUS_MM,
-  DISC_PHYSICAL_OUTER_MM,
-  PORTRAIT_HALF_MM,
+  physicalOuterMm,
+  portraitHalfMm,
   LAMP_ID,
   LAMP_MAX_UP_MM,
   LAMP_MIN_UP_MM,
@@ -311,9 +311,10 @@ function buildDisc() {
   discGroup = new Group()
   const rIn = pictureInner()
   const rOut = props.outerRadiusMm
+  const discOuter = physicalOuterMm(rOut)
 
   // 1. Translucent polycarbonate disc: objects below z = 0 show through as behind glass.
-  const baseGeo = new RingGeometry(DISC_HOLE_RADIUS_MM, DISC_PHYSICAL_OUTER_MM, 128)
+  const baseGeo = new RingGeometry(DISC_HOLE_RADIUS_MM, discOuter, 128)
   discBaseMat = new MeshStandardMaterial({
     color: themeColor('--oc-3d-disc-face'),
     roughness: 0.35,
@@ -328,7 +329,7 @@ function buildDisc() {
   discGroup.add(baseMesh)
 
   // 2. Soft shadow catcher on the disc plane for objects floating above (z > 0).
-  const shadowGeo = new RingGeometry(DISC_HOLE_RADIUS_MM, DISC_PHYSICAL_OUTER_MM, 96)
+  const shadowGeo = new RingGeometry(DISC_HOLE_RADIUS_MM, discOuter, 96)
   shadowMat = new ShadowMaterial({ opacity: 0.42, depthWrite: false })
   const shadowMesh = new Mesh(shadowGeo, shadowMat)
   shadowMesh.position.z = 0.04
@@ -370,7 +371,7 @@ function buildDisc() {
     [DISC_HOLE_RADIUS_MM, '--oc-3d-hole-edge', 0.65],
     [rIn, '--oc-accent', 0.55],
     [rOut, '--oc-accent', 0.65],
-    [DISC_PHYSICAL_OUTER_MM, '--oc-3d-disc-edge', 0.7],
+    [discOuter, '--oc-3d-disc-edge', 0.7],
   ]
   for (const [radius, colour, opacity] of ringSpecs) {
     const geo = new BufferGeometry().setFromPoints(makeCirclePoints(radius))
@@ -430,7 +431,7 @@ function buildMarkers() {
     }
   })
   markers = new Group()
-  const r = DISC_PHYSICAL_OUTER_MM
+  const r = physicalOuterMm(props.outerRadiusMm)
   for (const p of props.positions) {
     const arrow = new Group()
     arrow.rotation.z = -MathUtils.degToRad(p.phiDeg)
@@ -470,8 +471,9 @@ function markerAt(e: PointerEvent): string | null {
   const rect = el.getBoundingClientRect()
   let best: string | null = null
   let bestD = MARKER_REACH_PX
+  const discOuter = physicalOuterMm(props.outerRadiusMm)
   for (const arrow of markers.children) {
-    markerAt_.set(0, -DISC_PHYSICAL_OUTER_MM - 3, 0.08).applyMatrix4(arrow.matrixWorld).project(camera)
+    markerAt_.set(0, -discOuter - 3, 0.08).applyMatrix4(arrow.matrixWorld).project(camera)
     if (markerAt_.z > 1) continue
     const x = rect.left + ((markerAt_.x + 1) / 2) * rect.width
     const y = rect.top + ((1 - markerAt_.y) / 2) * rect.height
@@ -875,9 +877,10 @@ function onGizmoObjectChange(control: TransformControls) {
   const controlMode = control.getMode()
 
   if (controlMode === 'translate') {
+    const limit = physicalOuterMm(props.outerRadiusMm)
     pos = [
-      MathUtils.clamp(round1(mesh.position.x), -DISC_PHYSICAL_OUTER_MM, DISC_PHYSICAL_OUTER_MM),
-      MathUtils.clamp(round1(mesh.position.y), -DISC_PHYSICAL_OUTER_MM, DISC_PHYSICAL_OUTER_MM),
+      MathUtils.clamp(round1(mesh.position.x), -limit, limit),
+      MathUtils.clamp(round1(mesh.position.y), -limit, limit),
       MathUtils.clamp(round1(mesh.position.z), -40, 40),
     ]
     mesh.position.set(pos[0], pos[1], pos[2])
@@ -1061,14 +1064,15 @@ function moveGroup() {
   const change = groupPivot.matrix.clone().multiply(start.pivotInverse)
   const turn = groupPivot.quaternion.clone()
   const grow = groupPivot.scale
+  const limit = physicalOuterMm(props.outerRadiusMm)
   for (const m of start.models) {
     const p = m.position.clone().applyMatrix4(change)
     const e = new Euler().setFromQuaternion(turn.clone().multiply(m.quaternion), 'ZYX')
     emit('transform-change', {
       id: m.id,
       positionMm: [
-        MathUtils.clamp(round1(p.x), -DISC_PHYSICAL_OUTER_MM, DISC_PHYSICAL_OUTER_MM),
-        MathUtils.clamp(round1(p.y), -DISC_PHYSICAL_OUTER_MM, DISC_PHYSICAL_OUTER_MM),
+        MathUtils.clamp(round1(p.x), -limit, limit),
+        MathUtils.clamp(round1(p.y), -limit, limit),
         MathUtils.clamp(round1(p.z), -40, 40),
       ],
       rotationDeg: [round1(MathUtils.radToDeg(e.x)), round1(MathUtils.radToDeg(e.y)), round1(MathUtils.radToDeg(e.z))],
@@ -1474,8 +1478,9 @@ function updatePictureDrag(e: PointerEvent) {
       nx = Math.round(nx / SNAP_TRANSLATE_MM) * SNAP_TRANSLATE_MM
       ny = Math.round(ny / SNAP_TRANSLATE_MM) * SNAP_TRANSLATE_MM
     }
-    nx = MathUtils.clamp(round1(nx), -DISC_PHYSICAL_OUTER_MM, DISC_PHYSICAL_OUTER_MM)
-    ny = MathUtils.clamp(round1(ny), -DISC_PHYSICAL_OUTER_MM, DISC_PHYSICAL_OUTER_MM)
+    const limit = physicalOuterMm(props.outerRadiusMm)
+    nx = MathUtils.clamp(round1(nx), -limit, limit)
+    ny = MathUtils.clamp(round1(ny), -limit, limit)
     x = Math.round((nx / drag.across) * 1000) / 1000
     y = Math.round((-ny / drag.across) * 1000) / 1000
   } else if (drag.mode === 'scale') {
@@ -1667,8 +1672,9 @@ function onPointerMove(e: PointerEvent) {
     nx = Math.round(nx / SNAP_TRANSLATE_MM) * SNAP_TRANSLATE_MM
     ny = Math.round(ny / SNAP_TRANSLATE_MM) * SNAP_TRANSLATE_MM
   }
-  nx = MathUtils.clamp(round1(nx), -DISC_PHYSICAL_OUTER_MM, DISC_PHYSICAL_OUTER_MM)
-  ny = MathUtils.clamp(round1(ny), -DISC_PHYSICAL_OUTER_MM, DISC_PHYSICAL_OUTER_MM)
+  const limit = physicalOuterMm(props.outerRadiusMm)
+  nx = MathUtils.clamp(round1(nx), -limit, limit)
+  ny = MathUtils.clamp(round1(ny), -limit, limit)
 
   const obj = props.objects.find((o) => o.id === dragTargetId)
   const entry = objectMeshes.get(dragTargetId)
@@ -2002,7 +2008,8 @@ function portraits(px: number, look: SimulatedLook | null): { design: HTMLCanvas
   // Narrow, so that the disc is seen nearly flat, and framed to its rim.
   const fov = 12
   const cam = new PerspectiveCamera(fov, 1, 1, 8000)
-  cam.position.set(0, 0, PORTRAIT_HALF_MM / Math.tan(MathUtils.degToRad(fov / 2)))
+  const half = portraitHalfMm(physicalOuterMm(props.outerRadiusMm))
+  cam.position.set(0, 0, half / Math.tan(MathUtils.degToRad(fov / 2)))
   cam.lookAt(0, 0, 0)
   // Each picture its own target: read back after a second render into the same multisampled
   // target, three hands over the first picture again.

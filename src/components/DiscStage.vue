@@ -10,6 +10,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { CARVE_FIT, lookOf } from '../discLook'
 import { createDiscRenderer, MAX_LAYERS, NO_ART, type ArtPlacement, type DiscState } from '../discRenderer'
+import { isCd } from '../etaModel'
+import { physicalOuterMm, physicalOuterOfSize } from '../holo/constants'
 import { layerExtent } from '../layers'
 import { useComposition } from '../stores/composition'
 import { useProcess } from '../stores/process'
@@ -51,6 +53,20 @@ const process = useProcess()
 const comp = useComposition()
 const canvas = ref<HTMLCanvasElement | null>(null)
 const look = computed(() => lookOf(s.discPreview ?? s.preset))
+const discGeo = computed(() => {
+  if (s.view === 'process' && process.request?.picture?.halfMm) {
+    const outer = physicalOuterMm(process.request.picture.halfMm)
+    return { discOuterMm: outer, dataOuterMm: s.preset && physicalOuterMm(s.preset.outerRadiusMm) === outer ? s.preset.outerRadiusMm : outer - 1.5 }
+  }
+  if (s.view === 'calibrate' && s.drive?.totalSectors && !isCd(s.drive)) {
+    const outer = s.drive.totalSectors < 1_000_000 ? 40 : 60
+    return { discOuterMm: outer, dataOuterMm: outer - 1.5 }
+  }
+  const active = s.discPreview ?? s.preset
+  const dataOut = active && 'outerRadiusMm' in active && typeof active.outerRadiusMm === 'number' ? active.outerRadiusMm : undefined
+  const outer = active && 'size' in active && (active.size === 8 || active.size === 12) ? physicalOuterOfSize(active.size) : physicalOuterMm(dataOut)
+  return { discOuterMm: outer, dataOuterMm: dataOut ?? outer - 1.5 }
+})
 
 const state: DiscState = {
   x: 0, y: 0, scale: 1, dim: 1, fx: 1, tiltX: -0.42, tiltY: -0.52, pointerX: 0.3, pointerY: 0.5, spin: 0, time: 0,
@@ -72,8 +88,7 @@ const lensCanvas = ref<HTMLCanvasElement | null>(null)
 let lensRenderer: ReturnType<typeof createDiscRenderer> = null
 /** Lens diameter on screen, and how much of the ring's width it frames. */
 const LENS_PX = 200
-/** Where the stamped text runs, as a share of the disc's drawn radius, and how much the tilt squashes it. */
-const RING_TEXT = 0.33
+/** How much the tilt squashes the stamped ring. */
 const RING_SQUASH = 0.82
 /** Where on the ring the lens aims (radians, from the right, screen y down): towards the form. */
 const LENS_AIM = 3.75
@@ -92,8 +107,9 @@ function updateLens() {
   const box = src.getBoundingClientRect()
   const unit = box.height / 2
   const radius = state.scale * unit
-  const cx = box.width / 2 + state.x * unit + Math.cos(LENS_AIM) * RING_TEXT * radius
-  const cy = box.height / 2 - state.y * unit + Math.sin(LENS_AIM) * RING_TEXT * radius * RING_SQUASH
+  const ringText = 20.6 / (state.discOuterMm ?? 60)
+  const cx = box.width / 2 + state.x * unit + Math.cos(LENS_AIM) * ringText * radius
+  const cy = box.height / 2 - state.y * unit + Math.sin(LENS_AIM) * ringText * radius * RING_SQUASH
   el.style.transform = `translate(${cx - LENS_PX / 2}px, ${cy - LENS_PX / 2}px) scale(${0.85 + 0.15 * lensMix})`
   lensRenderer.draw({ ...state, etchMix: 0, window: [(cx - box.width / 2) / unit, -(cy - box.height / 2) / unit, (LENS_FRAME * radius) / unit] })
 }
@@ -263,6 +279,8 @@ function advance(now: number, dt: number) {
   state.pitch += ((pose.pitch ?? l.pitch) - state.pitch) * kLook
   state.seed += (l.seed - state.seed) * kLook
   state.back = backdropUniform(poseTuner.backdrop[scheme.value])
+  state.discOuterMm = discGeo.value.discOuterMm
+  state.dataOuterMm = discGeo.value.dataOuterMm
   state.art = placement()
   state.artMix += ((hasArt.value && (s.view === 'carve' || revealing()) ? 1 : 0) - state.artMix) * kArt
   lensMix += ((lensWanted() ? 1 : 0) - lensMix) * (1 - Math.exp(-dt * LENS_RATE))

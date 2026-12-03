@@ -11,11 +11,11 @@ export function on(e: string, cb: (p: unknown) => void) {
   handlers.get(e)!.add(cb)
   return () => handlers.get(e)!.delete(cb)
 }
-// Set from the console to try each state: 'none', 'blank', 'written', 'cd', 'rw' or 'probing'.
+// Set from the console to try each state: 'none', 'blank', 'mini', 'written', 'cd', 'rw' or 'probing'.
 declare global { var __mockDisc: string | undefined }
 const media = () => globalThis.__mockDisc ?? 'none'
 /** Browser-only: put a disc in the mock drive so the whole flow can run. */
-export function setMockDisc(state: 'none' | 'blank' | 'written' | 'cd' | 'rw' | 'probing') {
+export function setMockDisc(state: 'none' | 'blank' | 'mini' | 'written' | 'cd' | 'rw' | 'probing') {
   globalThis.__mockDisc = state
 }
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -134,14 +134,15 @@ export async function call(cmd: string, a: Record<string, any>): Promise<unknown
     case 'list_optical_drives': {
       const m = media()
       const probing = m === 'probing'
-      return [{ id: '', vendor: 'HL-DT-ST', product: 'DVDRAM GUD1N', revision: '1.01', mediaPresent: m !== 'none', mediaType: m === 'none' ? 'None' : m === 'cd' ? 'CD-R' : m === 'rw' || probing ? 'DVD+RW' : 'DVD-R', mediaId: m === 'none' || probing ? '' : 'CMC MAG. AM3', totalSectors: m === 'cd' ? 359843 : 2295104, isBlank: m === 'blank' || m === 'cd', writeSpeeds: probing ? [] : m === 'cd' ? [10, 16, 24] : m === 'rw' ? [2, 4] : undefined, supported: m !== 'none' && !probing, disc: m === 'none' || probing ? 'none' : m === 'rw' ? 'erasable' : 'blank', rewritable: m === 'rw', probing }]
+      const totalSectors = m === 'cd' ? 359843 : m === 'mini' ? 713936 : 2295104
+      return [{ id: '', vendor: 'HL-DT-ST', product: 'DVDRAM GUD1N', revision: '1.01', mediaPresent: m !== 'none', mediaType: m === 'none' ? 'None' : m === 'cd' ? 'CD-R' : m === 'rw' || probing ? 'DVD+RW' : 'DVD-R', mediaId: m === 'none' || probing ? '' : 'CMC MAG. AM3', totalSectors, isBlank: m === 'blank' || m === 'mini' || m === 'cd', writeSpeeds: probing ? [] : m === 'cd' ? [10, 16, 24] : m === 'rw' ? [2, 4] : undefined, supported: m !== 'none' && !probing, disc: m === 'none' || probing ? 'none' : m === 'rw' ? 'erasable' : 'blank', rewritable: m === 'rw', probing }]
     }
     case 'eject_disc': setMockDisc('none'); return null
     case 'user_locales': return { dir: '/Users/demo/Library/Application Support/discratcher/locales', files: globalThis.__mockLocales ?? [], problems: [] }
     case 'inspect_disc':
-      return ({ none: 'none', cd: 'blank', blank: 'blank', written: 'calibration', rw: 'other' } as Record<string, string>)[media()] ?? 'none'
+      return ({ none: 'none', cd: 'blank', blank: 'blank', mini: 'blank', written: 'calibration', rw: 'other' } as Record<string, string>)[media()] ?? 'none'
     case 'check_calibration_disc':
-      return { sectors: 2295104, foreign: false, unreadable: 0 }
+      return { sectors: media() === 'mini' ? 713936 : 2295104, foreign: false, unreadable: 0 }
     case 'make_twist_chart': return '/Users/demo/twist-chart.png'
     case 'get_presets': return saved
     case 'save_preset': saved = [...saved.filter((p) => p.id !== a.preset.id), a.preset]; return null
