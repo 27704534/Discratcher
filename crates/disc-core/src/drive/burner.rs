@@ -45,14 +45,28 @@ pub fn parse_hdiutil_line(line: &str) -> Option<BurnProgress> {
     Some(BurnProgress { message: msg.to_string(), ..Default::default() })
 }
 
-/// IMAPI_FORMAT2_DATA_WRITE_ACTION_FINALIZATION: from here on every sector is on the disc.
+/// IMAPI_FORMAT2_DATA_WRITE_ACTION_FINALIZATION: entered once IMAPI starts
+/// closing the disc (and also emitted during abort/timeout cleanup).
 pub const ACTION_FINALIZING: i64 = 5;
+
+/// Minimum share of sectors that must have been reported written before an
+/// error during finalization counts as a completed burn. Covers the gap
+/// between the last half-second progress callback and finalization while
+/// rejecting early write timeouts that still emit ACTION_FINALIZING on abort.
+const FINALIZE_MIN_PERCENT: i64 = 95;
 
 /// Whether a burn that then reported an error had already put all its data on the disc.
 /// Some drives fail the closing step (issue #9: "feature page not current") after a
 /// complete write; that disc reads and measures fine, so the burn counts as done.
 pub fn wrote_everything(furthest_action: i64, last_lba: i64, sectors: i64) -> bool {
-    furthest_action >= ACTION_FINALIZING || (sectors > 0 && last_lba + 1 >= sectors)
+    if sectors <= 0 || last_lba < 0 {
+        return false;
+    }
+    if last_lba + 1 >= sectors {
+        return true;
+    }
+    furthest_action >= ACTION_FINALIZING
+        && last_lba.saturating_mul(100) >= sectors.saturating_mul(FINALIZE_MIN_PERCENT)
 }
 
 /// Command line for the platforms that burn with an external tool. Windows burns in process
@@ -203,10 +217,17 @@ mod tests {
 
     #[test]
     fn an_error_after_the_last_sector_is_not_a_failed_burn() {
-        assert!(wrote_everything(5, 0, 0));
-        assert!(wrote_everything(6, 100, 2_295_104));
+        // Closing error after data reached the end of the image still counts as done (issue #9).
+        assert!(wrote_everything(5, 2_295_000, 2_295_104));
+        assert!(wrote_everything(6, 2_295_103, 2_295_104));
         assert!(wrote_everything(4, 2_295_103, 2_295_104));
+        // Early write timeout / abort can emit ACTION_FINALIZING (5) with almost nothing written.
+        assert!(!wrote_everything(5, 607, 2_295_104));
+        assert!(!wrote_everything(6, 100, 2_295_104));
+        assert!(!wrote_everything(5, 0, 0));
+        assert!(!wrote_everything(5, -1, 2_295_104));
         assert!(!wrote_everything(4, 1_000_000, 2_295_104));
+        assert!(!wrote_everything(-1, -1, 0));
         assert!(!wrote_everything(-1, 0, 0));
     }
 
