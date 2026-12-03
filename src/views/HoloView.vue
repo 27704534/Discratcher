@@ -1237,7 +1237,7 @@ import {
   MAX_CROP_OFFSET_DEG,
 } from '../holo/scene'
 import { hasActiveCrop } from '../holo/cropGlsl'
-import { sizeCm } from '../catalog'
+import { issueOf, sizeCm } from '../catalog'
 import { t } from '../i18n'
 import { notifyError, notifySuccess } from '../notices'
 import { useProcess, type DiscPicture, type StepContext, type ViewingSetup } from '../stores/process'
@@ -3545,6 +3545,7 @@ function burnDesign() {
     return
   }
   const { guidePos, note, build } = discImage()
+  const preset = s.preset!
   p.openBurn({
     title: () => t('holo.burnTitle'),
     note,
@@ -3553,6 +3554,10 @@ function burnDesign() {
     viewing: viewingOf(guidePos),
     picture: designPicture(),
     prepare: build,
+    // A design burned with a calibration proves it as well as a carved picture does.
+    rateIssue: issueOf(preset.id) ?? undefined,
+    shareable: preset.id.startsWith('user-') ? preset : undefined,
+    onBurned: () => s.markBurned(preset),
   })
 }
 

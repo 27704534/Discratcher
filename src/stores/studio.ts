@@ -232,6 +232,17 @@ export const useStudio = defineStore('studio', () => {
     if (!presetId.value && presets.value.length) presetId.value = presets.value[0].id
   }
 
+  /** A real burn finished with these parameters, from the carve page or a design: only now may they be shared. */
+  async function markBurned(preset: DiscGeometryPreset) {
+    try {
+      await call('save_preset', { preset: { ...preset, burnedAt: new Date().toISOString() } })
+      await refreshPresets()
+    } catch (e) {
+      // Only gates sharing later; the burn itself went fine.
+      console.warn(e)
+    }
+  }
+
   /** Runs a job, surfacing failure in the title bar. A cancel is not a failure. */
   async function run<T>(name: string, f: () => Promise<T>): Promise<T | null> {
     if (job.value) return null
@@ -252,5 +263,5 @@ export const useStudio = defineStore('studio', () => {
     }
   }
 
-  return { view, drives, driveStuck, driveBusy, presets, driveKey, presetId, drive, preset, config, designLocation, error, job, carve, holo, carveReady, canBack, back, pendingCode, discPreview, thanksOpen, discZoom, discPan, discRendered, codeFocus, keyOf, refreshDrives, refreshPresets, run }
+  return { view, drives, driveStuck, driveBusy, presets, driveKey, presetId, drive, preset, config, designLocation, error, job, carve, holo, carveReady, canBack, back, pendingCode, discPreview, thanksOpen, discZoom, discPan, discRendered, codeFocus, keyOf, refreshDrives, refreshPresets, markBurned, run }
 })

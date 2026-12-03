@@ -113,7 +113,7 @@ import { layerBox, resetPlacement } from '../layers'
 import { fileName, useComposition } from '../stores/composition'
 import { useProcess, type StepContext } from '../stores/process'
 import { useStudio } from '../stores/studio'
-import type { BuiltIso, DiscGeometryPreset, Layer } from '../types'
+import type { BuiltIso, Layer } from '../types'
 
 const s = useStudio()
 const p = useProcess()
@@ -391,23 +391,13 @@ async function compose(path: string, ctx?: StepContext) {
   }
 }
 /** A DVD calibration on a CD, or the other way round, can only fail: say so before composing. */
-/** A real burn finished with these parameters: only now may they be shared. */
-async function markBurned(preset: DiscGeometryPreset) {
-  try {
-    await call('save_preset', { preset: { ...preset, burnedAt: new Date().toISOString() } })
-    await s.refreshPresets()
-  } catch (e) {
-    // Only gates sharing later; the burn itself went fine.
-    console.warn(e)
-  }
-}
 function burn() {
   const preset = s.preset!
   const name = jobName()
   p.openBurn({ title: () => t('carve.burnTitle'), note: () => t('carve.burnNote', { name }), fileName: 'carved.iso', prepareLabel: () => t('carve.compose'), prepare: (path, ctx) => compose(path, ctx),
     rateIssue: issueOf(preset.id) ?? undefined,
     shareable: preset.id.startsWith('user-') ? preset : undefined,
-    onBurned: () => markBurned(preset),
+    onBurned: () => s.markBurned(preset),
     reveal: true,
   })
 }
