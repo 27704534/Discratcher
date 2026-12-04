@@ -15,9 +15,10 @@ use super::lightfield::{Illuminant, PLAIN_LEAK};
 use super::model3d::scene_to_disc;
 use super::optics::{self, Spectrum};
 use super::scene::{g_at, Scene};
+use super::testchart::COLORCHECKER_24 as PATCHES;
 use super::turntable::{eye_and_lamp, turn, Options, PICTURE_CHROMA};
 /// Half the distance between the two eyes, mm.
-const EYE_HALF_MM: f64 = 32.0;
+pub(crate) const EYE_HALF_MM: f64 = 32.0;
 use crate::ecma267::SECTOR_CHANNEL_BITS;
 use crate::preset::reference_preset;
 use crate::spiral::Spiral;
@@ -30,38 +31,6 @@ const GR_BINS: usize = 64;
 const NM0: f64 = 400.0;
 const NM_DX: f64 = 5.0;
 const NM_N: usize = 61; // 400..=700 nm
-
-struct PatchSpec {
-    name: &'static str,
-    srgb: [u8; 3],
-}
-
-const PATCHES: [PatchSpec; 24] = [
-    PatchSpec { name: "Dark Skin", srgb: [115, 82, 68] },
-    PatchSpec { name: "Light Skin", srgb: [194, 150, 130] },
-    PatchSpec { name: "Blue Sky", srgb: [98, 122, 157] },
-    PatchSpec { name: "Foliage", srgb: [87, 108, 67] },
-    PatchSpec { name: "Blue Flower", srgb: [133, 128, 177] },
-    PatchSpec { name: "Bluish Green", srgb: [103, 189, 170] },
-    PatchSpec { name: "Orange", srgb: [214, 126, 44] },
-    PatchSpec { name: "Purplish Blue", srgb: [80, 91, 166] },
-    PatchSpec { name: "Moderate Red", srgb: [193, 90, 99] },
-    PatchSpec { name: "Purple", srgb: [94, 60, 108] },
-    PatchSpec { name: "Yellow Green", srgb: [157, 188, 64] },
-    PatchSpec { name: "Orange Yellow", srgb: [224, 163, 46] },
-    PatchSpec { name: "Blue", srgb: [56, 61, 150] },
-    PatchSpec { name: "Green", srgb: [70, 148, 73] },
-    PatchSpec { name: "Red", srgb: [175, 54, 60] },
-    PatchSpec { name: "Yellow", srgb: [231, 199, 31] },
-    PatchSpec { name: "Magenta", srgb: [187, 86, 149] },
-    PatchSpec { name: "Cyan", srgb: [8, 133, 161] },
-    PatchSpec { name: "White 9.5", srgb: [243, 243, 242] },
-    PatchSpec { name: "Neutral 8", srgb: [200, 200, 200] },
-    PatchSpec { name: "Neutral 6.5", srgb: [160, 160, 160] },
-    PatchSpec { name: "Neutral 5", srgb: [122, 122, 121] },
-    PatchSpec { name: "Neutral 3.5", srgb: [85, 85, 85] },
-    PatchSpec { name: "Black 2", srgb: [52, 52, 52] },
-];
 
 #[inline]
 fn srgb_to_linear(v: u8) -> f64 {

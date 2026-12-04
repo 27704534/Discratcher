@@ -39,7 +39,7 @@ const PICTURE_OVERBRIGHT: f64 = 1.2;
 /// How hard brightness is held then, against 1 at first: 1 lets hues at the edge of reach wash out
 /// white, and more holds them dimmer and duller. 6 takes the overbright cells of a full-hue
 /// picture from about a third to a few in a hundred, at no cost to its colour on the whole.
-const PICTURE_HOLD: f64 = 6.0;
+pub(crate) const PICTURE_HOLD: f64 = 6.0;
 /// Default target brightness scale for colour pictures.
 pub const DEFAULT_PICTURE_EXPOSURE: f64 = 1.0;
 /// The lamp, in the viewer's frame: right, up, towards the viewer.
@@ -47,7 +47,7 @@ pub const LAMP_MM: [f64; 3] = [150.0, 0.0, 400.0];
 /// Heads outside the window that are asked for evenness only, mm.
 const WIDE_MM: [f64; 4] = [60.0, 85.0, 120.0, 170.0];
 /// Share of a sector the drive writes itself, which shows as plain data.
-const PLAIN_LEAK: f64 = 0.153;
+pub(crate) const PLAIN_LEAK: f64 = 0.153;
 /// A cell is an object's when some view asks for this much light of it.
 const LIT: f32 = 0.004;
 /// Depth kept either side of an object's own, mm.
@@ -536,7 +536,7 @@ pub fn spin_angle(x: f64, y: f64, look: f64) -> f64 {
 /// the target and past what the screen and the eye take in: pale, overbright bands. Where the
 /// first answer is that much brighter than asked, brightness is held to the target, `hold` times
 /// as hard, and it is solved again.
-fn solve_colour_cell(x: f64, y: f64, rgb: [f32; 3], exposure: f64, hold: f64, (eye, lamp): (V3, V3), resp: &Responses) -> Vec<f32> {
+pub(crate) fn solve_colour_cell(x: f64, y: f64, rgb: [f32; 3], exposure: f64, hold: f64, (eye, lamp): (V3, V3), resp: &Responses) -> Vec<f32> {
     let k = resp.options;
     let plain = k - 1;
     let luma = |p: [f32; 3]| 0.2126 * p[0] as f64 + 0.7152 * p[1] as f64 + 0.0722 * p[2] as f64;
