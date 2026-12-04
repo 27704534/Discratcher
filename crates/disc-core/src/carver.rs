@@ -131,8 +131,16 @@ pub fn carve_block(ctx: &CarveCtx, block: u32, out: &mut [u8]) -> BlockStats {
     let mut st = BlockStats::default();
     let mut acc = block_phase(block);
     let mut run = 0u32;
+    let model_sectors = ctx.spiral.params.total_sectors;
     for (i, sector) in out.chunks_exact_mut(SECTOR_BYTES).enumerate() {
         let lba = block * ECC_BLOCK_SECTORS as u32 + i as u32;
+        if lba >= model_sectors {
+            // Past the preset's spiral range: fill as plain blank (all light) without extrapolating.
+            sector.fill(LIGHT_BYTE);
+            run = 0;
+            xor_sector(ctx.lut, lba, sector);
+            continue;
+        }
         sector_bytes(ctx, lba, &mut acc, sector);
         let mut dark = 0u32;
         for &b in sector.iter() {
@@ -230,6 +238,7 @@ pub(crate) fn create_mapped(path: &Path, bytes: u64) -> Result<MmapMut, String> 
 
 pub fn build_iso(
     cfg: &CarveJobConfig,
+    image_sectors: u32,
     cancel: &AtomicBool,
     progress: &(dyn Fn(CarveProgress) + Sync),
 ) -> Result<CarveJobSummary, String> {
@@ -238,21 +247,22 @@ pub fn build_iso(
         return Err("没有图像".into());
     }
     let art = Composition::load(&cfg.layers, None)?;
-    build_iso_from(cfg, &spiral, &art, cancel, progress)
+    build_iso_from(cfg, image_sectors, &spiral, &art, cancel, progress)
 }
 
 pub fn build_iso_from(
     cfg: &CarveJobConfig,
+    image_sectors: u32,
     spiral: &Spiral,
     art: &Composition,
     cancel: &AtomicBool,
     progress: &(dyn Fn(CarveProgress) + Sync),
 ) -> Result<CarveJobSummary, String> {
     if cfg.preset.media == Media::Cd {
-        return build_cd_iso(cfg, spiral, art, cancel, progress);
+        return build_cd_iso(cfg, image_sectors, spiral, art, cancel, progress);
     }
-    let total = cfg.preset.total_sectors;
-    if total % ECC_BLOCK_SECTORS as u32 != 0 {
+    let total = image_sectors;
+    if total == 0 || total % ECC_BLOCK_SECTORS as u32 != 0 {
         return Err("总扇区数必须是 16 的倍数".into());
     }
     let lut = build_scrambler_lut();
@@ -360,6 +370,13 @@ fn track_threshold(frame: u64, slot: u8) -> f32 {
 /// each of the 24 positions is a straight run of 98 frames along the track: its ends are
 /// looked up on the spiral and the rest stepped between them.
 pub fn carve_cd_sector(ctx: &CdCtx, lba: u32, out: &mut [u8]) -> u32 {
+    if lba >= ctx.spiral.params.total_sectors {
+        // Past the preset's spiral range: fill as plain blank (all light) without extrapolating.
+        for (b, &m) in out.iter_mut().zip(ctx.mask.iter()) {
+            *b = ecma130::LIGHT_BYTE ^ m;
+        }
+        return 0;
+    }
     let frames = ecma130::FRAMES_PER_SECTOR as usize;
     let first_frame = lba as u64 * frames as u64;
     let ro2 = 2.0 * ctx.spiral.params.ro;
@@ -398,12 +415,16 @@ pub fn carve_cd_sector(ctx: &CdCtx, lba: u32, out: &mut [u8]) -> u32 {
 
 fn build_cd_iso(
     cfg: &CarveJobConfig,
+    image_sectors: u32,
     spiral: &Spiral,
     art: &Composition,
     cancel: &AtomicBool,
     progress: &(dyn Fn(CarveProgress) + Sync),
 ) -> Result<CarveJobSummary, String> {
-    let total = cfg.preset.total_sectors;
+    let total = image_sectors;
+    if total == 0 {
+        return Err("总扇区数不能为 0".into());
+    }
     let tone = Tone::from_duty(cfg.servo_safe_dither, cfg.max_dark_duty_cycle);
     let offset = cfg.cd_user_offset.unwrap_or_else(crate::drive::cd_user_offset);
     if offset + SECTOR_BYTES > ecma130::RAW_BYTES {
@@ -638,7 +659,7 @@ mod tests {
         let spiral = Spiral::new(preset.spiral_params()).unwrap();
         let art = crate::artwork::tests::whole(Picture::from_luma(2, 2, vec![0, 255, 255, 0]));
         let cfg = CarveJobConfig { layers: Vec::new(), output_iso_path: out.to_string_lossy().into(), preset, servo_safe_dither: true, max_dark_duty_cycle: 0.65, cd_user_offset: None };
-        let s = build_iso_from(&cfg, &spiral, &art, &AtomicBool::new(false), &|_| {}).unwrap();
+        let s = build_iso_from(&cfg, cfg.preset.total_sectors, &spiral, &art, &AtomicBool::new(false), &|_| {}).unwrap();
         assert!(s.limit_ok);
         let a = audit_iso(&out, &Encoding::Dvd).unwrap();
         assert_eq!(a.foreign_bytes, 0);
@@ -755,7 +776,7 @@ mod tests {
         let spiral = Spiral::new(preset.spiral_params()).unwrap();
         let art = crate::artwork::tests::whole(Picture::from_luma(2, 2, vec![0, 255, 255, 0]));
         let cfg = CarveJobConfig { layers: Vec::new(), output_iso_path: out.to_string_lossy().into(), preset, servo_safe_dither: true, max_dark_duty_cycle: 0.65, cd_user_offset: Some(16) };
-        let s = build_iso_from(&cfg, &spiral, &art, &AtomicBool::new(false), &|_| {}).unwrap();
+        let s = build_iso_from(&cfg, cfg.preset.total_sectors, &spiral, &art, &AtomicBool::new(false), &|_| {}).unwrap();
         assert!(s.limit_ok, "{}", s.max_sector_dark_ratio);
         let a = audit_iso(&out, &Encoding::of(&cfg)).unwrap();
         assert_eq!((a.foreign_bytes, a.sectors), (0, 3000));
@@ -805,5 +826,123 @@ mod tests {
         let corr = xy / (xx * yy).sqrt();
         eprintln!("orientation correlation {corr:.4}");
         assert!(corr > 0.90, "{corr}");
+    }
+
+    #[test]
+    fn dvd_image_shorter_than_preset_preserves_picture_and_fits_disc() {
+        let dir = std::env::temp_dir().join(format!("disc-core-carve-short-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (full_path, short_path) = (dir.join("full.iso"), dir.join("short.iso"));
+        let mut preset = reference_preset();
+        preset.total_sectors = 16 * 400;
+        let disc = 16 * 300;
+        let spiral = Spiral::new(preset.spiral_params()).unwrap();
+        let art = crate::artwork::tests::whole(Picture::from_luma(2, 2, vec![0, 255, 255, 0]));
+        let mk = |p: &Path| CarveJobConfig {
+            layers: Vec::new(),
+            output_iso_path: p.to_string_lossy().into(),
+            preset: preset.clone(),
+            servo_safe_dither: true,
+            max_dark_duty_cycle: 0.65,
+            cd_user_offset: None,
+        };
+        let full_cfg = mk(&full_path);
+        let short_cfg = mk(&short_path);
+        build_iso_from(&full_cfg, preset.total_sectors, &spiral, &art, &AtomicBool::new(false), &|_| {}).unwrap();
+        let s = build_iso_from(&short_cfg, disc, &spiral, &art, &AtomicBool::new(false), &|_| {}).unwrap();
+        assert_eq!(s.total_sectors, disc);
+        assert_eq!(s.bytes, disc as u64 * SECTOR_BYTES as u64);
+        assert!(crate::drive::image_fits(s.total_sectors as u64, disc as u64).is_ok());
+        let a = audit_iso(&short_path, &Encoding::Dvd).unwrap();
+        assert_eq!((a.foreign_bytes, a.sectors), (0, disc as u64));
+
+        let full_bytes = std::fs::read(&full_path).unwrap();
+        let short_bytes = std::fs::read(&short_path).unwrap();
+        crate::iso9660::tests::assert_system_area(&short_bytes, crate::iso9660::CARVE_VOLUME, disc);
+        let head = crate::iso9660::SYSTEM_HEAD_SECTORS;
+        let pic_end = disc as usize - crate::iso9660::SYSTEM_TAIL_SECTORS;
+        assert_eq!(
+            &short_bytes[head * SECTOR_BYTES..pic_end * SECTOR_BYTES],
+            &full_bytes[head * SECTOR_BYTES..pic_end * SECTOR_BYTES],
+            "picture sectors must land at the exact same LBAs as the full-length build"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dvd_image_longer_than_preset_fills_extra_sectors_with_blank() {
+        let dir = std::env::temp_dir().join(format!("disc-core-carve-long-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let out = dir.join("long.iso");
+        let mut preset = reference_preset();
+        preset.total_sectors = 16 * 300;
+        let disc = 16 * 400;
+        let spiral = Spiral::new(preset.spiral_params()).unwrap();
+        // Pure black picture so extra blank (all-light) sectors stand out clearly.
+        let art = flat(vec![0; 16]);
+        let cfg = CarveJobConfig {
+            layers: Vec::new(),
+            output_iso_path: out.to_string_lossy().into(),
+            preset: preset.clone(),
+            servo_safe_dither: true,
+            max_dark_duty_cycle: 0.65,
+            cd_user_offset: None,
+        };
+        let s = build_iso_from(&cfg, disc, &spiral, &art, &AtomicBool::new(false), &|_| {}).unwrap();
+        assert_eq!(s.total_sectors, disc);
+        let a = audit_iso(&out, &Encoding::Dvd).unwrap();
+        assert_eq!((a.foreign_bytes, a.sectors), (0, disc as u64));
+
+        let bytes = std::fs::read(&out).unwrap();
+        crate::iso9660::tests::assert_system_area(&bytes, crate::iso9660::CARVE_VOLUME, disc);
+        let lut = build_scrambler_lut();
+        let tail_start = disc - crate::iso9660::SYSTEM_TAIL_SECTORS as u32;
+        for lba in preset.total_sectors..tail_start {
+            let mut sec = bytes[lba as usize * SECTOR_BYTES..(lba as usize + 1) * SECTOR_BYTES].to_vec();
+            xor_sector(&lut, lba, &mut sec);
+            assert!(sec.iter().all(|&b| b == LIGHT_BYTE), "extra LBA {lba} must be all-light filler");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cd_image_shorter_and_longer_than_preset() {
+        let dir = std::env::temp_dir().join(format!("disc-core-cd-len-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut preset = crate::preset::cd_test_preset();
+        preset.total_sectors = 2400;
+        let spiral = Spiral::new(preset.spiral_params()).unwrap();
+        let art = flat(vec![0; 16]);
+        let mk = |name: &str| CarveJobConfig {
+            layers: Vec::new(),
+            output_iso_path: dir.join(name).to_string_lossy().into(),
+            preset: preset.clone(),
+            servo_safe_dither: true,
+            max_dark_duty_cycle: 0.65,
+            cd_user_offset: Some(ecma130::MODE1_USER_OFFSET),
+        };
+        let (full_cfg, short_cfg, long_cfg) = (mk("full.iso"), mk("short.iso"), mk("long.iso"));
+        build_iso_from(&full_cfg, 2400, &spiral, &art, &AtomicBool::new(false), &|_| {}).unwrap();
+        let s_short = build_iso_from(&short_cfg, 2000, &spiral, &art, &AtomicBool::new(false), &|_| {}).unwrap();
+        let s_long = build_iso_from(&long_cfg, 2800, &spiral, &art, &AtomicBool::new(false), &|_| {}).unwrap();
+        assert_eq!(s_short.total_sectors, 2000);
+        assert_eq!(s_long.total_sectors, 2800);
+        assert_eq!(audit_iso(Path::new(&short_cfg.output_iso_path), &Encoding::of(&short_cfg)).unwrap().foreign_bytes, 0);
+        assert_eq!(audit_iso(Path::new(&long_cfg.output_iso_path), &Encoding::of(&long_cfg)).unwrap().foreign_bytes, 0);
+
+        let full_b = std::fs::read(&full_cfg.output_iso_path).unwrap();
+        let short_b = std::fs::read(&short_cfg.output_iso_path).unwrap();
+        let long_b = std::fs::read(&long_cfg.output_iso_path).unwrap();
+        crate::iso9660::tests::assert_system_area(&short_b, crate::iso9660::CARVE_VOLUME, 2000);
+        crate::iso9660::tests::assert_system_area(&long_b, crate::iso9660::CARVE_VOLUME, 2800);
+        let head = crate::iso9660::SYSTEM_HEAD_SECTORS;
+        let pic_end = 2000 - crate::iso9660::SYSTEM_TAIL_SECTORS;
+        assert_eq!(&short_b[head * SECTOR_BYTES..pic_end * SECTOR_BYTES], &full_b[head * SECTOR_BYTES..pic_end * SECTOR_BYTES]);
+        let mask = ecma130::user_mask(ecma130::MODE1_USER_OFFSET);
+        for lba in 2400..(2800 - crate::iso9660::SYSTEM_TAIL_SECTORS) {
+            let sec = &long_b[lba * SECTOR_BYTES..(lba + 1) * SECTOR_BYTES];
+            assert!(sec.iter().zip(mask.iter()).all(|(&b, &m)| (b ^ m) == ecma130::LIGHT_BYTE), "extra CD LBA {lba} must be blank filler");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

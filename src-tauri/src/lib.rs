@@ -503,10 +503,16 @@ struct BuiltIso {
 }
 
 #[tauri::command]
-async fn build_carved_iso(app: AppHandle, state: State<'_, Studio>, config: CarveJobConfig) -> Result<BuiltIso, String> {
+async fn build_carved_iso(
+    app: AppHandle,
+    state: State<'_, Studio>,
+    config: CarveJobConfig,
+    disc_sectors: Option<u32>,
+) -> Result<BuiltIso, String> {
     let cancel = fresh_cancel(&state);
     blocking(move || {
-        let summary = carver::build_iso(&config, &cancel, &|p| {
+        let image_sectors = config.preset.image_sectors(disc_sectors);
+        let summary = carver::build_iso(&config, image_sectors, &cancel, &|p| {
             let _ = app.emit("carve://progress", p);
         })?;
         let audit = carver::audit_iso(Path::new(&summary.output_iso_path), &Encoding::of(&config))?;
@@ -543,16 +549,20 @@ fn solved_scene(
     let shared = design::shared_codebook(preset.channel_bit_length_nm * 1e-3);
     // The picture is solved outside the data ring. A file gone missing shows when burning,
     // not as a preview that stops working.
-    let planned = data_plan(scene, preset).ok().flatten();
+    let planned = data_plan(scene, preset, preset.image_sectors(None)).ok().flatten();
     let drawn = disc_core::holo::data_area::picture_preset(preset, planned.as_ref());
     let s = turntable::solve(scene, options, &shared.0, &shared.1, &drawn)?;
     *LAST.lock().unwrap() = Some((key, s.clone()));
     Ok(s)
 }
 
-fn data_plan(scene: &disc_core::holo::model3d::Scene, preset: &DiscGeometryPreset) -> Result<Option<disc_core::holo::data_area::Planned>, String> {
+fn data_plan(
+    scene: &disc_core::holo::model3d::Scene,
+    preset: &DiscGeometryPreset,
+    image_sectors: u32,
+) -> Result<Option<disc_core::holo::data_area::Planned>, String> {
     match &scene.data {
-        Some(d) => disc_core::holo::data_area::plan(d, preset, disc_core::iso9660::HOLO_VOLUME),
+        Some(d) => disc_core::holo::data_area::plan(d, preset, image_sectors, disc_core::iso9660::HOLO_VOLUME),
         None => Ok(None),
     }
 }
@@ -560,7 +570,11 @@ fn data_plan(scene: &disc_core::holo::model3d::Scene, preset: &DiscGeometryPrese
 /// How much the design's files take and where its data ring ends.
 #[tauri::command]
 async fn holo_data_area(data: disc_core::holo::data_area::DataArea, preset: DiscGeometryPreset) -> Result<Option<disc_core::holo::data_area::DataSummary>, String> {
-    blocking(move || Ok(disc_core::holo::data_area::plan(&data, &preset, disc_core::iso9660::HOLO_VOLUME)?.map(|p| p.summary))).await
+    blocking(move || {
+        let image_sectors = preset.image_sectors(None);
+        Ok(disc_core::holo::data_area::plan(&data, &preset, image_sectors, disc_core::iso9660::HOLO_VOLUME)?.map(|p| p.summary))
+    })
+    .await
 }
 
 /// The solved scene's weights, for the page to draw on the graphics card.
@@ -625,16 +639,18 @@ async fn holo_build_scene_iso(
     preset: DiscGeometryPreset,
     tone: FlatTone,
     output_iso_path: String,
+    disc_sectors: Option<u32>,
 ) -> Result<disc_core::holo::design::DesignSummary, String> {
     let cancel = fresh_cancel(&state);
     blocking(move || {
+        let image_sectors = preset.image_sectors(disc_sectors);
         let s = solved_scene(&scene, &options, &preset)?;
         let shared = disc_core::holo::design::shared_codebook(preset.channel_bit_length_nm * 1e-3);
         // Flat pictures at full size, as the carve page burns them.
         let flat = if s.flat.pictures.is_empty() { None } else { Some(disc_core::holo::flat::Flat::load(s.flat.clone(), &scene, None)?) };
         let tone = disc_core::carver::Tone::from_duty(tone.servo_safe_dither, tone.max_dark_duty_cycle);
-        let data = data_plan(&scene, &preset)?;
-        disc_core::holo::design::build_iso(&preset, &shared.0, &s.solved, flat.as_ref().map(|f| (f, tone)), data.as_ref(), &output_iso_path, &cancel, &|p| {
+        let data = data_plan(&scene, &preset, image_sectors)?;
+        disc_core::holo::design::build_iso(&preset, image_sectors, &shared.0, &s.solved, flat.as_ref().map(|f| (f, tone)), data.as_ref(), &output_iso_path, &cancel, &|p| {
             let _ = app.emit("carve://progress", p);
         })
     })

@@ -52,26 +52,27 @@ pub struct Planned {
 }
 
 /// Lays the area out on this disc. None when the design has no area.
-pub fn plan(area: &DataArea, preset: &DiscGeometryPreset, label: &str) -> Result<Option<Planned>, String> {
+pub fn plan(area: &DataArea, preset: &DiscGeometryPreset, image_sectors: u32, label: &str) -> Result<Option<Planned>, String> {
     if area.is_empty() {
         return Ok(None);
     }
     let spiral = Spiral::new(preset.spiral_params())?;
-    let total = preset.total_sectors;
+    let total = image_sectors;
+    let model = spiral.params.total_sectors;
     let entries = datafs::collect(&area.sources)?;
     let files = entries.len();
     let layout = datafs::plan(entries, label, total)?;
     let needed_end = layout.end_sector();
-    let needed_mm = radius_at(&spiral, needed_end);
+    let needed_mm = radius_at(&spiral, needed_end.min(model));
     let last = total.saturating_sub(SYSTEM_TAIL_SECTORS as u32) / BLOCK * BLOCK;
     let end_sector = match area.outer_mm {
         None => needed_end,
         Some(r) if r + 1e-3 < needed_mm => {
             return Err(format!("数据区外沿 {r:.1} mm 装不下所选文件，至少需要 {needed_mm:.1} mm"));
         }
-        Some(r) => sector_at(&spiral, r, total).div_ceil(BLOCK).saturating_mul(BLOCK).clamp(needed_end, last),
+        Some(r) => sector_at(&spiral, r, total.min(model)).div_ceil(BLOCK).saturating_mul(BLOCK).clamp(needed_end, last),
     };
-    let outer_mm = radius_at(&spiral, end_sector);
+    let outer_mm = radius_at(&spiral, end_sector.min(model));
     let (ri, ro) = (preset.inner_radius_mm, preset.outer_radius_mm);
     let picture_lost = ((outer_mm * outer_mm - ri * ri) / (ro * ro - ri * ri)).clamp(0.0, 1.0);
     let spare = (end_sector - needed_end) as u64 * SECTOR_BYTES as u64;
@@ -122,7 +123,7 @@ mod tests {
     #[test]
     fn no_area_leaves_the_disc_to_the_picture() {
         let p = reference_preset();
-        assert!(plan(&DataArea::default(), &p, "T").unwrap().is_none());
+        assert!(plan(&DataArea::default(), &p, p.total_sectors, "T").unwrap().is_none());
         assert_eq!(picture_preset(&p, None), p);
     }
 
@@ -131,14 +132,14 @@ mod tests {
         let p = reference_preset();
         let path = temp_file("a.bin", 50 << 20);
         let auto = DataArea { sources: vec![DataSource { path: path.clone() }], outer_mm: None };
-        let a = plan(&auto, &p, "T").unwrap().unwrap();
+        let a = plan(&auto, &p, p.total_sectors, "T").unwrap().unwrap();
         // About 0.6 mm for 50 MB on this disc.
         assert!((a.summary.needed_mm - 24.8).abs() < 0.2, "{}", a.summary.needed_mm);
         assert_eq!(a.summary.outer_mm, radius_at(&Spiral::new(p.spiral_params()).unwrap(), a.end_sector));
         assert_eq!(a.end_sector % BLOCK, 0);
         assert!(picture_preset(&p, Some(&a)).inner_radius_mm > p.inner_radius_mm);
 
-        let wide = plan(&DataArea { outer_mm: Some(30.0), ..auto.clone() }, &p, "T").unwrap().unwrap();
+        let wide = plan(&DataArea { outer_mm: Some(30.0), ..auto.clone() }, &p, p.total_sectors, "T").unwrap().unwrap();
         assert!((wide.summary.outer_mm - 30.0).abs() < 0.01, "{}", wide.summary.outer_mm);
         assert!(wide.summary.picture_lost > a.summary.picture_lost);
         assert_eq!(a.summary.capacity_bytes, a.summary.bytes);
@@ -146,11 +147,11 @@ mod tests {
         let more = wide.summary.capacity_bytes - wide.summary.bytes;
         assert!((440 << 20..480 << 20).contains(&more), "{more}");
 
-        let Err(err) = plan(&DataArea { outer_mm: Some(24.5), ..auto }, &p, "T") else { panic!("a ring too narrow was accepted") };
+        let Err(err) = plan(&DataArea { outer_mm: Some(24.5), ..auto }, &p, p.total_sectors, "T") else { panic!("a ring too narrow was accepted") };
         assert!(err.contains("装不下"), "{err}");
 
         // A ring asked for before any file is added.
-        let empty = plan(&DataArea { sources: vec![], outer_mm: Some(28.0) }, &p, "T").unwrap().unwrap();
+        let empty = plan(&DataArea { sources: vec![], outer_mm: Some(28.0) }, &p, p.total_sectors, "T").unwrap().unwrap();
         assert_eq!(empty.summary.files, 0);
         assert!((empty.summary.outer_mm - 28.0).abs() < 0.01);
         std::fs::remove_file(path).ok();

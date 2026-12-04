@@ -1096,6 +1096,7 @@ fn spiral_frame_coords(r: f64, th: f64, frame_mm: f64) -> (u64, u64) {
 /// data. ISO 9660 system sectors (head + tail) are always left plain regardless of weights.
 pub fn build_iso(
     preset: &DiscGeometryPreset,
+    image_sectors: u32,
     cb: &Codebook,
     solved: &Solved,
     flat: Option<(&super::flat::Flat, crate::carver::Tone)>,
@@ -1107,6 +1108,9 @@ pub fn build_iso(
     if preset.media != crate::media::Media::Dvd {
         return Err("全息设计只支持 DVD".into());
     }
+    if image_sectors == 0 || image_sectors % ECC_BLOCK_SECTORS as u32 != 0 {
+        return Err("总扇区数必须是 16 的倍数".into());
+    }
     let plain = cb.entries.len();
     let k = solved.options;
     if k != plain + 1 {
@@ -1116,8 +1120,12 @@ pub fn build_iso(
         return Err("求解权重尺寸不匹配".into());
     }
     let spiral = Spiral::new(preset.spiral_params())?;
-    let total = preset.total_sectors;
+    let total = image_sectors;
+    let model_sectors = spiral.params.total_sectors;
     let data_end = data.map_or(0, |d| d.end_sector);
+    if data_end > total {
+        return Err("数据超出光盘容量".into());
+    }
     // One bar for both passes, each by the bytes it handles: the picture fills the disc, the
     // files are copied after it.
     let file_bytes = data.map_or(0, |d| d.summary.bytes) as f64;
@@ -1141,8 +1149,9 @@ pub fn build_iso(
         let mut acc = crate::carver::block_phase(b as u32);
         for (i, s) in chunk.chunks_exact_mut(SECTOR_BYTES).enumerate() {
             let lba = (b * ECC_BLOCK_SECTORS + i) as u32;
-            // The file system and files are written over these afterwards.
-            if crate::iso9660::is_system_sector(lba, total) || lba < data_end {
+            // The file system and files are written over these afterwards; sectors past the
+            // preset's spiral range stay plain zero host data without extrapolating the spiral.
+            if crate::iso9660::is_system_sector(lba, total) || lba < data_end || lba >= model_sectors {
                 local[plain] += slots.len() as u64;
                 continue;
             }
@@ -1448,7 +1457,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("holo-design-sys-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let iso = dir.join("design.iso");
-        let sum = build_iso(&preset, cb, &solved, None, None, iso.to_str().unwrap(), &AtomicBool::new(false), &|_| {}).unwrap();
+        let sum = build_iso(&preset, total, cb, &solved, None, None, iso.to_str().unwrap(), &AtomicBool::new(false), &|_| {}).unwrap();
         assert_eq!(sum.total_sectors, total);
         let bytes = std::fs::read(&iso).unwrap();
         crate::iso9660::tests::assert_system_area(&bytes, crate::iso9660::HOLO_VOLUME, total);
@@ -1479,9 +1488,9 @@ mod tests {
         let song: Vec<u8> = (0..3_000_000u32).map(|i| (i * 7 % 251) as u8).collect();
         std::fs::write(src.join("第一首.mp3"), &song).unwrap();
         let area = DataArea { sources: vec![crate::datafs::DataSource { path: src.to_string_lossy().into() }], outer_mm: None };
-        let planned = data_area::plan(&area, &preset, crate::iso9660::HOLO_VOLUME).unwrap().unwrap();
+        let planned = data_area::plan(&area, &preset, total, crate::iso9660::HOLO_VOLUME).unwrap().unwrap();
         let iso = dir.join("design.iso");
-        build_iso(&preset, cb, &solved, None, Some(&planned), iso.to_str().unwrap(), &AtomicBool::new(false), &|_| {}).unwrap();
+        build_iso(&preset, total, cb, &solved, None, Some(&planned), iso.to_str().unwrap(), &AtomicBool::new(false), &|_| {}).unwrap();
         let bytes = std::fs::read(&iso).unwrap();
         let after = planned.end_sector as usize * SECTOR_BYTES;
         assert!(bytes[after..after + SECTOR_BYTES].iter().any(|&b| b != 0), "the picture must start right after the data");
@@ -1519,7 +1528,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("holo-design-ext-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let iso = dir.join("design-ext.iso");
-        let sum = build_iso(&preset, cb, &solved, None, None, iso.to_str().unwrap(), &AtomicBool::new(false), &|_| {}).unwrap();
+        let sum = build_iso(&preset, total, cb, &solved, None, None, iso.to_str().unwrap(), &AtomicBool::new(false), &|_| {}).unwrap();
         assert_eq!(sum.usage.len(), k);
         let sys_sectors = (crate::iso9660::SYSTEM_HEAD_SECTORS + crate::iso9660::SYSTEM_TAIL_SECTORS) as f64;
         let expected_extra = (total as f64 - sys_sectors) / total as f64;
@@ -1554,7 +1563,7 @@ mod tests {
 
         // Mismatched codebook vs solved option count must return an error rather than panic.
         let swatch = swatch_codebook(0.1333);
-        assert!(build_iso(&preset, &swatch, &solved, None, None, iso.to_str().unwrap(), &AtomicBool::new(false), &|_| {}).is_err());
+        assert!(build_iso(&preset, total, &swatch, &solved, None, None, iso.to_str().unwrap(), &AtomicBool::new(false), &|_| {}).is_err());
 
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -1832,6 +1841,54 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn build_iso_shorter_and_longer_than_preset() {
+        let shared = shared_codebook(0.1333);
+        let (cb, resp) = &*shared;
+        let model = 16 * 80;
+        let short = 16 * 70;
+        let long = 16 * 120;
+        let preset = DiscGeometryPreset { total_sectors: model, ..reference_preset() };
+        let grid = 16;
+        let k = resp.options;
+        let mut weights = vec![0.0f32; grid * grid * k];
+        for c in 0..grid * grid {
+            weights[c * k] = 1.0;
+        }
+        let solved = Solved { grid, options: k, weights, error: 0.0 };
+        let dir = std::env::temp_dir().join(format!("holo-design-len-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (full_p, short_p, long_p) = (dir.join("full.iso"), dir.join("short.iso"), dir.join("long.iso"));
+
+        build_iso(&preset, model, cb, &solved, None, None, full_p.to_str().unwrap(), &AtomicBool::new(false), &|_| {}).unwrap();
+        let s_short = build_iso(&preset, short, cb, &solved, None, None, short_p.to_str().unwrap(), &AtomicBool::new(false), &|_| {}).unwrap();
+        let s_long = build_iso(&preset, long, cb, &solved, None, None, long_p.to_str().unwrap(), &AtomicBool::new(false), &|_| {}).unwrap();
+        assert_eq!(s_short.total_sectors, short);
+        assert_eq!(s_long.total_sectors, long);
+        assert!(crate::drive::image_fits(s_short.total_sectors as u64, short as u64).is_ok());
+        assert!(crate::drive::image_fits(s_long.total_sectors as u64, long as u64).is_ok());
+
+        let full_b = std::fs::read(&full_p).unwrap();
+        let short_b = std::fs::read(&short_p).unwrap();
+        let long_b = std::fs::read(&long_p).unwrap();
+        crate::iso9660::tests::assert_system_area(&short_b, crate::iso9660::HOLO_VOLUME, short);
+        crate::iso9660::tests::assert_system_area(&long_b, crate::iso9660::HOLO_VOLUME, long);
+
+        let head = crate::iso9660::SYSTEM_HEAD_SECTORS;
+        let short_pic_end = short as usize - crate::iso9660::SYSTEM_TAIL_SECTORS;
+        assert_eq!(
+            &short_b[head * SECTOR_BYTES..short_pic_end * SECTOR_BYTES],
+            &full_b[head * SECTOR_BYTES..short_pic_end * SECTOR_BYTES],
+            "shorter holo image must keep the same picture bytes at every surviving LBA"
+        );
+        let long_tail_start = long as usize - crate::iso9660::SYSTEM_TAIL_SECTORS;
+        assert!(
+            long_b[model as usize * SECTOR_BYTES..long_tail_start * SECTOR_BYTES].iter().all(|&b| b == 0),
+            "sectors past preset N in holo image must be plain zero filler"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

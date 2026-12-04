@@ -417,7 +417,7 @@ mod tests {
         let f = Flat::load(s.flat.clone(), &scene, None).unwrap();
         let tone = crate::carver::Tone::from_duty(true, 0.65);
         let iso = d.join("f.iso");
-        design::build_iso(&preset, &shared.0, &s.solved, Some((&f, tone)), None, iso.to_str().unwrap(), &AtomicBool::new(false), &|_| {}).unwrap();
+        design::build_iso(&preset, total, &shared.0, &s.solved, Some((&f, tone)), None, iso.to_str().unwrap(), &AtomicBool::new(false), &|_| {}).unwrap();
         let bytes = std::fs::read(&iso).unwrap();
         // Undo the scrambler, and every run on a flat spot holds only the carve page's two bytes.
         let lut = crate::ecma267::build_scrambler_lut();
