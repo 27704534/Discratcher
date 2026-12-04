@@ -220,7 +220,6 @@ function burnCalibration() {
       return call('generate_calibration_iso', { outputPath, totalSectors: imageSectors.value })
     },
     family: () => madeFor,
-    autoClose: true,
     doneMessage: () => t('cal.measureDone'),
     after: [{ label: () => t('cal.waitStep'), estimate: () => 10, run: waitForDisc }, checkStep, measureStep],
   })
@@ -236,7 +235,7 @@ function measureCalibration() {
     steps[failedStep] === measureStep
       ? { label: () => t('cal.remeasure'), note: () => t('cal.remeasureNote'), run: measureCalibration }
       : { label: () => t('cal.reburn'), note: () => t('cal.reburnNote'), writes: true, run: burnCalibration }
-  p.open({ title: () => t('cal.title'), note: '', writes: false, autoClose: true, doneMessage: () => t('cal.measureDone'), redo, steps })
+  p.open({ title: () => t('cal.title'), note: '', writes: false, doneMessage: () => t('cal.measureDone'), redo, steps })
 }
 
 /** The one button: decided the same way as the line above it, from the disc as it is now. */
@@ -308,8 +307,6 @@ async function measure(step: StepContext) {
   s.presetId = preset.id
   await record({ ...about, status: 'success', message: '', rmsDeg: r.cubicRmsDeg, preset }, began)
   s.pendingCode = ''
-  // Nothing is offered for sharing yet: the parameters must first survive a real burn.
-  s.view = 'carve'
 }
 
 

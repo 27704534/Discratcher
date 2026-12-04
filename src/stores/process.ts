@@ -68,8 +68,6 @@ export interface ProcessRequest {
   /** Asked when 开始刻录 is pressed: the steps for the disc as it is then, not when the page opened. */
   restep?: () => Promise<Pick<ProcessRequest, 'steps' | 'writeStep'>>
   steps: ProcessStep[]
-  /** Leave the page by itself when finished, for work with a next step of its own. */
-  autoClose?: boolean
   doneMessage?: Text
   /** The downloaded calibration this job used; once done, the user is asked how accurate it was. */
   rateIssue?: string
@@ -97,7 +95,6 @@ export interface BurnPlan {
   fileName: string
   prepareLabel: Text
   prepare: (path: string, ctx: StepContext) => Promise<unknown>
-  autoClose?: boolean
   rateIssue?: string
   shareable?: DiscGeometryPreset
   onBurned?: () => void
@@ -284,7 +281,6 @@ export const useProcess = defineStore('process', () => {
       title: plan.title,
       note: plan.note,
       writes: true,
-      autoClose: plan.autoClose,
       doneMessage: plan.doneMessage ?? (() => t('process.burnDone')),
       onDone: plan.onDone,
       rateIssue: plan.rateIssue,
@@ -339,7 +335,6 @@ export const useProcess = defineStore('process', () => {
       if (req.writeStep != null) written.value = 1
       messageText.value = req.doneMessage ?? (() => t('process.finished'))
       // A job that ended while the user was elsewhere waits in the rail for them to look.
-      if (req.autoClose) close()
       burned.value = wrote
       if (burned.value) req.onBurned?.()
       req.onDone?.()
