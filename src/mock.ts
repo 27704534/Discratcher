@@ -143,7 +143,6 @@ export async function call(cmd: string, a: Record<string, any>): Promise<unknown
       return ({ none: 'none', cd: 'blank', blank: 'blank', mini: 'blank', written: 'calibration', rw: 'other' } as Record<string, string>)[media()] ?? 'none'
     case 'check_calibration_disc':
       return { sectors: media() === 'mini' ? 713936 : 2295104, foreign: false, unreadable: 0 }
-    case 'make_twist_chart': return '/Users/demo/twist-chart.png'
     case 'get_presets': return saved
     case 'save_preset': saved = [...saved.filter((p) => p.id !== a.preset.id), a.preset]; return null
     case 'delete_preset': saved = saved.filter((p) => p.id !== a.id); return null

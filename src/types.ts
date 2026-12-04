@@ -25,7 +25,7 @@ export interface DiscGeometryPreset {
   burnedAt?: string
   /** Left out for a DVD. */
   media?: 'dvd' | 'cd'
-  /** CD only: the drive's along-track constant, read off a burned twist chart. Unset until then. */
+  /** CD only: the drive's along-track constant, kept from presets that carry it. Unset until then. */
   alongTrackFrames?: number | null
   totalSectors: number; channelBitLengthNm: number; innerRadiusMm: number; outerRadiusMm: number
   pitchLinear: number; pitchQuadratic: number; pitchCubic: number; basePitchUm: number

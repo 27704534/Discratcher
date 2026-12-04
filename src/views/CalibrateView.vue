@@ -31,7 +31,6 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { call, CANCELLED, isMock, mockDev, on } from '../api'
 import { calibrationSeconds, CalibrationPlan, CD_MEASURE_FACTOR, isCd, REFERENCE_SHARE } from '../etaModel'
-import { twistOf } from '../twist'
 import { t } from '../i18n'
 import DrivePicker from '../components/DrivePicker.vue'
 import UiAdvanced from '../components/UiAdvanced.vue'
@@ -295,8 +294,6 @@ async function measure(step: StepContext) {
   const stamp = new Date().toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
   const preset: DiscGeometryPreset = {
     ...r.preset,
-    // What this drive's twist chart showed last time holds for every CD it reads.
-    ...(r.preset.media === 'cd' ? { alongTrackFrames: twistOf(about.driveModel) } : {}),
     id: `user-${Date.now()}`,
     mediaId: d.mediaId,
     stamperCode: s.pendingCode,

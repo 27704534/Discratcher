@@ -34,28 +34,9 @@
           </div>
         </section>
 
-        <div v-if="isCdPreset && s.preset?.alongTrackFrames == null" class="notice warn">
-          <UiIcon :path="mdiAlertOutline" />
-          <div class="grow">
-            {{ t('carve.twistNeeded') }}
-            <a role="button" tabindex="0" @click="loadTwistChart" @keydown.enter="loadTwistChart">{{ t('carve.twistLoad') }}</a>
-          </div>
-        </div>
-
-        <UiAdvanced v-if="isCdPreset || sel">
-          <section v-if="isCdPreset" class="section">
-            <div class="title row">
-              <span class="grow">{{ t('carve.twist') }}</span>
-              <a class="action-link" role="button" tabindex="0" @click="loadTwistChart" @keydown.enter="loadTwistChart">{{ t('carve.twistLoad') }}</a>
-            </div>
-            <UiSlider v-model="twist" :label="t('carve.twist')" :min="-60" :max="345" :step="1" :format="(v) => t('carve.twistUnit', { n: Math.round(v) })" />
-            <div class="small muted">{{ t('carve.twistHelp') }}</div>
-          </section>
-
-          <template v-if="sel">
-            <LayerPlace :layer="sel" @reset="resetLayer" />
-            <LayerLook :layer="sel" />
-          </template>
+        <UiAdvanced v-if="sel">
+          <LayerPlace :layer="sel" @reset="resetLayer" />
+          <LayerLook :layer="sel" />
         </UiAdvanced>
       </div>
 
@@ -101,7 +82,6 @@ import UiAdvanced from '../components/UiAdvanced.vue'
 import UiButton from '../components/UiButton.vue'
 import UiDialog from '../components/UiDialog.vue'
 import UiIcon from '../components/UiIcon.vue'
-import UiSlider from '../components/UiSlider.vue'
 import { discSectorsFor } from '../disc'
 import { CARVE_FIT } from '../discLook'
 import { COMPOSE_SECONDS, isCd } from '../etaModel'
@@ -109,7 +89,6 @@ import { physicalOuterMm } from '../holo/constants'
 import { t } from '../i18n'
 import { issueOf } from '../catalog'
 import { notifyError, notifySuccess } from '../notices'
-import { rememberTwist } from '../twist'
 import { layerBox, resetPlacement } from '../layers'
 import { fileName, useComposition } from '../stores/composition'
 import { useProcess, type StepContext } from '../stores/process'
@@ -131,41 +110,6 @@ function resetLayer() {
   const l = sel.value
   if (!l) return
   resetPlacement(l, comp.layers[0] === l)
-}
-
-// ---- CD twist: one number per drive, read off a burned chart ----
-const isCdPreset = computed(() => s.preset?.media === 'cd')
-let twistTimer: ReturnType<typeof setTimeout> | undefined
-const twist = computed({
-  get: () => s.preset?.alongTrackFrames ?? 0,
-  set: (frames) => {
-    const preset = s.preset
-    if (!preset) return
-    preset.alongTrackFrames = frames
-    clearTimeout(twistTimer)
-    twistTimer = setTimeout(async () => {
-      try {
-        await call('save_preset', { preset })
-        rememberTwist(preset.driveModel, frames)
-      } catch (e) {
-        notifyError(String(e))
-      }
-    }, 400)
-  },
-})
-/** Puts the chart on the disc as the only picture, filling it: its lines are drawn for the whole radius. */
-function loadTwistChart() {
-  guard(async () => {
-    try {
-      const path = await call<string>('make_twist_chart', { preset: s.preset })
-      comp.clear()
-      await comp.add(path)
-      const l = comp.layers[0]
-      if (l) Object.assign(l, { name: t('carve.twistChart'), x: 0, y: 0, size: 1, rotationDeg: 0, invert: false, contrast: 0, brightness: 0, pixelated: false, repeat: false, ring: false })
-    } catch (e) {
-      notifyError(String(e))
-    }
-  })
 }
 
 async function choose() {

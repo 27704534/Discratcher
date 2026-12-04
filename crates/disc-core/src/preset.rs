@@ -26,7 +26,7 @@ pub struct DiscGeometryPreset {
     /// end point, and that constant cannot be told from a slightly different inner radius
     /// by timing (disc-probe, `docs/research/CD_GEOMETRY_INVESTIGATION.md`). Carving a
     /// picture with the wrong value twists it by about 0.21 degrees per frame between the
-    /// inner and outer edge. Found once per drive with the twist chart; None until then.
+    /// inner and outer edge. Kept from presets that carry it; None until then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub along_track_frames: Option<f64>,
     pub total_sectors: u32,

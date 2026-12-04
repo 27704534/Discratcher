@@ -103,7 +103,7 @@ The app looks for a new version at startup, or you can use Help → Check for up
 | DVD+R | Tested (VR5F16-01294) |
 | DVD+RW | Tested (Unis, MKM A02, 14AA0412): a written disc is quick-erased before the burn |
 | DVD-RW | Should work, unverified |
-| CD-R | Tested: the pattern shows but is faint, possibly down to the discs used. Each drive needs one extra twist chart burned the first time |
+| CD-R | Tested: the pattern shows but is faint, possibly down to the discs used |
 | CD-RW | Not supported: burns were unreliable in testing |
 | Blu-ray, DVD-RAM, dual-layer DVD | Not supported |
 

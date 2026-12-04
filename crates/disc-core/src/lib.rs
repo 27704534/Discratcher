@@ -15,7 +15,6 @@ pub mod preset;
 pub mod preview;
 pub mod rng;
 pub mod spiral;
-pub mod twist;
 
 /// The sibling discprobe checkout holds the real burned-image and real-run oracles.
 /// Those tests skip themselves when it is not on this machine; the home directory is

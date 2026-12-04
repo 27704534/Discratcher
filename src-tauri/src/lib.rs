@@ -479,22 +479,6 @@ async fn open_composition(app: AppHandle, path: String) -> Result<Vec<serde_json
     .await
 }
 
-/// Draws the twist chart for a CD calibration and returns the picture's path, to be
-/// carved like any other picture. See `disc_core::twist`.
-#[tauri::command]
-async fn make_twist_chart(app: AppHandle, preset: DiscGeometryPreset) -> Result<String, String> {
-    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("images");
-    blocking(move || {
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        // Named by what it was drawn against: a new value draws a new chart.
-        let id: String = preset.id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
-        let path = dir.join(format!("twist-chart-{id}-{}.png", preset.along_track_frames.unwrap_or(0.0).round()));
-        disc_core::twist::write_chart(&preset, &path)?;
-        Ok(path.to_string_lossy().into_owned())
-    })
-    .await
-}
-
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct BuiltIso {
@@ -914,7 +898,6 @@ pub fn run() {
             save_composition,
             open_composition,
             build_carved_iso,
-            make_twist_chart,
             burn_iso_to_drive,
             holo_load_mesh,
             holo_scene_weights,
