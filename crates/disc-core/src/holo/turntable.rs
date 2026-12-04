@@ -36,12 +36,13 @@ pub const HEAD_HALF_SPAN_MM: f64 = 40.0;
 /// Half of standard adult interpupillary distance (64 mm, Dodgson 2004), mm.
 pub(crate) const EYE_HALF_MM: f64 = 32.0;
 /// Colour weight for the legacy colour-cell solver, holding greys neutral even past local white headroom.
+#[cfg(test)]
 pub const PICTURE_CHROMA: f64 = 9.0;
 /// Legacy colour-cell solver: a cell this much brighter than asked is solved again with brightness held.
-#[allow(dead_code)]
+#[cfg(test)]
 const PICTURE_OVERBRIGHT: f64 = 1.2;
 /// Legacy colour-cell solver: how hard brightness is held on re-solve.
-#[allow(dead_code)]
+#[cfg(test)]
 pub(crate) const PICTURE_HOLD: f64 = 6.0;
 /// Symmetric tilt spread (degrees) for the robust colour-cell pose set.
 /// Chosen by bench sweep over {0.5, 1.0, 1.5, 2.0} deg and off-design weights {0.05..0.50}:
@@ -553,7 +554,7 @@ pub fn spin_angle(x: f64, y: f64, look: f64) -> f64 {
 
 /// Legacy single-pose linear-RGB colour-cell solver. Kept unchanged so we can burn an old-vs-new
 /// comparison disc; remove once the comparison disc confirms the new solver.
-#[allow(dead_code)]
+#[cfg(test)]
 pub(crate) fn solve_colour_cell_legacy(x: f64, y: f64, rgb: [f32; 3], exposure: f64, hold: f64, (eye, lamp): (V3, V3), resp: &Responses) -> Vec<f32> {
     let k = resp.options;
     let plain = k - 1;
@@ -872,7 +873,7 @@ pub(crate) fn solve_colour_cell_legacy_padded(
 /// Where two things want the same cell, the later position wins, and within a position the one
 /// higher in its list; a group of models stands where its top member does.
 pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, preset: &DiscGeometryPreset) -> Result<Solution, String> {
-    solve_inner(scene, opts, cb, resp, preset, None)
+    solve_inner(scene, opts, cb, resp, preset, None, None)
 }
 
 /// Test-only entry point identical to [`solve`] except that any colour picture whose `id` is in
@@ -888,7 +889,22 @@ pub(crate) fn solve_with_legacy_pictures(
     preset: &DiscGeometryPreset,
     legacy_picture_ids: &[&str],
 ) -> Result<Solution, String> {
-    solve_inner(scene, opts, cb, resp, preset, Some(legacy_picture_ids))
+    solve_inner(scene, opts, cb, resp, preset, Some(legacy_picture_ids), None)
+}
+
+/// Test-only entry point identical to [`solve`] except that the background entry index is
+/// supplied explicitly (so a reconstructed pre-branch codebook with `[0xA7]` as background can
+/// be solved through the exact production pipeline without touching the shared patch cache).
+#[cfg(test)]
+pub(crate) fn solve_with_background(
+    scene: &Scene,
+    opts: &Options,
+    cb: &Codebook,
+    resp: &Responses,
+    preset: &DiscGeometryPreset,
+    bg_override: usize,
+) -> Result<Solution, String> {
+    solve_inner(scene, opts, cb, resp, preset, None, Some(bg_override))
 }
 
 fn solve_inner(
@@ -898,6 +914,7 @@ fn solve_inner(
     resp: &Responses,
     preset: &DiscGeometryPreset,
     legacy_picture_ids: Option<&[&str]>,
+    bg_override: Option<usize>,
 ) -> Result<Solution, String> {
     let _ = legacy_picture_ids;
     const KEEP: usize = 16;
@@ -919,7 +936,10 @@ fn solve_inner(
         return Err("场景中没有可见模型".into());
     }
     let (n, k) = (opts.grid, resp.options);
-    let bg = design::background_entry(cb).ok_or("码本里没有背景序列")?;
+    let bg = match bg_override {
+        Some(b) => b,
+        None => design::background_entry(cb).ok_or("码本里没有背景序列")?,
+    };
     let mut patches = Vec::with_capacity(groups.len());
     for g in &groups {
         let pos = &positions[g.at];
@@ -934,16 +954,22 @@ fn solve_inner(
             .collect();
         let p_opts = position_options(pos, g.mode, &opts);
         let key = serde_json::to_string(&(pos.phi_deg, g.mode, g.shape, &same, lamp, &p_opts, preset)).map_err(|e| e.to_string())?;
-        let held = CACHE.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|c| c.0 == key).map(|c| c.1.clone());
+        let held = if bg_override.is_some() {
+            None
+        } else {
+            CACHE.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|c| c.0 == key).map(|c| c.1.clone())
+        };
         let patch = match held {
             Some(p) => p,
             None => {
                 let p = Arc::new(solve_position(pos, g.mode, g.shape, &g.objects, lamp, &p_opts, resp, preset)?);
-                let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-                if cache.len() >= KEEP {
-                    cache.remove(0);
+                if bg_override.is_none() {
+                    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+                    if cache.len() >= KEEP {
+                        cache.remove(0);
+                    }
+                    cache.push((key, p.clone()));
                 }
-                cache.push((key, p.clone()));
                 p
             }
         };

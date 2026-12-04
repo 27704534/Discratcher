@@ -699,10 +699,19 @@ fn load_ab_preset() -> (crate::preset::DiscGeometryPreset, bool) {
 
 /// Build the 2x2 square composite test picture for the A/B comparison disc:
 /// top-left = `colorchecker_24`, top-right = `skin_tone_ramp`,
-/// bottom-left = `hue_wheel`, bottom-right = `grey_ramp`, separated by thin black gutters.
-fn build_ab_composite(size: u32) -> RgbaImage {
-    let gutter: u32 = 8;
-    let quad = (size - 3 * gutter) / 2;
+/// bottom-left = `hue_wheel`, bottom-right = `grey_ramp`, separated by thin black gutters,
+/// plus a top black gutter band whose top-left corner holds `marker_blocks` (1 = old/legacy,
+/// 2 = new) plain-white square orientation blocks large enough (~2.4 mm) to read by eye on a
+/// burned disc.
+fn build_ab_composite(size: u32, marker_blocks: u32) -> RgbaImage {
+    let gutter: u32 = (size / 64).max(4);
+    let block: u32 = (size * 52 / 512).max(8);
+    let block_gap: u32 = (size * 28 / 512).max(4);
+    let band_gap: u32 = gutter * 2;
+    let top_band: u32 = gutter + block + band_gap;
+    let quad = (size - top_band - 2 * gutter) / 2;
+    let side = (size - (2 * quad + gutter)) / 2;
+
     let tl = testchart::colorchecker_24(quad);
     let tr = testchart::skin_tone_ramp(quad);
     let bl = testchart::hue_wheel(quad);
@@ -710,15 +719,27 @@ fn build_ab_composite(size: u32) -> RgbaImage {
 
     let mut out = RgbaImage::from_pixel(size, size, Rgba([0, 0, 0, 255]));
     let placements = [
-        (&tl, gutter, gutter),
-        (&tr, gutter * 2 + quad, gutter),
-        (&bl, gutter, gutter * 2 + quad),
-        (&br, gutter * 2 + quad, gutter * 2 + quad),
+        (&tl, side, top_band),
+        (&tr, side + quad + gutter, top_band),
+        (&bl, side, top_band + quad + gutter),
+        (&br, side + quad + gutter, top_band + quad + gutter),
     ];
     for (src, ox, oy) in placements {
         for y in 0..quad {
             for x in 0..quad {
                 out.put_pixel(ox + x, oy + y, *src.get_pixel(x, y));
+            }
+        }
+    }
+
+    // Plain white orientation blocks in the top-left gutter corner (1 = old, 2 = new).
+    let white = Rgba([255, 255, 255, 255]);
+    for b in 0..marker_blocks {
+        let bx = side + b * (block + block_gap);
+        let by = gutter;
+        for y in by..(by + block).min(size) {
+            for x in bx..(bx + block).min(size) {
+                out.put_pixel(x, y, white);
             }
         }
     }
@@ -795,11 +816,13 @@ fn blit_square_tile(sheet: &mut RgbaImage, tile: &[[u8; 3]], grid: u32, scale: u
 
 /// Build a burnable A/B comparison DVD-R ISO plus target and simulated preview PNGs.
 ///
-/// Places the same 2x2 composite test picture twice, 180 degrees apart on the disc:
-/// - Position A (turn 0 deg, 12 o'clock on the disc): legacy single-pose linear-RGB solver
-///   restricted to the pre-rewrite codebook (swatch + periodic motifs + plain).
-/// - Position B (turn 180 deg, 6 o'clock on the disc): production multi-pose Oklab solver
-///   with the full production codebook (including low-frequency carriers and dark entries).
+/// Places the 2x2 composite test picture twice, 180 degrees apart on the disc, with a
+/// plain-white orientation marker in the top-left gutter corner so the two halves can be told
+/// apart in the hand (one white block = old, two = new):
+/// - Position A (turn 0 deg, 12 o'clock on the disc, one white block): legacy single-pose
+///   linear-RGB solver restricted to the pre-rewrite codebook (swatch + periodic motifs + plain).
+/// - Position B (turn 180 deg, 6 o'clock on the disc, two white blocks): production multi-pose
+///   Oklab solver with the full production codebook (including low-frequency carriers and dark entries).
 ///
 /// Run with:
 /// `cargo test -p disc-core --release colour_ab_disc -- --ignored --nocapture`
@@ -852,10 +875,14 @@ fn colour_ab_disc() {
         );
     }
 
-    // 1. Build and save the composite target PNG (512 x 512 px).
-    let target_img = build_ab_composite(testchart::DEFAULT_SIZE);
-    let target_path = out_dir.join("ab_target.png");
-    save_png(&target_img, &target_path).expect("save ab_target.png");
+    // 1. Build and save the two composite target PNGs (512 x 512 px):
+    // one white block in the top-left gutter corner = old (legacy), two = new.
+    let target_legacy = build_ab_composite(testchart::DEFAULT_SIZE, 1);
+    let target_new = build_ab_composite(testchart::DEFAULT_SIZE, 2);
+    let target_legacy_path = out_dir.join("ab_target_legacy.png");
+    let target_new_path = out_dir.join("ab_target_new.png");
+    save_png(&target_legacy, &target_legacy_path).expect("save ab_target_legacy.png");
+    save_png(&target_new, &target_new_path).expect("save ab_target_new.png");
 
     // 2. Choose picture size and radial placement inside the 12 o'clock sweet spot.
     // The DVD data ring spans [inner_radius_mm, outer_radius_mm] (~[24.17, 57.88] mm, width 33.7 mm).
@@ -891,22 +918,22 @@ fn colour_ab_disc() {
 
     // 3. Construct a real model3d::Scene with two positions 180 deg apart.
     let across = 2.0 * preset.outer_radius_mm;
-    let layer = Layer {
-        path: target_path.to_string_lossy().into_owned(),
-        x: 0.0,
-        y: -ring_mid_mm / across,
-        size: pic_size_mm / across,
-        ..Layer::plain()
-    };
-    let make_pic = |id: &str, name: &str| {
+    let make_pic = |id: &str, name: &str, img: &RgbaImage, path: &Path| {
+        let layer = Layer {
+            path: path.to_string_lossy().into_owned(),
+            x: 0.0,
+            y: -ring_mid_mm / across,
+            size: pic_size_mm / across,
+            ..Layer::plain()
+        };
         Item::Picture(SceneImage {
             id: id.into(),
             name: name.into(),
-            width: target_img.width(),
-            height: target_img.height(),
+            width: img.width(),
+            height: img.height(),
             colour: true,
             exposure: None,
-            layer: layer.clone(),
+            layer,
         })
     };
     let pos_a = Position {
@@ -916,7 +943,7 @@ fn colour_ab_disc() {
         crops: vec![],
         neutral: None,
         spin: false,
-        items: vec![make_pic("ab-legacy", "Legacy A/B composite")],
+        items: vec![make_pic("ab-legacy", "Legacy A/B composite", &target_legacy, &target_legacy_path)],
     };
     let pos_b = Position {
         id: "pos-b-new".into(),
@@ -925,7 +952,7 @@ fn colour_ab_disc() {
         crops: vec![],
         neutral: None,
         spin: false,
-        items: vec![make_pic("ab-new", "New A/B composite")],
+        items: vec![make_pic("ab-new", "New A/B composite", &target_new, &target_new_path)],
     };
     let scene = Scene::of(vec![pos_a, pos_b]);
 
@@ -945,19 +972,10 @@ fn colour_ab_disc() {
     let preview_grid: usize = 128;
     let preview_scale: u32 = 2;
     let preview_pad: u32 = 4;
-    let target_grid = sample_chart_grid(&target_img, preview_grid);
-    let target_oklab: Vec<[f64; 3]> = target_grid
-        .iter()
-        .map(|p| {
-            linear_srgb_to_oklab([
-                srgb_u8_to_linear(p[0]),
-                srgb_u8_to_linear(p[1]),
-                srgb_u8_to_linear(p[2]),
-            ])
-        })
-        .collect();
-
-    let rows_spec = [("legacy (Pos A, turn 0)", 0.0f64), ("new    (Pos B, turn 180)", 180.0f64)];
+    let rows_spec: [(&str, f64, &RgbaImage); 2] = [
+        ("legacy (Pos A, turn 0,   1 block)", 0.0f64, &target_legacy),
+        ("new    (Pos B, turn 180, 2 blocks)", 180.0f64, &target_new),
+    ];
     let tile_px = preview_grid as u32 * preview_scale;
     let cols = 1 + preview_tilts.len() as u32;
     let sheet_w = cols * tile_px + (cols + 1) * preview_pad;
@@ -965,7 +983,18 @@ fn colour_ab_disc() {
     let mut preview_sheet = RgbaImage::from_pixel(sheet_w, sheet_h, Rgba([32, 32, 32, 255]));
 
     println!("Simulated A/B preview Oklab dE (mean / p90) at tilts -2, 0, +2 deg:");
-    for (ri, (label, phi_deg)) in rows_spec.iter().enumerate() {
+    for (ri, (label, phi_deg, target_img)) in rows_spec.iter().enumerate() {
+        let target_grid = sample_chart_grid(target_img, preview_grid);
+        let target_oklab: Vec<[f64; 3]> = target_grid
+            .iter()
+            .map(|p| {
+                linear_srgb_to_oklab([
+                    srgb_u8_to_linear(p[0]),
+                    srgb_u8_to_linear(p[1]),
+                    srgb_u8_to_linear(p[2]),
+                ])
+            })
+            .collect();
         let oy = preview_pad + ri as u32 * (tile_px + preview_pad);
         blit_square_tile(&mut preview_sheet, &target_grid, preview_grid as u32, preview_scale, preview_pad, oy);
         let mut metrics = Vec::with_capacity(preview_tilts.len());
@@ -1099,25 +1128,32 @@ fn colour_ab_disc() {
     let verify_secs = t_verify.elapsed().as_secs_f64();
     let total_secs = t_total.elapsed().as_secs_f64();
 
+    let marker_block_mm = pic_size_mm * 52.0 / 512.0;
+    let marker_gap_mm = pic_size_mm * 28.0 / 512.0;
     println!();
     println!("A/B comparison disc ready:");
     println!("  ISO:     {} ({} bytes, {:.2} GiB)", iso_path.display(), iso_size, iso_size as f64 / (1024.0 * 1024.0 * 1024.0));
-    println!("  Target:  {}", target_path.display());
-    println!("  Preview: {} (rows: top=legacy Pos A, bottom=new Pos B; cols: target, -2, 0, +2 deg)", preview_path.display());
+    println!("  Targets: {} (old, 1 block), {} (new, 2 blocks)", target_legacy_path.display(), target_new_path.display());
+    println!("  Preview: {} (rows: top=legacy Pos A [1 block], bottom=new Pos B [2 blocks]; cols: target, -2, 0, +2 deg)", preview_path.display());
     println!(
         "  Picture: {:.1} x {:.1} mm square centred at r={:.2} mm (inner edge {:.2} mm, outer corner {:.2} mm, max clock angle +-{:.1} deg)",
         pic_size_mm, pic_size_mm, ring_mid_mm, inner_edge_mm, outer_corner_mm, max_clock_deg
     );
-    println!("  Halves:");
-    println!("    Position A (turn   0 deg, 12 o'clock on disc) = LEGACY (old single-pose linear-RGB solver + pre-rewrite codebook)");
-    println!("    Position B (turn 180 deg,  6 o'clock on disc) = NEW    (robust multi-pose Oklab solver + production codebook)");
+    println!(
+        "  Marker:  top-left gutter corner, {:.2} x {:.2} mm plain-white block(s) ({:.2} mm gap); one white block = old, two = new",
+        marker_block_mm, marker_block_mm, marker_gap_mm
+    );
+    println!("  Halves (one white block = old, two = new):");
+    println!("    Position A (turn   0 deg, 12 o'clock on disc, 1 white block)  = LEGACY (old single-pose linear-RGB solver + pre-rewrite codebook)");
+    println!("    Position B (turn 180 deg,  6 o'clock on disc, 2 white blocks) = NEW    (robust multi-pose Oklab solver + production codebook)");
     println!("  How to view:");
     println!(
         "    Place a point lamp at {:?} mm (15 cm right, 40 cm above disc centre) and look from [0, 0, {:.0}] mm.",
         LAMP_MM, opts.distance_mm
     );
-    println!("    Inspect Position A upright at 12 o'clock (try gentle +-2 deg left/right tilts),");
-    println!("    then rotate the disc 180 degrees to bring Position B to 12 o'clock under the exact same lamp/eye setup and compare.");
+    println!("    Tell the halves apart by the top-left gutter corner: one white block = old, two = new.");
+    println!("    Inspect one half upright at 12 o'clock (try gentle +-2 deg left/right tilts),");
+    println!("    then rotate the disc 180 degrees to bring the other half to 12 o'clock under the exact same lamp/eye setup and compare.");
     println!(
         "  Verified: ISO 9660 system area plain & readable; choice-free re-encode OK on {} Pos A frames (0 new entries) and {} Pos B frames ({} new-entry frames).",
         checked_a, checked_b, new_entries_used_in_b

@@ -26,3 +26,5 @@ mod color_study;
 mod colour_quality_study;
 #[cfg(test)]
 mod colour_bench;
+#[cfg(test)]
+mod regression_check;
