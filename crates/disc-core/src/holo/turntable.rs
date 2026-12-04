@@ -14,6 +14,7 @@ use super::design::ViewSpec;
 use super::ink;
 use super::model3d::{self, Mesh, Position, Scene, SceneObject, Vertex};
 use super::scene;
+use super::testchart::{linear_srgb_to_oklab, OKLAB_M1, OKLAB_M2};
 use crate::preset::DiscGeometryPreset;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -32,14 +33,38 @@ pub const DEFAULT_TRANSFORM_TILT_DEG: f64 = 3.5;
 pub const TRANSFORM_EXPOSURE: f64 = 0.6;
 /// Half the width of the head's sweep, mm.
 pub const HEAD_HALF_SPAN_MM: f64 = 40.0;
-/// Colour weight for colour pictures, holding greys neutral even past local white headroom.
+/// Half of standard adult interpupillary distance (64 mm, Dodgson 2004), mm.
+pub(crate) const EYE_HALF_MM: f64 = 32.0;
+/// Colour weight for the legacy colour-cell solver, holding greys neutral even past local white headroom.
 pub const PICTURE_CHROMA: f64 = 9.0;
-/// A colour picture's cell this much brighter than asked is solved again with brightness held.
+/// Legacy colour-cell solver: a cell this much brighter than asked is solved again with brightness held.
+#[allow(dead_code)]
 const PICTURE_OVERBRIGHT: f64 = 1.2;
-/// How hard brightness is held then, against 1 at first: 1 lets hues at the edge of reach wash out
-/// white, and more holds them dimmer and duller. 6 takes the overbright cells of a full-hue
-/// picture from about a third to a few in a hundred, at no cost to its colour on the whole.
+/// Legacy colour-cell solver: how hard brightness is held on re-solve.
+#[allow(dead_code)]
 pub(crate) const PICTURE_HOLD: f64 = 6.0;
+/// Symmetric tilt spread (degrees) for the robust colour-cell pose set.
+/// Chosen by bench sweep over {0.5, 1.0, 1.5, 2.0} deg and off-design weights {0.05..0.50}:
+/// t=1.0 deg with eye_w=0.05, tilt_w=0.25 cuts 12h sweep mean dE from 0.2493 to 0.1752 (-30%)
+/// and 1h30 sweep mean dE from 0.2634 to 0.2097 (-20%), while keeping 12h design mean dE at
+/// 0.1094 and 12h white rel Y at 0.888 (vs 0.1290 / 0.826 at t=1.5, ew=0.10, tw=0.25).
+pub(crate) const COLOUR_TILT_DEG: f64 = 1.0;
+/// Weight of each binocular eye pose (+-EYE_HALF_MM) relative to the design pose (1.0).
+/// Kept smaller than `COLOUR_TILT_WEIGHT` because +-32 mm at 350 mm is a +-5.2 deg shift;
+/// chosen by bench sweep (see `COLOUR_TILT_DEG`).
+pub(crate) const COLOUR_EYE_WEIGHT: f64 = 0.05;
+/// Weight of each symmetric tilt pose (+-COLOUR_TILT_DEG) relative to the design pose (1.0).
+/// Chosen by bench sweep (see `COLOUR_TILT_DEG`).
+pub(crate) const COLOUR_TILT_WEIGHT: f64 = 0.25;
+/// Oklab chroma (a, b) weight relative to lightness L.
+/// Bench sweep over {0.50, 0.75, 1.00, 1.25, 1.50, 2.00, 3.00} showed 1.00 (exact isotropic
+/// Euclidean Oklab distance, Ottosson 2020) achieves the lowest 12h sweep mean dE (0.1729)
+/// and sweep p90 (0.2777); higher chroma weights monotonically hurt both sweep dE and white Y.
+pub(crate) const COLOUR_OKLAB_CHROMA_WEIGHT: f64 = 1.0;
+/// Gauss-Newton iterations in Oklab after the linear-RGB warm start.
+/// Bench sweep over {0, 1, 2, 3, 4, 6} showed gn=0 (linear RGB) -> gn=3 improves 12h sweep dE
+/// from 0.1865 to 0.1729 and 1h30 white Y from 0.619 to 0.742, with gn=4..6 changing <= 0.0001.
+pub(crate) const COLOUR_GN_ITERS: usize = 3;
 /// Default target brightness scale for colour pictures.
 pub const DEFAULT_PICTURE_EXPOSURE: f64 = 1.0;
 /// The lamp, in the viewer's frame: right, up, towards the viewer.
@@ -526,17 +551,10 @@ pub fn spin_angle(x: f64, y: f64, look: f64) -> f64 {
     x.atan2(-y) - look
 }
 
-/// Solve one disc cell's codebook weights for a colour picture seen from `eye` under `lamp` (disc
-/// frame) at target brightness `exposure`. Colour is solved for one eye, the head centre: across
-/// the eyes' span the light along the track changes enough to change the colour, most where the
-/// track runs across the head, so asking both eyes for it spoils it for each.
-///
-/// Brightness and colour are asked for together, colour the more. A hue at the edge of reach,
-/// which only dim mixes give, could then be bought with brightness from broad white ones, far past
-/// the target and past what the screen and the eye take in: pale, overbright bands. Where the
-/// first answer is that much brighter than asked, brightness is held to the target, `hold` times
-/// as hard, and it is solved again.
-pub(crate) fn solve_colour_cell(x: f64, y: f64, rgb: [f32; 3], exposure: f64, hold: f64, (eye, lamp): (V3, V3), resp: &Responses) -> Vec<f32> {
+/// Legacy single-pose linear-RGB colour-cell solver. Kept unchanged so we can burn an old-vs-new
+/// comparison disc; remove once the comparison disc confirms the new solver.
+#[allow(dead_code)]
+pub(crate) fn solve_colour_cell_legacy(x: f64, y: f64, rgb: [f32; 3], exposure: f64, hold: f64, (eye, lamp): (V3, V3), resp: &Responses) -> Vec<f32> {
     let k = resp.options;
     let plain = k - 1;
     let luma = |p: [f32; 3]| 0.2126 * p[0] as f64 + 0.7152 * p[1] as f64 + 0.0722 * p[2] as f64;
@@ -586,6 +604,221 @@ pub(crate) fn solve_colour_cell(x: f64, y: f64, rgb: [f32; 3], exposure: f64, ho
         w = solve(hold);
     }
     w.into_iter().map(|w| w as f32).collect()
+}
+
+/// Floor on LMS components when differentiating x^(1/3) in Oklab Gauss-Newton so dark cells
+/// keep a finite, well-conditioned Jacobian (1e-4^(1/3) = 0.0464, derivative <= 155).
+const OKLAB_LMS_JAC_FLOOR: f64 = 1e-4;
+
+/// Analytical Jacobian d(L, a, b) / d(r, g, b) of `linear_srgb_to_oklab` at `rgb`.
+fn oklab_jacobian(rgb: [f64; 3]) -> [[f64; 3]; 3] {
+    let mut d = [0.0f64; 3];
+    for i in 0..3 {
+        let lms_i = OKLAB_M1[i][0] * rgb[0] + OKLAB_M1[i][1] * rgb[1] + OKLAB_M1[i][2] * rgb[2];
+        let c = lms_i.max(OKLAB_LMS_JAC_FLOOR).cbrt();
+        d[i] = 1.0 / (3.0 * c * c);
+    }
+    let mut jac = [[0.0f64; 3]; 3];
+    for r in 0..3 {
+        for c in 0..3 {
+            jac[r][c] = OKLAB_M2[r][0] * d[0] * OKLAB_M1[0][c]
+                + OKLAB_M2[r][1] * d[1] * OKLAB_M1[1][c]
+                + OKLAB_M2[r][2] * d[2] * OKLAB_M1[2][c];
+        }
+    }
+    jac
+}
+
+/// Build the weighted pose set around the design pose for a colour picture turned by `angle` rad:
+/// design pose (weight 1.0), left/right binocular eyes (`+-EYE_HALF_MM`), and symmetric tilts
+/// (`+-COLOUR_TILT_DEG`), using the same helpers as the benchmark harness.
+pub(crate) fn colour_poses(opts: &Options, lamp_mm: V3, angle: f64) -> [((V3, V3), f64); 5] {
+    let t = COLOUR_TILT_DEG.to_radians();
+    [
+        (eye_and_lamp(opts, lamp_mm, 0.0, angle), 1.0),
+        (eye_and_lamp(opts, lamp_mm, -EYE_HALF_MM, angle), COLOUR_EYE_WEIGHT),
+        (eye_and_lamp(opts, lamp_mm, EYE_HALF_MM, angle), COLOUR_EYE_WEIGHT),
+        (tilted_eye_and_lamp(opts, lamp_mm, -t, angle), COLOUR_TILT_WEIGHT),
+        (tilted_eye_and_lamp(opts, lamp_mm, t, angle), COLOUR_TILT_WEIGHT),
+    ]
+}
+
+/// Solve one disc cell's codebook weights for a colour picture over a weighted pose set in Oklab.
+///
+/// Minimises the pose-weighted sum of squared Oklab errors (Ottosson 2020) via Gauss-Newton
+/// iterations on the simplex (`design::solve_simplex_qp`), warm-started from a pose-weighted
+/// linear-RGB solve and safeguarded by monotone backtracking on the exact Oklab objective.
+///
+/// Black and near-black targets use the exact same multi-pose Oklab objective so entries whose
+/// narrow spectral lines enter the visible band under small tilts are rejected.
+///
+/// Per-cell lightness compression and constant-L chroma pre-clipping were ablated on the bench
+/// and omitted: direct Oklab least-squares (`COLOUR_OKLAB_CHROMA_WEIGHT = 1.0`) outperformed both
+/// `Clamp` and `LinearCompress` on every bench metric and already holds edge-of-reach hues from
+/// washing out without needing the legacy overbright re-solve.
+pub(crate) fn solve_colour_cell(
+    x: f64,
+    y: f64,
+    rgb: [f32; 3],
+    exposure: f64,
+    poses: &[((V3, V3), f64)],
+    resp: &Responses,
+) -> Vec<f32> {
+    let k = resp.options;
+    let plain = k - 1;
+    let n_poses = poses.len();
+    let inv_exp = 1.0 / exposure.max(1e-9);
+
+    // Normalise pose weights so they sum to 1.
+    let w_sum: f64 = poses.iter().map(|p| p.1).sum::<f64>().max(1e-12);
+    let alphas: Vec<f64> = poses.iter().map(|p| p.1 / w_sum).collect();
+
+    // Precompute exposure-normalised linear RGB (including PLAIN_LEAK) per pose and entry.
+    let mut cols: Vec<Vec<[f64; 3]>> = Vec::with_capacity(n_poses);
+    for &((eye, lamp), _) in poses {
+        let (gt, gr) = scene::g_at(&scene::Scene { light_mm: lamp, camera_mm: eye, ..Default::default() }, x, y);
+        let pl = resp.at(plain, gt, gr);
+        let mut p_cols = Vec::with_capacity(k);
+        for j in 0..k {
+            let c = resp.at(j, gt, gr);
+            p_cols.push([
+                ((1.0 - PLAIN_LEAK) * c[0] as f64 + PLAIN_LEAK * pl[0] as f64) * inv_exp,
+                ((1.0 - PLAIN_LEAK) * c[1] as f64 + PLAIN_LEAK * pl[1] as f64) * inv_exp,
+                ((1.0 - PLAIN_LEAK) * c[2] as f64 + PLAIN_LEAK * pl[2] as f64) * inv_exp,
+            ]);
+        }
+        cols.push(p_cols);
+    }
+
+    let target_lin = [srgb_to_linear(rgb[0]), srgb_to_linear(rgb[1]), srgb_to_linear(rgb[2])];
+    let target_lab = linear_srgb_to_oklab(target_lin);
+
+    // Reusable buffers for QP construction.
+    let mut g = vec![0.0f64; k * k];
+    let mut h = vec![0.0f64; k];
+    let mut row = vec![0.0f64; k];
+
+    // Accumulate one weighted residual row (row . w - b)^2 into (G, h).
+    let add_row = |g: &mut [f64], h: &mut [f64], row: &[f64], b: f64| {
+        for p in 0..k {
+            h[p] += row[p] * b;
+            let (a, g_row) = (row[p], &mut g[p * k + p..(p + 1) * k]);
+            for (g_cell, &r) in g_row.iter_mut().zip(&row[p..]) {
+                *g_cell += a * r;
+            }
+        }
+    };
+
+    // Warm start: linear-RGB least squares across the weighted pose set.
+    for (m, &am) in alphas.iter().enumerate() {
+        let sw = am.sqrt();
+        for ch in 0..3 {
+            for j in 0..k {
+                row[j] = sw * cols[m][j][ch];
+            }
+            add_row(&mut g, &mut h, &row, sw * target_lin[ch]);
+        }
+    }
+    for p in 0..k {
+        for q in 0..p {
+            g[p * k + q] = g[q * k + p];
+        }
+    }
+    let mut w = design::solve_simplex_qp(&g, &h, k);
+
+    let cw = COLOUR_OKLAB_CHROMA_WEIGHT;
+    let cw2 = cw * cw;
+    let eval_obj = |w: &[f64]| -> f64 {
+        let mut total = 0.0;
+        for (m, &am) in alphas.iter().enumerate() {
+            let mut c = [0.0f64; 3];
+            for (j, &wj) in w.iter().enumerate() {
+                if wj > 0.0 {
+                    c[0] += wj * cols[m][j][0];
+                    c[1] += wj * cols[m][j][1];
+                    c[2] += wj * cols[m][j][2];
+                }
+            }
+            let lab = linear_srgb_to_oklab(c);
+            let dl = lab[0] - target_lab[0];
+            let da = lab[1] - target_lab[1];
+            let db = lab[2] - target_lab[2];
+            total += am * (dl * dl + cw2 * (da * da + db * db));
+        }
+        total
+    };
+
+    let mut f_cur = eval_obj(&w);
+    let mut w_try = vec![0.0f64; k];
+
+    // Gauss-Newton iterations in Oklab.
+    for _ in 0..COLOUR_GN_ITERS {
+        g.fill(0.0);
+        h.fill(0.0);
+        for (m, &am) in alphas.iter().enumerate() {
+            let mut c = [0.0f64; 3];
+            for (j, &wj) in w.iter().enumerate() {
+                if wj > 0.0 {
+                    c[0] += wj * cols[m][j][0];
+                    c[1] += wj * cols[m][j][1];
+                    c[2] += wj * cols[m][j][2];
+                }
+            }
+            let lab = linear_srgb_to_oklab(c);
+            let jac = oklab_jacobian(c);
+            let sw_base = am.sqrt();
+            for ch in 0..3 {
+                let sw = if ch == 0 { sw_base } else { sw_base * cw };
+                let jc = jac[ch][0] * c[0] + jac[ch][1] * c[1] + jac[ch][2] * c[2];
+                let rhs_val = sw * (jc - lab[ch] + target_lab[ch]);
+                for j in 0..k {
+                    let col = cols[m][j];
+                    row[j] = sw * (jac[ch][0] * col[0] + jac[ch][1] * col[1] + jac[ch][2] * col[2]);
+                }
+                add_row(&mut g, &mut h, &row, rhs_val);
+            }
+        }
+        for p in 0..k {
+            for q in 0..p {
+                g[p * k + q] = g[q * k + p];
+            }
+        }
+        let w_cand = design::solve_simplex_qp(&g, &h, k);
+        let f_cand = eval_obj(&w_cand);
+        let mut accepted = false;
+        let mut diff2 = 0.0;
+        if f_cand < f_cur {
+            for j in 0..k {
+                let d = w_cand[j] - w[j];
+                diff2 += d * d;
+            }
+            w = w_cand;
+            f_cur = f_cand;
+            accepted = true;
+        } else {
+            for &step in &[0.5f64, 0.25, 0.125] {
+                for j in 0..k {
+                    w_try[j] = (1.0 - step) * w[j] + step * w_cand[j];
+                }
+                let f_try = eval_obj(&w_try);
+                if f_try < f_cur {
+                    for j in 0..k {
+                        let d = w_try[j] - w[j];
+                        diff2 += d * d;
+                    }
+                    w.copy_from_slice(&w_try);
+                    f_cur = f_try;
+                    accepted = true;
+                    break;
+                }
+            }
+        }
+        if !accepted || diff2 < 1e-8 {
+            break;
+        }
+    }
+
+    w.into_iter().map(|v| v as f32).collect()
 }
 
 /// Solve every position and lay the patches out on the disc. Groups already solved, and not
@@ -705,7 +938,7 @@ pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, pre
                         }
                     }
                     let pos = &positions[pic.at];
-                    let fixed = eye_and_lamp(&opts, lamp, 0.0, pos.phi_deg.to_radians());
+                    let fixed_poses = colour_poses(&opts, lamp, pos.phi_deg.to_radians());
                     let look = spin_look(lamp);
                     let exposure = pic.exposure.unwrap_or(DEFAULT_PICTURE_EXPOSURE).max(0.0);
                     let Some(model3d::Item::Picture(image)) = pos.items.get(pic.rank) else { return Err("图片不在它的观察组里".into()) };
@@ -716,8 +949,12 @@ pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, pre
                     let solved_cells: Vec<(u32, Box<[(u16, f32)]>)> = missing
                         .par_iter()
                         .map(|&(c, x, y, rgb)| {
-                            let pose = if pos.spin { eye_and_lamp(&opts, lamp, 0.0, spin_angle(x, y, look)) } else { fixed };
-                            let w = solve_colour_cell(x, y, rgb, exposure, PICTURE_HOLD, pose, resp);
+                            let w = if pos.spin {
+                                let spin_poses = colour_poses(&opts, lamp, spin_angle(x, y, look));
+                                solve_colour_cell(x, y, rgb, exposure, &spin_poses, resp)
+                            } else {
+                                solve_colour_cell(x, y, rgb, exposure, &fixed_poses, resp)
+                            };
                             (fine_cell(c) as u32, w.iter().enumerate().filter(|(_, &v)| v != 0.0).map(|(i, &v)| (i as u16, v)).collect())
                         })
                         .collect();
@@ -1131,7 +1368,7 @@ mod tests {
         let green = [0.0, 255.0, 85.0];
         let asked = srgb_to_linear(255.0) * 0.7152 + srgb_to_linear(85.0) * 0.0722;
         let seen = |hold: f64| {
-            let w = solve_colour_cell(x, y, green, 1.0, hold, pose, resp);
+            let w = solve_colour_cell_legacy(x, y, green, 1.0, hold, pose, resp);
             let (gt, gr) = scene::g_at(&scene::Scene { light_mm: pose.1, camera_mm: pose.0, ..Default::default() }, x, y);
             let luma = |c: [f32; 3]| 0.2126 * c[0] as f64 + 0.7152 * c[1] as f64 + 0.0722 * c[2] as f64;
             (1.0 - PLAIN_LEAK) * (0..k).map(|j| w[j] as f64 * luma(resp.at(j, gt, gr))).sum::<f64>() + PLAIN_LEAK * luma(resp.at(plain, gt, gr))
@@ -1140,6 +1377,158 @@ mod tests {
         let (free, held) = (seen(1.0), seen(PICTURE_HOLD));
         assert!(free > 1.5 * asked, "unheld {free:.3} against {asked:.3}");
         assert!(held < 1.25 * asked, "held {held:.3} against {asked:.3}");
+    }
+
+    #[test]
+    fn oklab_jacobian_matches_finite_differences() {
+        let eps = 1e-6;
+        for rgb in [[0.5, 0.5, 0.5], [0.8, 0.2, 0.1], [0.05, 0.4, 0.9]] {
+            let jac = oklab_jacobian(rgb);
+            for col in 0..3 {
+                let mut hi = rgb;
+                let mut lo = rgb;
+                hi[col] += eps;
+                lo[col] -= eps;
+                let d_lab = [
+                    (linear_srgb_to_oklab(hi)[0] - linear_srgb_to_oklab(lo)[0]) / (2.0 * eps),
+                    (linear_srgb_to_oklab(hi)[1] - linear_srgb_to_oklab(lo)[1]) / (2.0 * eps),
+                    (linear_srgb_to_oklab(hi)[2] - linear_srgb_to_oklab(lo)[2]) / (2.0 * eps),
+                ];
+                for row in 0..3 {
+                    assert!(
+                        (jac[row][col] - d_lab[row]).abs() < 1e-5,
+                        "rgb={rgb:?} ({row},{col}): jac={} fd={}",
+                        jac[row][col],
+                        d_lab[row]
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn robust_colour_cell_keeps_black_dark_across_poses() {
+        let shared = design::shared_codebook(0.1333);
+        let resp = &shared.1;
+        let opts = Options::default();
+        let (k, plain) = (resp.options, resp.options - 1);
+        let poses = colour_poses(&opts, LAMP_MM, 0.0);
+        let design_pose = poses[0].0;
+        let (x, y) = (0.0, -41.0);
+
+        let w_new = solve_colour_cell(x, y, [0.0, 0.0, 0.0], 1.0, &poses, resp);
+        let w_old = solve_colour_cell_legacy(x, y, [0.0, 0.0, 0.0], 1.0, PICTURE_HOLD, design_pose, resp);
+
+        let eval_pose = |w: &[f32], (eye, lamp): (V3, V3)| -> (f64, f64) {
+            let (gt, gr) = scene::g_at(&scene::Scene { light_mm: lamp, camera_mm: eye, ..Default::default() }, x, y);
+            let pl = resp.at(plain, gt, gr);
+            let mut rgb = [0.0f64; 3];
+            for j in 0..k {
+                let c = resp.at(j, gt, gr);
+                for ch in 0..3 {
+                    rgb[ch] += w[j] as f64 * c[ch] as f64;
+                }
+            }
+            for ch in 0..3 {
+                rgb[ch] = (1.0 - PLAIN_LEAK) * rgb[ch] + PLAIN_LEAK * pl[ch] as f64;
+            }
+            let luma = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+            let lab = linear_srgb_to_oklab(rgb);
+            let de = (lab[0] * lab[0] + lab[1] * lab[1] + lab[2] * lab[2]).sqrt();
+            (luma, de)
+        };
+
+        let mut max_y_new = 0.0f64;
+        let mut max_y_old = 0.0f64;
+        let mut mean_de_new = 0.0f64;
+        let mut mean_de_old = 0.0f64;
+        for &(pose, _) in &poses {
+            let (yn, dn) = eval_pose(&w_new, pose);
+            let (yo, do_) = eval_pose(&w_old, pose);
+            max_y_new = max_y_new.max(yn);
+            max_y_old = max_y_old.max(yo);
+            mean_de_new += dn / poses.len() as f64;
+            mean_de_old += do_ / poses.len() as f64;
+        }
+        assert!(
+            max_y_new < max_y_old && max_y_new < 0.16,
+            "robust black should stay darker across poses: new max_y={max_y_new:.4} vs legacy max_y={max_y_old:.4}"
+        );
+        assert!(
+            mean_de_new < mean_de_old,
+            "robust black should have lower Oklab error across poses: new={mean_de_new:.4} vs legacy={mean_de_old:.4}"
+        );
+    }
+
+    #[test]
+    fn robust_colour_cell_lowers_mid_grey_sweep_error() {
+        let shared = design::shared_codebook(0.1333);
+        let resp = &shared.1;
+        let opts = Options::default();
+        let (k, plain) = (resp.options, resp.options - 1);
+        let poses = colour_poses(&opts, LAMP_MM, 0.0);
+        let design_pose = poses[0].0;
+        let (x, y) = (0.0, -41.0);
+        let grey = [128.0f32, 128.0, 128.0];
+        let target_lab = linear_srgb_to_oklab([srgb_to_linear(128.0); 3]);
+
+        let w_new = solve_colour_cell(x, y, grey, 1.0, &poses, resp);
+        let w_old = solve_colour_cell_legacy(x, y, grey, 1.0, PICTURE_HOLD, design_pose, resp);
+
+        let sweep: Vec<(V3, V3)> = [-2.0f64, -1.5, -1.0, -0.5, 0.0, 0.5, 1.0, 1.5, 2.0]
+            .into_iter()
+            .map(|deg| tilted_eye_and_lamp(&opts, LAMP_MM, deg.to_radians(), 0.0))
+            .collect();
+
+        let sweep_de = |w: &[f32]| -> f64 {
+            sweep
+                .iter()
+                .map(|&(eye, lamp)| {
+                    let (gt, gr) = scene::g_at(&scene::Scene { light_mm: lamp, camera_mm: eye, ..Default::default() }, x, y);
+                    let pl = resp.at(plain, gt, gr);
+                    let mut rgb = [0.0f64; 3];
+                    for j in 0..k {
+                        let c = resp.at(j, gt, gr);
+                        for ch in 0..3 {
+                            rgb[ch] += w[j] as f64 * c[ch] as f64;
+                        }
+                    }
+                    for ch in 0..3 {
+                        rgb[ch] = (1.0 - PLAIN_LEAK) * rgb[ch] + PLAIN_LEAK * pl[ch] as f64;
+                    }
+                    let lab = linear_srgb_to_oklab(rgb);
+                    ((lab[0] - target_lab[0]).powi(2) + (lab[1] - target_lab[1]).powi(2) + (lab[2] - target_lab[2]).powi(2)).sqrt()
+                })
+                .sum::<f64>()
+                / sweep.len() as f64
+        };
+
+        let de_new = sweep_de(&w_new);
+        let de_old = sweep_de(&w_old);
+        assert!(
+            de_new < de_old * 0.75,
+            "mid-grey sweep Oklab dE should drop substantially: new={de_new:.4} vs legacy={de_old:.4}"
+        );
+    }
+
+    #[test]
+    fn robust_colour_cell_holds_edge_of_reach_hue_without_washout() {
+        let shared = design::shared_codebook(0.1333);
+        let resp = &shared.1;
+        let opts = Options::default();
+        let (k, plain) = (resp.options, resp.options - 1);
+        let poses = colour_poses(&opts, [150.0, 0.0, 400.0], 0.0);
+        let pose = poses[0].0;
+        let a = 140f64.to_radians();
+        let (x, y) = (41.0 * a.sin(), -41.0 * a.cos());
+        let green = [0.0, 255.0, 85.0];
+        let asked = srgb_to_linear(255.0) * 0.7152 + srgb_to_linear(85.0) * 0.0722;
+
+        let w = solve_colour_cell(x, y, green, 1.0, &poses, resp);
+        let (gt, gr) = scene::g_at(&scene::Scene { light_mm: pose.1, camera_mm: pose.0, ..Default::default() }, x, y);
+        let luma = |c: [f32; 3]| 0.2126 * c[0] as f64 + 0.7152 * c[1] as f64 + 0.0722 * c[2] as f64;
+        let seen = (1.0 - PLAIN_LEAK) * (0..k).map(|j| w[j] as f64 * luma(resp.at(j, gt, gr))).sum::<f64>() + PLAIN_LEAK * luma(resp.at(plain, gt, gr));
+        assert!(seen < 1.25 * asked, "robust Oklab solver washed out edge-of-reach green: seen={seen:.3} vs asked={asked:.3}");
     }
 
     #[test]

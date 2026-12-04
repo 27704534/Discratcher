@@ -14,8 +14,8 @@ use super::testchart::{
     self, linear_srgb_to_oklab, linear_to_srgb_u8, save_png, srgb_u8_to_linear,
 };
 use super::turntable::{
-    eye_and_lamp, solve_colour_cell, tilted_eye_and_lamp, Options, DEFAULT_PICTURE_EXPOSURE,
-    LAMP_MM, PICTURE_HOLD, PLAIN_LEAK,
+    colour_poses, eye_and_lamp, solve_colour_cell, solve_colour_cell_legacy, tilted_eye_and_lamp,
+    Options, DEFAULT_PICTURE_EXPOSURE, LAMP_MM, PICTURE_HOLD, PLAIN_LEAK,
 };
 use crate::preset::reference_preset;
 use image::{Rgba, RgbaImage};
@@ -82,12 +82,12 @@ pub trait ColourMethod: Sync {
     ) -> Vec<f32>;
 }
 
-/// Baseline method calling the production `turntable::solve_colour_cell` path verbatim.
+/// Baseline method calling the legacy `turntable::solve_colour_cell_legacy` path verbatim.
 pub struct ProductionBaseline;
 
 impl ColourMethod for ProductionBaseline {
     fn name(&self) -> &str {
-        "production"
+        "legacy"
     }
 
     fn solve_cell(
@@ -99,7 +99,36 @@ impl ColourMethod for ProductionBaseline {
         design_pose: Pose,
         resp: &Responses,
     ) -> Vec<f32> {
-        solve_colour_cell(x_mm, y_mm, target_srgb, exposure, PICTURE_HOLD, design_pose, resp)
+        solve_colour_cell_legacy(x_mm, y_mm, target_srgb, exposure, PICTURE_HOLD, design_pose, resp)
+    }
+}
+
+/// New production method: robust multi-pose Oklab Gauss-Newton solver.
+pub struct RobustOklab {
+    poses: [(Pose, f64); 5],
+}
+
+impl RobustOklab {
+    pub fn new(opts: &Options, lamp_mm: V3) -> Self {
+        Self { poses: colour_poses(opts, lamp_mm, 0.0) }
+    }
+}
+
+impl ColourMethod for RobustOklab {
+    fn name(&self) -> &str {
+        "robust_oklab"
+    }
+
+    fn solve_cell(
+        &self,
+        x_mm: f64,
+        y_mm: f64,
+        target_srgb: [f32; 3],
+        exposure: f64,
+        _design_pose: Pose,
+        resp: &Responses,
+    ) -> Vec<f32> {
+        solve_colour_cell(x_mm, y_mm, target_srgb, exposure, &self.poses, resp)
     }
 }
 
@@ -238,6 +267,8 @@ struct BenchRow {
     white_rel_bright: f64,
     /// Simulated sRGB tiles for each of `TILT_DEGS` (length = `CELL_GRID * CELL_GRID`).
     tilt_tiles: Vec<Vec<[u8; 3]>>,
+    /// Wall-clock time spent solving cells for this chart/placement, seconds.
+    solve_secs: f64,
 }
 
 /// Build the 13-pose sweep for the production default viewing setup:
@@ -297,6 +328,7 @@ fn eval_method_on_chart(
     let target_oklab: Vec<[f64; 3]> = target_lin.iter().map(|&c| linear_srgb_to_oklab(c)).collect();
 
     // Solve all cells in parallel.
+    let t_solve = Instant::now();
     let weights: Vec<Vec<f32>> = (0..n * n)
         .into_par_iter()
         .map(|idx| {
@@ -305,6 +337,7 @@ fn eval_method_on_chart(
             method.solve_cell(x, y, [p[0] as f32, p[1] as f32, p[2] as f32], exposure, design_pose, resp)
         })
         .collect();
+    let solve_secs = t_solve.elapsed().as_secs_f64();
 
     // Evaluate all sweep poses in parallel.
     let pose_results: Vec<(f64, f64, Option<Vec<[u8; 3]>>)> = sweep_poses
@@ -377,6 +410,7 @@ fn eval_method_on_chart(
         usable_tilt_deg,
         white_rel_bright,
         tilt_tiles,
+        solve_secs,
     }
 }
 
@@ -535,14 +569,27 @@ pub fn run_bench(methods: &[&dyn ColourMethod]) {
     }
 
     println!();
+    println!("Solve timing (across {} cells per method, parallel):", charts.len() * PLACEMENTS.len() * CELL_GRID * CELL_GRID);
+    println!();
+    println!("| Method | Total solve (s) | Wall us/cell |");
+    println!("| --- | ---: | ---: |");
+    let cells_per_method = (charts.len() * PLACEMENTS.len() * CELL_GRID * CELL_GRID) as f64;
+    for &method in methods {
+        let total_s: f64 = all_rows.iter().filter(|r| r.method == method.name()).map(|r| r.solve_secs).sum();
+        println!("| {} | {:.3} | {:.2} |", method.name(), total_s, (total_s * 1e6) / cells_per_method);
+    }
+
+    println!();
     println!("Output directory: {} ({} PNGs written in {:.2}s)", out_dir.display(), saved_paths.len(), elapsed);
 }
 
 #[test]
 #[ignore]
 fn colour_bench() {
+    let opts = Options::default();
     let baseline = ProductionBaseline;
-    run_bench(&[&baseline]);
+    let robust = RobustOklab::new(&opts, LAMP_MM);
+    run_bench(&[&baseline, &robust]);
 }
 
 #[test]

@@ -73,20 +73,23 @@ pub fn linear_to_srgb_u8(v: f64) -> u8 {
 /// Bjorn Ottosson (2020, "A perceptual color space for image processing").
 #[inline]
 pub fn linear_srgb_to_oklab(rgb: [f64; 3]) -> [f64; 3] {
-    let l = 0.4122214708 * rgb[0] + 0.5363325363 * rgb[1] + 0.0514459929 * rgb[2];
-    let m = 0.2119034982 * rgb[0] + 0.6806995451 * rgb[1] + 0.1073969566 * rgb[2];
-    let s = 0.0883024619 * rgb[0] + 0.2817188376 * rgb[1] + 0.6299787005 * rgb[2];
-
-    let l_ = l.max(0.0).cbrt();
-    let m_ = m.max(0.0).cbrt();
-    let s_ = s.max(0.0).cbrt();
-
-    [
-        0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_,
-        1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_,
-        0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_,
-    ]
+    let lms = OKLAB_M1.map(|r| (r[0] * rgb[0] + r[1] * rgb[1] + r[2] * rgb[2]).max(0.0).cbrt());
+    OKLAB_M2.map(|r| r[0] * lms[0] + r[1] * lms[1] + r[2] * lms[2])
 }
+
+/// Oklab's linear sRGB to LMS matrix, Bjorn Ottosson (2020).
+pub const OKLAB_M1: [[f64; 3]; 3] = [
+    [0.4122214708, 0.5363325363, 0.0514459929],
+    [0.2119034982, 0.6806995451, 0.1073969566],
+    [0.0883024619, 0.2817188376, 0.6299787005],
+];
+
+/// Oklab's cube-rooted LMS to (L, a, b) matrix, Bjorn Ottosson (2020).
+pub const OKLAB_M2: [[f64; 3]; 3] = [
+    [0.2104542553, 0.7936177850, -0.0040720468],
+    [1.9779984951, -2.4285922050, 0.4505937099],
+    [0.0259040371, 0.7827717662, -0.8086757660],
+];
 
 /// Oklab (L, a, b) to linear sRGB, using the published inverse matrices of
 /// Bjorn Ottosson (2020).
