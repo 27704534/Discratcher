@@ -34,5 +34,19 @@ The experimental hologram (crates/disc-core/src/holo/) follows Hans Chiu's publi
 posts on choosing byte sequences per sync frame so that a DVD diffracts a picture.
 His "Blue" sequence is transcribed from one of those posts as a test reference.
 
+The colour-picture rework (the colour cell solver, the colour test charts and
+bench, the extra dark and low-frequency codebook entries and the frame
+allocation) was written from the ideas of these projects only, with no code
+taken from them; its numbers are published standards or come from this
+project's own model, searches and sweeps:
+
+- RayInk (MIT): area mixing of a few patterns, and a low-discrepancy allocation
+  of patterns to frames. https://github.com/r-value/RayInk
+- DiscColorStudio (GPL-3.0): judging colour over several nearby views, in a
+  perceptual colour space, and covering the band with carriers spaced evenly in
+  log frequency. https://github.com/Neo-626/DiscColorStudio
+- DiscDiffractStudio (GPL-3.0-or-later): a darker run for the background.
+  https://github.com/Neo-626/DiscDiffractStudio
+
 The source code of Discratcher and of these changes is available at
 https://github.com/POPCORNBOOM/Discratcher

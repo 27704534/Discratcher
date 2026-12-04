@@ -11,6 +11,7 @@ pub mod swatch;
 pub mod design;
 pub mod scene;
 pub mod testscene;
+pub mod testchart;
 pub mod model3d;
 pub mod lightfield;
 pub mod ink;
@@ -22,4 +23,4 @@ pub mod community;
 #[cfg(test)]
 mod color_study;
 #[cfg(test)]
-mod colour_quality_study;
+mod colour_bench;
