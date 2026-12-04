@@ -178,6 +178,17 @@ pub trait TimedDrive: Send {
     fn supports_fua(&self) -> bool;
     /// Best effort. Drives may ignore it.
     fn set_read_speed(&mut self, kbps: u16) -> Result<(), String>;
+    /// Attempts to wake a drive that started in CLV / quiet mode into CAV mode
+    /// and re-apply `target_kbps`. Returns `Ok(true)` once the drive read faster than
+    /// CLV allows, `Ok(false)` when it did not or the backend cannot try.
+    fn wake_cav(
+        &mut self,
+        _target_kbps: u16,
+        _total_sectors: u32,
+        _cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<bool, String> {
+        Ok(false)
+    }
     fn host_wait(&mut self, ns: u64);
 }
 
@@ -261,6 +272,82 @@ pub fn eject(id: &str) -> Result<(), String> {
     Err("这个平台没有光驱后端".into())
 }
 
+/// Switches a drive that booted in quiet CLV mode into CAV mode by cycling the spindle,
+/// lifting speed limits, reading sequentially past the 2x CLV threshold, and re-locking
+/// `target_kbps`. `exec` takes `(cdb, data_out, data)`. Returns whether the reads
+/// cleared the CLV ceiling.
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux", test))]
+pub(crate) fn wake_cav_sequence(
+    target_kbps: u16,
+    total_sectors: u32,
+    send_streaming_defaults: bool,
+    cancel: &std::sync::atomic::AtomicBool,
+    mut exec: impl FnMut(&[u8], bool, Option<&mut [u8]>) -> bool,
+) -> Result<bool, String> {
+    use std::sync::atomic::Ordering;
+    use std::time::{Duration, Instant};
+
+    const CHUNK: u32 = 32;
+    const BLOCK: u32 = 2048;
+
+    let _ = exec(&mmc::start_stop_unit(false), false, None);
+    for _ in 0..12 {
+        if cancel.load(Ordering::Relaxed) {
+            return Err("已取消".into());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let _ = exec(&mmc::start_stop_unit(true), false, None);
+    let ready_deadline = Instant::now() + Duration::from_secs(15);
+    while Instant::now() < ready_deadline {
+        if cancel.load(Ordering::Relaxed) {
+            return Err("已取消".into());
+        }
+        if exec(&[0u8; 6], false, None) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    let _ = exec(&mmc::set_speed(0xFFFF), false, None);
+    if send_streaming_defaults {
+        let mut rdd = mmc::set_streaming_restore_defaults();
+        let _ = exec(&mmc::set_streaming_cdb(rdd.len() as u16), true, Some(&mut rdd));
+    }
+
+    let max_sec = 24_576u32.min(total_sectors);
+    let threshold_kbps = if target_kbps >= 2500 { 6_000.0 } else { 2_400.0 };
+    let mut buf = vec![0u8; CHUNK as usize * 2048];
+    let mut off = 0u32;
+    let mut block_sectors = 0u32;
+    let mut block_start = Instant::now();
+    let mut cleared = false;
+    while off < max_sec {
+        if cancel.load(Ordering::Relaxed) {
+            return Err("已取消".into());
+        }
+        let blocks = CHUNK.min(max_sec - off);
+        let slice = &mut buf[..blocks as usize * 2048];
+        // A read that failed returns at once and would pass for a fast one.
+        if !exec(&mmc::read10(off, blocks as u16), false, Some(slice)) {
+            break;
+        }
+        off += blocks;
+        block_sectors += blocks;
+        if block_sectors >= BLOCK {
+            let dt = block_start.elapsed().as_secs_f64().max(1e-6);
+            let kbps = (block_sectors as f64 * 2.048) / dt;
+            if off >= 4_096 && kbps >= threshold_kbps {
+                cleared = true;
+                break;
+            }
+            block_sectors = 0;
+            block_start = Instant::now();
+        }
+    }
+    let _ = exec(&mmc::set_speed(target_kbps), false, None);
+    Ok(cleared)
+}
+
 /// Open a drive to read one disc, leaving the drive to the system where the platform can.
 /// The timing path takes the drive exclusively on macOS, and with it the ability to eject
 /// it, so a read that only decides what the disc is must not go through it.
@@ -313,6 +400,12 @@ pub fn derive_write_speeds(
 /// CDB layouts and reply decoding shared by every transport, so the three backends
 /// cannot drift apart, and so the parsing is testable without a drive.
 pub mod mmc {
+    pub fn read10(lba: u32, blocks: u16) -> [u8; 10] {
+        let l = lba.to_be_bytes();
+        let n = blocks.to_be_bytes();
+        [0x28, 0, l[0], l[1], l[2], l[3], 0, n[0], n[1], 0]
+    }
+
     pub fn read12(lba: u32, sectors: u32, fua: bool) -> [u8; 12] {
         let l = lba.to_be_bytes();
         let n = sectors.to_be_bytes();
@@ -329,10 +422,156 @@ pub mod mmc {
         [0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     }
 
+    pub const PROFILE_DVDR_SEQ: u16 = 0x0011;
+
     /// SET CD SPEED with plain rotation control, the mode every measured disc used.
     pub fn set_speed(kbps: u16) -> [u8; 12] {
         let k = kbps.to_be_bytes();
         [0xBB, 0, k[0], k[1], 0xFF, 0xFF, 0, 0, 0, 0, 0, 0]
+    }
+
+    pub fn prevent_medium_removal(prevent: bool) -> [u8; 6] {
+        [0x1E, 0, 0, 0, u8::from(prevent), 0]
+    }
+
+    pub fn start_stop_unit(start: bool) -> [u8; 6] {
+        [0x1B, 0, 0, 0, u8::from(start), 0]
+    }
+
+    pub fn get_performance_write_speeds(max_descriptors: u16) -> [u8; 12] {
+        let m = max_descriptors.to_be_bytes();
+        [0xAC, 0, 0, 0, 0, 0, 0, 0, m[0], m[1], 0x03, 0]
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct WriteSpeedDescriptor {
+        pub wrc: u8,
+        pub end_lba: u32,
+        pub read_kbps: u32,
+        pub write_kbps: u32,
+    }
+
+    pub fn parse_write_speed_descriptors(b: &[u8]) -> Vec<WriteSpeedDescriptor> {
+        if b.len() < 8 {
+            return Vec::new();
+        }
+        let data_len = u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize;
+        let limit = data_len.saturating_add(4).min(b.len());
+        let mut out = Vec::new();
+        let mut o = 8usize;
+        while o + 16 <= limit {
+            let write_kbps = u32::from_be_bytes([b[o + 12], b[o + 13], b[o + 14], b[o + 15]]);
+            if write_kbps > 0 {
+                out.push(WriteSpeedDescriptor {
+                    wrc: (b[o] >> 3) & 0x03,
+                    end_lba: u32::from_be_bytes([b[o + 4], b[o + 5], b[o + 6], b[o + 7]]),
+                    read_kbps: u32::from_be_bytes([b[o + 8], b[o + 9], b[o + 10], b[o + 11]]),
+                    write_kbps,
+                });
+            }
+            o += 16;
+        }
+        out
+    }
+
+    pub fn set_streaming_cdb(len: u16) -> [u8; 12] {
+        let l = len.to_be_bytes();
+        [0xB6, 0, 0, 0, 0, 0, 0, 0, 0, l[0], l[1], 0]
+    }
+
+    pub fn set_streaming_descriptor(wrc: u8, end_lba: u32, read_kbps: u32, write_kbps: u32) -> [u8; 28] {
+        let mut out = [0u8; 28];
+        out[0] = (wrc & 0x03) << 3;
+        out[8..12].copy_from_slice(&end_lba.to_be_bytes());
+        out[12..16].copy_from_slice(&read_kbps.to_be_bytes());
+        out[16..20].copy_from_slice(&1000u32.to_be_bytes());
+        out[20..24].copy_from_slice(&write_kbps.to_be_bytes());
+        out[24..28].copy_from_slice(&1000u32.to_be_bytes());
+        out
+    }
+
+    pub fn set_streaming_restore_defaults() -> [u8; 28] {
+        let mut out = [0u8; 28];
+        out[0] = 0x04;
+        out
+    }
+
+    pub fn mode_sense_10(page: u8, len: u16) -> [u8; 10] {
+        let l = len.to_be_bytes();
+        [0x5A, 0, page & 0x3F, 0, 0, 0, 0, l[0], l[1], 0]
+    }
+
+    pub fn mode_select_10(len: u16) -> [u8; 10] {
+        let l = len.to_be_bytes();
+        [0x55, 0x10, 0, 0, 0, 0, 0, l[0], l[1], 0]
+    }
+
+    /// Rebuilds Mode Page 0x05 (Write Parameters) from a MODE SENSE(10) reply for
+    /// single-session Mode-1 DVD-R Disc-at-Once (WriteType=2, BUFE=1).
+    pub fn build_mode_page_05_dao(mode_sense_reply: &[u8], with_link_size: bool) -> Option<Vec<u8>> {
+        if mode_sense_reply.len() < 8 {
+            return None;
+        }
+        let bdl = u16::from_be_bytes([mode_sense_reply[6], mode_sense_reply[7]]) as usize;
+        let p = 8usize.checked_add(bdl)?;
+        if p + 2 > mode_sense_reply.len() || (mode_sense_reply[p] & 0x3F) != 0x05 {
+            return None;
+        }
+        let page_len = mode_sense_reply[p + 1] as usize;
+        if page_len < 6 || p + 2 + page_len > mode_sense_reply.len() {
+            return None;
+        }
+        let mut out = vec![0u8; 8 + 2 + page_len];
+        out[8..].copy_from_slice(&mode_sense_reply[p..p + 2 + page_len]);
+        out[8] = 0x05;
+        if with_link_size {
+            out[10] = 0x62;
+            out[11] = 0x25;
+            out[12] = 0x08;
+            out[13] = 0x10;
+            if page_len >= 14 {
+                out[18..22].copy_from_slice(&16u32.to_be_bytes());
+            }
+        } else {
+            out[10] = 0x42;
+            out[11] = 0x04;
+            out[12] = 0x08;
+            out[13] = 0x00;
+        }
+        Some(out)
+    }
+
+    pub fn send_opc(do_opc: bool) -> [u8; 10] {
+        [0x54, u8::from(do_opc), 0, 0, 0, 0, 0, 0, 0, 0]
+    }
+
+    pub fn reserve_track(sectors: u32) -> [u8; 10] {
+        let s = sectors.to_be_bytes();
+        [0x53, 0, 0, 0, 0, s[0], s[1], s[2], s[3], 0]
+    }
+
+    pub fn write10(lba: u32, blocks: u16) -> [u8; 10] {
+        let l = lba.to_be_bytes();
+        let n = blocks.to_be_bytes();
+        [0x2A, 0, l[0], l[1], l[2], l[3], 0, n[0], n[1], 0]
+    }
+
+    pub fn sync_cache(immed: bool) -> [u8; 10] {
+        [0x35, if immed { 0x02 } else { 0x00 }, 0, 0, 0, 0, 0, 0, 0, 0]
+    }
+
+    pub fn close_session(immed: bool) -> [u8; 10] {
+        [0x5B, u8::from(immed), 0x02, 0, 0, 0, 0, 0, 0, 0]
+    }
+
+    pub fn read_track_info(track: u32, len: u16) -> [u8; 10] {
+        let t = track.to_be_bytes();
+        let l = len.to_be_bytes();
+        [0x52, 0x01, t[0], t[1], t[2], t[3], 0, l[0], l[1], 0]
+    }
+
+    pub fn parse_track_free_blocks(b: &[u8]) -> Option<u32> {
+        (b.len() >= 20).then(|| u32::from_be_bytes([b[16], b[17], b[18], b[19]]))
     }
 
     /// Capacity from a READ CAPACITY reply.
@@ -630,6 +869,81 @@ pub mod mmc {
             assert_eq!(nominal_sectors("DVD+R DL"), 4_173_824);
             assert_eq!(nominal_sectors("CD-R"), 359_849);
             assert_eq!(nominal_sectors("None"), 0);
+        }
+
+        #[test]
+        fn parses_get_performance_write_speeds() {
+            let reply: [u8; 40] = [
+                0x00, 0x00, 0x00, 0x24, 0x02, 0x00, 0x00, 0x00, // header (len=36)
+                0x08, 0x00, 0x00, 0x00, 0x00, 0x23, 0x10, 0x1F, // end_lba = 2_297_887
+                0x00, 0x00, 0x56, 0x90, 0x00, 0x00, 0x56, 0x90, // 22160 / 22160
+                0x08, 0x00, 0x00, 0x00, 0x00, 0x23, 0x10, 0x1F, // end_lba = 2_297_887
+                0x00, 0x00, 0x56, 0x90, 0x00, 0x00, 0x2B, 0x48, // 22160 / 11080
+            ];
+            let speeds = parse_write_speed_descriptors(&reply);
+            assert_eq!(
+                speeds,
+                vec![
+                    WriteSpeedDescriptor { wrc: 1, end_lba: 2_297_887, read_kbps: 22_160, write_kbps: 22_160 },
+                    WriteSpeedDescriptor { wrc: 1, end_lba: 2_297_887, read_kbps: 22_160, write_kbps: 11_080 },
+                ]
+            );
+            assert!(parse_write_speed_descriptors(&[0u8; 4]).is_empty());
+        }
+
+        #[test]
+        fn builds_dao_mode_page_05_with_and_without_block_descriptor() {
+            let mut reply = vec![0u8; 60];
+            reply[1] = 0x3A;
+            reply[8] = 0x85; // PS bit set + page 0x05
+            reply[9] = 0x32; // page len 50
+            reply[10] = 0x40;
+            reply[11] = 0xC4;
+            reply[12] = 0x08;
+            let with_ls = build_mode_page_05_dao(&reply, true).unwrap();
+            assert_eq!(with_ls.len(), 60);
+            assert_eq!(&with_ls[..8], &[0u8; 8]);
+            assert_eq!(
+                (with_ls[8], with_ls[9], with_ls[10], with_ls[11], with_ls[12], with_ls[13]),
+                (0x05, 0x32, 0x62, 0x25, 0x08, 0x10)
+            );
+            assert_eq!(&with_ls[18..22], &16u32.to_be_bytes());
+
+            let minimal = build_mode_page_05_dao(&reply, false).unwrap();
+            assert_eq!(minimal.len(), 60);
+            assert_eq!(
+                (minimal[8], minimal[10], minimal[11], minimal[12], minimal[13]),
+                (0x05, 0x42, 0x04, 0x08, 0x00)
+            );
+
+            // With an 8-byte block descriptor that must be stripped before MODE SELECT(10).
+            let mut with_bd = vec![0u8; 68];
+            with_bd[7] = 8;
+            with_bd[16] = 0x85;
+            with_bd[17] = 0x32;
+            let rebuilt = build_mode_page_05_dao(&with_bd, true).unwrap();
+            assert_eq!(rebuilt.len(), 60);
+            assert_eq!((rebuilt[10], rebuilt[11], rebuilt[13]), (0x62, 0x25, 0x10));
+            assert_eq!(&rebuilt[18..22], &16u32.to_be_bytes());
+        }
+
+        #[test]
+        fn builds_dao_burn_and_wakeup_cdbs() {
+            assert_eq!(read10(0x0001_0203, 32), [0x28, 0, 0x00, 0x01, 0x02, 0x03, 0, 0x00, 0x20, 0]);
+            assert_eq!(start_stop_unit(false), [0x1B, 0, 0, 0, 0, 0]);
+            assert_eq!(start_stop_unit(true), [0x1B, 0, 0, 0, 1, 0]);
+            let mut rdd = [0u8; 28];
+            rdd[0] = 0x04;
+            assert_eq!(set_streaming_restore_defaults(), rdd);
+            assert_eq!(reserve_track(2_295_104), [0x53, 0, 0, 0, 0, 0x00, 0x23, 0x05, 0x40, 0]);
+            assert_eq!(write10(608, 16), [0x2A, 0, 0x00, 0x00, 0x02, 0x60, 0, 0x00, 0x10, 0]);
+            assert_eq!(sync_cache(true), [0x35, 0x02, 0, 0, 0, 0, 0, 0, 0, 0]);
+            assert_eq!(sync_cache(false), [0x35, 0x00, 0, 0, 0, 0, 0, 0, 0, 0]);
+            assert_eq!(close_session(true), [0x5B, 0x01, 0x02, 0, 0, 0, 0, 0, 0, 0]);
+            let sd = set_streaming_descriptor(1, 2_297_887, 22_160, 11_080);
+            assert_eq!(sd[0], 0x08);
+            assert_eq!(&sd[8..12], &2_297_887u32.to_be_bytes());
+            assert_eq!(&sd[20..28], &[0, 0, 0x2B, 0x48, 0, 0, 0x03, 0xE8]);
         }
     }
 }

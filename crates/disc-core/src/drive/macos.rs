@@ -9,6 +9,7 @@ use super::{derive_write_speeds, is_rewritable, mmc, OpticalDriveInfo, TimedDriv
 use std::ffi::{c_char, c_int, c_void, CString};
 use std::os::fd::AsRawFd;
 use std::process::{Child, Command, Output, Stdio};
+use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -175,6 +176,15 @@ impl TimedDrive for MacDrive {
             Transport::Scsi(s) => s.exec(&mmc::set_speed(kbps), None).map(|_| ()),
             Transport::Raw(_) => Ok(()),
         }
+    }
+
+    fn wake_cav(&mut self, target_kbps: u16, total_sectors: u32, cancel: &AtomicBool) -> Result<bool, String> {
+        let Transport::Scsi(s) = self.t() else {
+            return Ok(false);
+        };
+        super::wake_cav_sequence(target_kbps, total_sectors, false, cancel, |cdb, data_out, data| {
+            !data_out && s.exec(cdb, data).is_ok()
+        })
     }
 
     fn host_wait(&mut self, ns: u64) {

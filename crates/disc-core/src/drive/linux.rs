@@ -2,6 +2,7 @@
 
 use super::{mmc, OpticalDriveInfo, TimedDrive, TimedRead};
 use std::os::fd::AsRawFd;
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 const SG_IO: libc::c_ulong = 0x2285;
@@ -93,6 +94,12 @@ impl TimedDrive for LinuxDrive {
 
     fn set_read_speed(&mut self, kbps: u16) -> Result<(), String> {
         self.exec(&mmc::set_speed(kbps), None)
+    }
+
+    fn wake_cav(&mut self, target_kbps: u16, total_sectors: u32, cancel: &AtomicBool) -> Result<bool, String> {
+        super::wake_cav_sequence(target_kbps, total_sectors, false, cancel, |cdb, data_out, data| {
+            !data_out && self.exec(cdb, data).is_ok()
+        })
     }
 
     fn host_wait(&mut self, ns: u64) {

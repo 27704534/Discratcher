@@ -6,7 +6,7 @@
 //! - <https://github.com/Ashley-QwQ/disc-probe/blob/main/discprobe/geo.py>
 //! - <https://github.com/NaiveTomcat/discprobe-macos/blob/main/discprobe/geo.py>
 
-use super::rayleigh::{circular_stats, estimate_period, phase_deg, refine_period, CircularStats};
+use super::rayleigh::{circular_stats, estimate_period, phase_deg, refine_period, CircularStats, PeriodFit};
 use super::solver::*;
 use crate::drive::TimedDrive;
 use crate::media::{LadderShape, Media};
@@ -142,6 +142,34 @@ impl Session<'_> {
         Err("这个位置读取不稳定，已跳过".into())
     }
 
+    fn probe_period(&mut self, lba: u32) -> Result<PeriodFit, String> {
+        let mut ts = Vec::with_capacity(SETTLE_READS);
+        for _ in 0..SETTLE_READS {
+            self.check()?;
+            ts.push(self.read(lba)?);
+        }
+        Ok(estimate_period(&ts, self.shape.rpm.0, self.shape.rpm.1))
+    }
+
+    /// Whether the drive turns at another speed near the hub than at `mid_period_ns`, as
+    /// a drive in CLV does. A probe that cannot read says no: only a cancel stops the run.
+    fn is_clv(&mut self, mid_period_ns: f64, probe_lba: u32) -> Result<bool, String> {
+        match self.probe_period(probe_lba) {
+            Ok(fit) => Ok(fit.coherence < 0.90 || (fit.period_ns / mid_period_ns - 1.0).abs() > 0.05),
+            Err(e) if e == "已取消" => Err(e),
+            Err(_) => Ok(false),
+        }
+    }
+
+    /// Asks the drive to leave CLV, then waits for its new speed. The wait runs either way:
+    /// a drive that did not reach CAV was still stopped and started again.
+    fn wake_cav(&mut self, reference: u32, on_status: &mut dyn FnMut(&str)) -> Result<bool, String> {
+        let woke = self.drive.wake_cav(self.shape.read_speed_kbps, self.total, self.cancel)?;
+        on_status("等待光驱转速稳定");
+        self.settle(reference)?;
+        Ok(woke)
+    }
+
     /// Waits for the spindle by reading, never by idling: the GUD1N slows down after
     /// 30–60 s without a read, so a quiet wait ends with the speed it was meant to avoid.
     fn settle(&mut self, lba: u32) -> Result<(), String> {
@@ -149,12 +177,7 @@ impl Session<'_> {
         self.period_ns = self.shape.slowest_turn_ns;
         let mut previous: Option<f64> = None;
         for _ in 0..SETTLE_ROUNDS {
-            let mut ts = Vec::with_capacity(SETTLE_READS);
-            for _ in 0..SETTLE_READS {
-                self.check()?;
-                ts.push(self.read(lba)?);
-            }
-            let fit = estimate_period(&ts, self.shape.rpm.0, self.shape.rpm.1);
+            let fit = self.probe_period(lba)?;
             if fit.coherence <= SETTLED_COHERENCE {
                 previous = None;
                 continue;
@@ -222,6 +245,15 @@ pub fn run_ladder(
     }
     s.settle(reference)?;
 
+    let inner_probe = align((total as f64 * 0.08) as u32).max(lo);
+    let can_probe_clv = inner_probe.abs_diff(reference) >= total / 5;
+    if can_probe_clv && s.is_clv(s.period_ns, inner_probe)? {
+        on_status("检测到恒定线速度，正在切换至恒定转速模式");
+        s.wake_cav(reference, on_status)?;
+    }
+    let mut cav_period_ns = s.period_ns;
+    let mut cav_wakeups = 0usize;
+
     let turn = sectors_per_turn_near(media, reference);
     let near: Vec<u32> = shape
         .near_turns
@@ -262,6 +294,19 @@ pub fn run_ladder(
             Ok(m) => m,
             Err(e) if e == "已取消" => return Err(e),
             Err(e) => {
+                if can_probe_clv && cav_wakeups < 2 {
+                    let slipped = (s.period_ns / cav_period_ns - 1.0).abs() > 0.15
+                        || s.is_clv(cav_period_ns, inner_probe)?;
+                    if slipped {
+                        cav_wakeups += 1;
+                        on_status("光驱降速，正在重新切换恒定转速模式");
+                        let woke = s.wake_cav(reference, on_status)?;
+                        cav_period_ns = s.period_ns;
+                        if woke {
+                            continue;
+                        }
+                    }
+                }
                 on_status(&e);
                 rejected.push(lba);
                 if rejected.len() > cfg.max_targets {
@@ -672,5 +717,82 @@ mod tests {
         let cfg = LadderConfig::default();
         let e = run_ladder(&mut d, &cfg, &AtomicBool::new(true), &mut |_| {}, &mut |_| {}).unwrap_err();
         assert_eq!(e, "已取消");
+    }
+
+    struct ClvUntilWakeDrive {
+        inner: SimDrive,
+        spiral: Spiral,
+        r_mid: f64,
+        clv_until_wake: bool,
+        wake_calls: usize,
+    }
+
+    impl ClvUntilWakeDrive {
+        fn new(seed: u64, clv_until_wake: bool) -> Self {
+            let params = reference_preset().spiral_params();
+            let spiral = Spiral::new(params).unwrap();
+            let ref_lba = Media::Dvd.align((params.total_sectors as f64 * 0.49) as u32);
+            let (r_mid, _) = spiral.locate(Media::Dvd.completion_bit(ref_lba));
+            Self {
+                inner: SimDrive::new(params, seed),
+                spiral,
+                r_mid,
+                clv_until_wake,
+                wake_calls: 0,
+            }
+        }
+    }
+
+    impl TimedDrive for ClvUntilWakeDrive {
+        fn read_timed(&mut self, lba: u32, fua: bool) -> Result<crate::drive::TimedRead, String> {
+            if self.clv_until_wake && self.wake_calls == 0 {
+                let (r, _) = self.spiral.locate(Media::Dvd.completion_bit(lba));
+                self.inner.period_ns = 39.39e6 * (r / self.r_mid);
+            }
+            self.inner.read_timed(lba, fua)
+        }
+        fn capacity(&mut self) -> Result<u32, String> {
+            self.inner.capacity()
+        }
+        fn read_sector(&mut self, lba: u32, buf: &mut [u8; 2048]) -> Result<(), String> {
+            self.inner.read_sector(lba, buf)
+        }
+        fn supports_fua(&self) -> bool {
+            self.inner.supports_fua()
+        }
+        fn set_read_speed(&mut self, kbps: u16) -> Result<(), String> {
+            self.inner.set_read_speed(kbps)
+        }
+        fn wake_cav(&mut self, _target_kbps: u16, _total_sectors: u32, _cancel: &AtomicBool) -> Result<bool, String> {
+            self.wake_calls += 1;
+            self.inner.period_ns = 25.44e6;
+            Ok(true)
+        }
+        fn host_wait(&mut self, ns: u64) {
+            self.inner.host_wait(ns);
+        }
+    }
+
+    #[test]
+    fn recovers_from_clv_cold_start_via_wake_cav() {
+        let mut d = ClvUntilWakeDrive::new(23, true);
+        let cfg = LadderConfig::default();
+        let r = run_ladder(&mut d, &cfg, &AtomicBool::new(false), &mut |_| {}, &mut |_| {}).unwrap();
+        assert_eq!(d.wake_calls, 1);
+        assert_eq!(r.rungs.len(), 56);
+        assert!(!r.suspect && r.spec_problem.is_none(), "{:?}", r.spec_problem);
+        assert!(r.cubic_rms_deg < 0.5, "{}", r.cubic_rms_deg);
+        let truth = Spiral::new(reference_preset().spiral_params()).unwrap();
+        assert!(worst_error(&truth, r.preset.spiral_params()) < 1.0);
+        assert!((r.spindle_period_ms - 25.44).abs() < 0.02, "{}", r.spindle_period_ms);
+    }
+
+    #[test]
+    fn cav_drive_does_not_trigger_wake_cav() {
+        let mut d = ClvUntilWakeDrive::new(23, false);
+        let cfg = LadderConfig::default();
+        let r = run_ladder(&mut d, &cfg, &AtomicBool::new(false), &mut |_| {}, &mut |_| {}).unwrap();
+        assert_eq!(d.wake_calls, 0);
+        assert_eq!(r.rungs.len(), 56);
     }
 }
