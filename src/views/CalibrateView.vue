@@ -143,9 +143,10 @@ const cd = computed(() => isCd(s.drive))
 /** Held from the last time the drive showed its disc: it lists none for a moment after each session. */
 const mediaType = ref('DVD-R')
 watch(() => s.drive, (d) => d && d.disc !== 'none' && d.disc !== 'unsupported' && (mediaType.value = d.mediaType), { immediate: true })
+// Mirrors `Media::image_sectors` in `crates/disc-core/src/media.rs` so the ETA updates synchronously.
 const imageSectors = computed(() => {
   const reported = s.drive?.totalSectors || 0
-  if (cd.value) return (reported || CD_NOMINAL_SECTORS) - CD_MARGIN_SECTORS
+  if (cd.value) return (reported > CD_MARGIN_SECTORS ? reported : CD_NOMINAL_SECTORS) - CD_MARGIN_SECTORS
   // A size left over from a CD the drive held a moment ago is no DVD (issue #8).
   const raw = reported >= DVD_MIN_SECTORS ? reported : DVD_NOMINAL_SECTORS
   return Math.floor(raw / DVD_ECC_SECTORS) * DVD_ECC_SECTORS

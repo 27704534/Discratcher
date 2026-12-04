@@ -64,6 +64,12 @@ impl DiscGeometryPreset {
             c3: self.pitch_cubic,
         }
     }
+
+    /// Sectors an image built with this preset should have: follows `disc_sectors` when the
+    /// drive reports a usable capacity, otherwise uses the preset's own `total_sectors`.
+    pub fn image_sectors(&self, disc_sectors: Option<u32>) -> u32 {
+        self.media.image_sectors(self.total_sectors, disc_sectors)
+    }
 }
 
 /// A calibration found in a file written elsewhere, ready to be named and saved here.
@@ -286,5 +292,39 @@ mod tests {
         let mut p = reference_preset();
         p.outer_radius_mm = p.inner_radius_mm;
         assert!(complete(p).is_err());
+    }
+
+    #[test]
+    fn image_sectors_follows_disc_and_falls_back_to_preset() {
+        let mut dvd = reference_preset();
+        dvd.total_sectors = 2_297_888;
+        // Smaller blank disc: follows disc capacity, aligned to 16, and passes image_fits.
+        let smaller = dvd.image_sectors(Some(2_295_104));
+        assert_eq!(smaller, 2_295_104);
+        assert!(crate::drive::image_fits(smaller as u64, 2_295_104).is_ok());
+        // Non-multiple-of-16 reported capacity is rounded down to 16.
+        assert_eq!(dvd.image_sectors(Some(2_295_111)), 2_295_104);
+        assert!(crate::drive::image_fits(2_295_104, 2_295_111).is_ok());
+        // Larger blank disc: follows disc capacity.
+        let ref_dvd = reference_preset();
+        assert_eq!(ref_dvd.image_sectors(Some(2_297_888)), 2_297_888);
+        assert!(crate::drive::image_fits(2_297_888, 2_297_888).is_ok());
+        // No disc known: preset N rounded down to 16.
+        let mut unaligned = reference_preset();
+        unaligned.total_sectors = 2_297_895;
+        assert_eq!(unaligned.image_sectors(None), 2_297_888);
+        // Stale CD capacity or zero on a DVD falls back to the preset.
+        assert_eq!(dvd.image_sectors(Some(359_849)), 2_297_888);
+        assert_eq!(dvd.image_sectors(Some(0)), 2_297_888);
+
+        // CD: subtracts CD_MARGIN_SECTORS from a reported disc capacity; keeps preset N when none.
+        let cd = cd_test_preset();
+        assert_eq!(cd.image_sectors(Some(359_843)), 359_843 - crate::media::CD_MARGIN_SECTORS);
+        assert!(crate::drive::image_fits(cd.image_sectors(Some(359_843)) as u64, 359_843).is_ok());
+        let short_cd = cd.image_sectors(Some(350_000));
+        assert_eq!(short_cd, 350_000 - crate::media::CD_MARGIN_SECTORS);
+        assert!(crate::drive::image_fits(short_cd as u64, 350_000).is_ok());
+        assert_eq!(cd.image_sectors(None), cd.total_sectors);
+        assert_eq!(cd.image_sectors(Some(0)), cd.total_sectors);
     }
 }

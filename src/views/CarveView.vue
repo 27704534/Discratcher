@@ -102,6 +102,7 @@ import UiButton from '../components/UiButton.vue'
 import UiDialog from '../components/UiDialog.vue'
 import UiIcon from '../components/UiIcon.vue'
 import UiSlider from '../components/UiSlider.vue'
+import { discSectorsFor } from '../disc'
 import { CARVE_FIT } from '../discLook'
 import { COMPOSE_SECONDS, isCd } from '../etaModel'
 import { physicalOuterMm } from '../holo/constants'
@@ -381,7 +382,8 @@ function keydown(e: KeyboardEvent) {
 // ---- Build and burn ----
 const jobName = () => (comp.path ? stem(comp.path) : stem(comp.layers[comp.layers.length - 1]?.name ?? 'carved'))
 async function compose(path: string, ctx?: StepContext) {
-  const r = await call<BuiltIso>('build_carved_iso', { config: { ...c, layers: comp.layers, outputIsoPath: path, preset: s.preset } })
+  const discSectors = discSectorsFor(s.drive, s.preset)
+  const r = await call<BuiltIso>('build_carved_iso', { config: { ...c, layers: comp.layers, outputIsoPath: path, preset: s.preset }, discSectors })
   // A foreign byte means the image is not what was asked for: never write that to a disc.
   if (r.audit.foreignBytes) throw t('carve.selfCheckFail', { n: r.audit.foreignBytes, lba: r.audit.worstLba })
   // An over-dark image is a risk the user is allowed to take: warn, then obey.

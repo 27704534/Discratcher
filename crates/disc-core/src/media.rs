@@ -4,6 +4,9 @@
 use crate::{ecma130, ecma267};
 use serde::{Deserialize, Serialize};
 
+/// Margin left at the outer edge of a CD-R for the burner's run-out blocks.
+pub const CD_MARGIN_SECTORS: u32 = 64;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Media {
@@ -75,6 +78,26 @@ impl Media {
 
     pub fn align(self, lba: u32) -> u32 {
         lba / self.block() * self.block()
+    }
+
+    /// Image length in sectors for a disc of this family: follows `disc_sectors` when the
+    /// drive reports a usable capacity, otherwise falls back to `fallback_sectors`.
+    /// DVD images are rounded down to an ECC block (16 sectors); CD images leave
+    /// `CD_MARGIN_SECTORS` for the burner's run-out blocks when sized from a disc's raw
+    /// capacity. Mirrored in `src/views/CalibrateView.vue` for the synchronous ETA estimate.
+    pub fn image_sectors(self, fallback_sectors: u32, disc_sectors: Option<u32>) -> u32 {
+        match self {
+            Self::Dvd => {
+                // A size left over from a CD the drive held a moment ago is no DVD (issue #8).
+                let min = self.ladder().min_sectors;
+                let raw = disc_sectors.filter(|&n| n >= min).unwrap_or(fallback_sectors);
+                self.align(raw)
+            }
+            Self::Cd => match disc_sectors.filter(|&n| n > CD_MARGIN_SECTORS) {
+                Some(n) => n - CD_MARGIN_SECTORS,
+                None => fallback_sectors,
+            },
+        }
     }
 
     /// Channel bit where a timed read of `lba` is taken to end.

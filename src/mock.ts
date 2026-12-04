@@ -190,8 +190,9 @@ export async function call(cmd: string, a: Record<string, any>): Promise<unknown
       await wait(60)
       return disc(a.previewSize, a.config.servoSafeDither ? 90 : 0)
     case 'build_carved_iso': {
+      const sectors = a.discSectors ?? a.config.preset.totalSectors ?? 2295104
       for (let p = 0; p <= 100; p += 5) { emit('carve://progress', { percent: p, mbPerS: 512, maxSectorDarkRatio: 0.652 }); await wait(40) }
-      return { summary: { outputIsoPath: a.config.outputIsoPath, totalSectors: 2295104, bytes: 4700372992, elapsedSeconds: 9.2, mbPerS: 511, meanDarkRatio: 0.21, maxSectorDarkRatio: 0.652, maxDarkRunBytes: 2, servoSafe: true, limitOk: true }, audit: { sectors: 2295104, foreignBytes: 0, maxSectorDarkRatio: 0.652, worstLba: 912344 } }
+      return { summary: { outputIsoPath: a.config.outputIsoPath, totalSectors: sectors, bytes: sectors * 2048, elapsedSeconds: 9.2, mbPerS: 511, meanDarkRatio: 0.21, maxSectorDarkRatio: 0.652, maxDarkRunBytes: 2, servoSafe: true, limitOk: true }, audit: { sectors, foreignBytes: 0, maxSectorDarkRatio: 0.652, worstLba: 912344 } }
     }
     case 'start_calibration': {
       const rungs = []
@@ -228,9 +229,11 @@ export async function call(cmd: string, a: Record<string, any>): Promise<unknown
       return null
     case 'holo_response_tables':
       return (globalThis as { __tables?: ArrayBuffer }).__tables ?? mockTables()
-    case 'holo_build_scene_iso':
+    case 'holo_build_scene_iso': {
       await wait(300)
-      return { outputIsoPath: a.outputIsoPath, totalSectors: 2295104, usage: [] }
+      const sectors = a.discSectors ?? a.preset?.totalSectors ?? 2295104
+      return { outputIsoPath: a.outputIsoPath, totalSectors: sectors, usage: [] }
+    }
     case 'design_recents':
       return listRecents()
     case 'design_forget_recent':
