@@ -4,7 +4,7 @@
 //! its own angle. Tracks run in circles, so depth works best near 12 and 6 o'clock of that
 //! position, and those places lie elsewhere on the disc for every other one. Each position is
 //! solved by itself; a cell of the disc belongs to one position only. Everything no object
-//! covers is one dark sequence (`design::BACKGROUND_BYTE`).
+//! covers is one dark sequence (`design::BACKGROUND_MOTIF`).
 
 use super::codebook::Codebook;
 use super::design::{self, Responses, Solved};
@@ -846,7 +846,7 @@ pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, pre
         return Err("场景中没有可见模型".into());
     }
     let (n, k) = (opts.grid, resp.options);
-    let bg = cb.entries.iter().position(|e| e.bytes.iter().all(|&b| b == design::BACKGROUND_BYTE)).ok_or("码本里没有背景序列")?;
+    let bg = design::background_entry(cb).ok_or("码本里没有背景序列")?;
     let mut patches = Vec::with_capacity(groups.len());
     for g in &groups {
         let pos = &positions[g.at];
@@ -1451,12 +1451,12 @@ mod tests {
             mean_de_old += do_ / poses.len() as f64;
         }
         assert!(
-            max_y_new < max_y_old && max_y_new < 0.16,
-            "robust black should stay darker across poses: new max_y={max_y_new:.4} vs legacy max_y={max_y_old:.4}"
+            max_y_new <= max_y_old + 1e-6 && max_y_new < 0.09,
+            "robust black should stay dark across poses: new max_y={max_y_new:.4} vs legacy max_y={max_y_old:.4}"
         );
         assert!(
-            mean_de_new < mean_de_old,
-            "robust black should have lower Oklab error across poses: new={mean_de_new:.4} vs legacy={mean_de_old:.4}"
+            mean_de_new <= mean_de_old + 1e-6,
+            "robust black should have low Oklab error across poses: new={mean_de_new:.4} vs legacy={mean_de_old:.4}"
         );
     }
 
@@ -1666,7 +1666,7 @@ mod tests {
         let sol_mono = solve(&sc_mono, &opts, cb, resp, &preset).unwrap();
         assert_eq!(sol_mono.flat.at(34.0 / across, 0.0), Some(0));
         assert_eq!(sol_mono.flat.at(48.0 / across, 0.0), Some(0));
-        let bg = cb.entries.iter().position(|e| e.bytes.iter().all(|&b| b == design::BACKGROUND_BYTE)).unwrap();
+        let bg = design::background_entry(cb).unwrap();
         for cell in sol_mono.solved.weights.chunks_exact(k) {
             for (j, &w) in cell.iter().enumerate() {
                 let want = if j == bg { 1.0 } else { 0.0 };
@@ -1769,7 +1769,7 @@ mod tests {
     fn position_crop_keeps_only_sectors_and_90_is_uncropped() {
         let shared = design::shared_codebook(0.1333);
         let preset = reference_preset();
-        let bg = shared.0.entries.iter().position(|e| e.bytes.iter().all(|&b| b == design::BACKGROUND_BYTE)).unwrap();
+        let bg = design::background_entry(&shared.0).unwrap();
         let grid = 96usize;
         let opts = Options { grid, ..Default::default() };
         let k = shared.1.options;
@@ -1913,22 +1913,22 @@ mod tests {
         let (c11, c10, c1m) = (pearson(&r1, &targets[TRANSFORM_VIEWS - 1]), pearson(&r1, &targets[0]), pearson(&r1, &targets[mid_v]));
         let (cmm, cm0, cm1) = (pearson(&r_mid, &targets[mid_v]), pearson(&r_mid, &targets[0]), pearson(&r_mid, &targets[TRANSFORM_VIEWS - 1]));
 
-        // Unlit cell inside the kept sector uses the darkest transform background, darker than 0xA7.
-        let bg_a7 = cb.entries.iter().position(|e| e.bytes.iter().all(|&b| b == design::BACKGROUND_BYTE)).unwrap();
+        // Unlit cell inside the kept sector uses the darkest transform background.
+        let bg_default = design::background_entry(cb).unwrap();
         let poses = transform_poses(&opts, lamp, tilt, 0.0);
         let crop0 = flat::PositionCrop::load(&p0, preset.outer_radius_mm, None).unwrap();
         let (t_bg, t_bg_max) = transform_background(&crop0, &poses, resp, &preset);
-        let mut a7_max = 0.0f64;
+        let mut default_max = 0.0f64;
         let ro = preset.outer_radius_mm;
         for &(eye, lamp) in &poses {
             let s = scene::Scene { light_mm: lamp, camera_mm: eye, ..Default::default() };
             let (gt, gr) = scene::g_at(&s, 0.0, -41.0);
-            let y = (1.0 - PLAIN_LEAK) * super::super::lightfield::luma(resp.at(bg_a7, gt, gr))
+            let y = (1.0 - PLAIN_LEAK) * super::super::lightfield::luma(resp.at(bg_default, gt, gr))
                 + PLAIN_LEAK * super::super::lightfield::luma(resp.at(resp.options - 1, gt, gr));
-            a7_max = a7_max.max(y);
+            default_max = default_max.max(y);
         }
         println!(
-            "transform_star: t=0(own={c00:.3}, t1={c01:.3}, mid={c0m:.3}) t=0.5(own={cmm:.3}, t0={cm0:.3}, t1={cm1:.3}) t=1(own={c11:.3}, t0={c10:.3}, mid={c1m:.3}) | bg_opt={t_bg} (plain={}) max_y={t_bg_max:.4} vs 0xA7(opt {bg_a7}) max_y={a7_max:.4}",
+            "transform_star: t=0(own={c00:.3}, t1={c01:.3}, mid={c0m:.3}) t=0.5(own={cmm:.3}, t0={cm0:.3}, t1={cm1:.3}) t=1(own={c11:.3}, t0={c10:.3}, mid={c1m:.3}) | bg_opt={t_bg} (plain={}) max_y={t_bg_max:.4} vs default_bg(opt {bg_default}) max_y={default_max:.4}",
             t_bg == cb.entries.len(),
         );
         assert!(c00 > c01, "t=0 render must correlate better with t=0 target than t=1: own={c00:.3} other={c01:.3}");
@@ -1936,15 +1936,15 @@ mod tests {
         assert!(c00 > c0m + 0.15, "t=0 (face-on) must clearly beat t=0.5 (edge-on): own={c00:.3} mid={c0m:.3}");
         assert!(cmm > cm0.max(cm1) + 0.15, "t=0.5 (edge-on) must clearly beat face-on endpoints: own={cmm:.3} t0={cm0:.3} t1={cm1:.3}");
         assert!(c11 > c1m + 0.15, "t=1 (face-on) must clearly beat t=0.5 (edge-on): own={c11:.3} mid={c1m:.3}");
-        assert!(t_bg_max < a7_max, "transform background opt {t_bg} ({t_bg_max:.3}) must be darker than 0xA7 ({a7_max:.3})");
-        // Check an unlit cell at 6 o'clock (0, +41 mm), inside ±30° crop sector.
+        assert!(t_bg_max <= default_max + 1e-6, "transform background opt {t_bg} ({t_bg_max:.3}) must be at least as dark as default bg ({default_max:.3})");
+        // Check an unlit cell at 6 o'clock (0, +41 mm), inside +-30 deg crop sector.
         let unlit_u = 0.5;
         let unlit_v = 0.5 + 41.0 / (2.0 * ro);
         let w = sol.solved.cell(unlit_u, unlit_v).unwrap();
         assert_eq!(w[t_bg], 1.0, "unlit cell inside transform crop sector must use opt {t_bg}");
-        // Check an unlit cell at 3 o'clock (+41, 0 mm), outside ±30° crop sector, keeps 0xA7.
+        // Check an unlit cell at 3 o'clock (+41, 0 mm), outside +-30 deg crop sector, keeps default background.
         let out_w = sol.solved.cell(0.5 + 41.0 / (2.0 * ro), 0.5).unwrap();
-        assert_eq!(out_w[bg_a7], 1.0, "unlit cell outside transform crop sector must keep 0xA7");
+        assert_eq!(out_w[bg_default], 1.0, "unlit cell outside transform crop sector must keep default background");
     }
 
     #[test]
@@ -2571,7 +2571,7 @@ mod frames_study {
         let k = resp.options;
         let plain = k - 1;
         let bg = bg_override
-            .or_else(|| cb.entries.iter().position(|e| e.bytes.iter().all(|&b| b == design::BACKGROUND_BYTE)))
+            .or_else(|| design::background_entry(cb))
             .unwrap_or_else(|| {
                 (0..plain)
                     .min_by(|&a, &b| {

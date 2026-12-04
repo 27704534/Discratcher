@@ -792,9 +792,21 @@ pub fn solve(input: &DesignInput, resp: &Responses, preset: &DiscGeometryPreset)
     Ok(Solved { grid: n, options: k, weights, error: err / rows.max(1.0) })
 }
 
-/// The sequence a scene's empty cells are given: one byte repeated, 1.172 lines per µm, dark
-/// wherever `|g_t|` is below about 0.5.
-pub const BACKGROUND_BYTE: u8 = 0xA7;
+/// The sequence a scene's empty cells are given: the darkest choice-free periodic cycle
+/// from our EFM+ search (`codebook::DARK_MOTIFS[0]`), staying outside the visible band
+/// across the colour solver's pose set and tilt sweep.
+pub const BACKGROUND_MOTIF: &[u8] = codebook::DARK_MOTIFS[0];
+
+/// Return the index of the codebook entry matching `BACKGROUND_MOTIF` repeated across the frame.
+pub fn background_entry(cb: &Codebook) -> Option<usize> {
+    cb.entries.iter().position(|e| {
+        !e.bytes.is_empty()
+            && e.bytes
+                .iter()
+                .enumerate()
+                .all(|(i, &b)| b == BACKGROUND_MOTIF[i % BACKGROUND_MOTIF.len()])
+    })
+}
 
 /// Gives every cell that is black in all views the same background sequence.
 ///
@@ -803,7 +815,7 @@ pub const BACKGROUND_BYTE: u8 = 0xA7;
 /// other pose the background turns into bright rainbow streaks. One high-frequency sequence
 /// is dark for every lamp and eye whose `|g_t|` stays below 0.5, all round the disc.
 pub fn uniform_background(solved: &mut Solved, input: &DesignInput, cb: &Codebook) -> Result<(), String> {
-    let Some(bg) = cb.entries.iter().position(|e| e.bytes.iter().all(|&b| b == BACKGROUND_BYTE)) else {
+    let Some(bg) = background_entry(cb) else {
         return Err("码本里没有背景序列".into());
     };
     let (n, k) = (solved.grid, solved.options);
@@ -919,10 +931,36 @@ pub struct DesignSummary {
     pub usage: Vec<f64>,
 }
 
-/// Low-discrepancy threshold for the `j`-th sync frame on the disc.
+/// Compute the R2 quasirandom sequence constants `(1 / phi_2, 1 / phi_2^2)` from Martin
+/// Roberts, "The Unreasonable Effectiveness of Quasirandom Sequences" (2018), where `phi_2`
+/// is the plastic number (the unique real root of `x^3 = x + 1`).
+fn r2_constants() -> (f64, f64) {
+    // Newton iteration on f(x) = x^3 - x - 1 = 0 converges quadratically to full f64
+    // precision from x = 1.0 in fewer than 10 steps.
+    let mut x = 1.0_f64;
+    for _ in 0..16 {
+        x -= (x * x * x - x - 1.0) / (3.0 * x * x - 1.0);
+    }
+    (1.0 / x, 1.0 / (x * x))
+}
+
+/// Two-dimensional low-discrepancy threshold in `[0, 1)` over a frame's spiral track
+/// (turn index) and its sync-frame position along that turn, using the R2 sequence.
 #[inline]
-fn frame_threshold(j: u64) -> f32 {
-    ((j.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 40) as f32) / (1u64 << 24) as f32
+fn r2_threshold(track: u64, along: u64, a1: f64, a2: f64) -> f32 {
+    // Take fractional parts separately so large track indices keep full mantissa precision.
+    let t = (0.5 + (a1 * track as f64).fract() + (a2 * along as f64).fract()).fract() as f32;
+    if t >= 1.0 { 0.0 } else { t }
+}
+
+/// Convert a spiral `(radius_mm, cumulative_angle_rad)` position into `(track, along)`
+/// integer coordinates: the turn index along the spiral and the sync-frame index along
+/// that turn.
+#[inline]
+fn spiral_frame_coords(r: f64, th: f64, frame_mm: f64) -> (u64, u64) {
+    let track = (th / std::f64::consts::TAU).floor().max(0.0) as u64;
+    let along = (th.rem_euclid(std::f64::consts::TAU) * r / frame_mm).floor().max(0.0) as u64;
+    (track, along)
 }
 
 /// Build a DVD ISO image from a solved cell-weight grid and its matching codebook.
@@ -962,6 +1000,8 @@ pub fn build_iso(
     let mut map = create_mapped(path, total as u64 * SECTOR_BYTES as u64)?;
     let lut = build_scrambler_lut();
     let slots = frame_slots();
+    let (r2_a1, r2_a2) = r2_constants();
+    let frame_mm = super::frame::FRAME_BITS as f64 * spiral.params.bit_mm;
     let ro2 = 2.0 * spiral.params.ro;
     let usage: Vec<AtomicU64> = (0..k).map(|_| AtomicU64::new(0)).collect();
     let done = AtomicU64::new(0);
@@ -983,7 +1023,7 @@ pub fn build_iso(
             let key = &lut[seed_index(lba)];
             // Plain data unless a slot is given an entry.
             s.copy_from_slice(key);
-            for (si, slot) in slots.iter().enumerate() {
+            for slot in &slots {
                 let mid = lba as f64 * SECTOR_CHANNEL_BITS as f64 + main_byte_bit(slot.first) as f64 + slot.len as f64 * 8.0;
                 let (r, th) = spiral.locate(mid);
                 let (u, v) = (0.5 + r * th.cos() / ro2, 0.5 + r * th.sin() / ro2);
@@ -993,7 +1033,8 @@ pub fn build_iso(
                 };
                 let mut pick = plain;
                 let mut acc = 0.0f32;
-                let thr = frame_threshold(lba as u64 * 32 + si as u64);
+                let (track, along) = spiral_frame_coords(r, th, frame_mm);
+                let thr = r2_threshold(track, along, r2_a1, r2_a2);
                 for (o, &wo) in w.iter().enumerate() {
                     acc += wo;
                     if thr < acc {
@@ -1538,6 +1579,133 @@ mod tests {
             spread(w0_lit)
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn r2_constants_satisfy_plastic_equation() {
+        let (a1, a2) = r2_constants();
+        let phi = 1.0 / a1;
+        assert!((phi * phi * phi - phi - 1.0).abs() < 1e-14, "phi^3 - phi - 1 = {}", phi * phi * phi - phi - 1.0);
+        assert!((a2 - a1 * a1).abs() < 1e-15);
+    }
+
+    #[test]
+    fn r2_2d_frame_allocation_beats_1d_hash_discrepancy() {
+        let preset = reference_preset();
+        let spiral = Spiral::new(preset.spiral_params()).unwrap();
+        let slots = frame_slots();
+        let (a1, a2) = r2_constants();
+        let frame_mm = super::super::frame::FRAME_BITS as f64 * spiral.params.bit_mm;
+        let ro2 = 2.0 * spiral.params.ro;
+
+        // Sample cells across the full DVD data ring (r = 26..56 mm at 12 o'clock) to capture
+        // the spiral's varying sectors-per-turn, where a 1-D global index hash hits resonances
+        // between neighbouring tracks while 2-D R2 over (track, along) stays uniformly spaced.
+        let grid = 256usize;
+        let target_cx = (0.5 * grid as f64) as usize;
+        let weights = [0.50f32, 0.30, 0.15, 0.05];
+        let pick_entry = |thr: f32| -> usize {
+            let mut acc = 0.0f32;
+            for (o, &wo) in weights.iter().enumerate() {
+                acc += wo;
+                if thr < acc {
+                    return o;
+                }
+            }
+            weights.len() - 1
+        };
+        let old_1d_hash = |j: u64| -> f32 {
+            ((j.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 40) as f32) / (1u64 << 24) as f32
+        };
+
+        let radii_mm = [26.0, 29.0, 32.0, 35.0, 38.0, 41.0, 44.0, 47.0, 50.0, 53.0, 56.0];
+        let mut cells: Vec<(f64, u64, u64, Vec<(u64, u64, u64)>)> = Vec::new();
+        for &rad in &radii_mm {
+            let target_cy = ((0.5 - rad / ro2) * grid as f64) as usize;
+            let lba_lo = spiral.lba_at_radius((rad - 0.6).max(preset.inner_radius_mm)).saturating_sub(64);
+            let lba_hi = (spiral.lba_at_radius((rad + 0.6).min(preset.outer_radius_mm)) + 64).min(preset.total_sectors);
+            let mut cell_frames: Vec<(u64, u64, u64)> = Vec::new();
+            for lba in lba_lo..lba_hi {
+                for (si, slot) in slots.iter().enumerate() {
+                    let mid = lba as f64 * SECTOR_CHANNEL_BITS as f64
+                        + main_byte_bit(slot.first) as f64
+                        + slot.len as f64 * 8.0;
+                    let (r, th) = spiral.locate(mid);
+                    let (u, v) = (0.5 + r * th.cos() / ro2, 0.5 + r * th.sin() / ro2);
+                    if !(0.0..1.0).contains(&u) || !(0.0..1.0).contains(&v) {
+                        continue;
+                    }
+                    let cx = (u * grid as f64) as usize;
+                    let cy = (v * grid as f64) as usize;
+                    if cx == target_cx && cy == target_cy {
+                        let (track, along) = spiral_frame_coords(r, th, frame_mm);
+                        cell_frames.push((track, along, lba as u64 * 32 + si as u64));
+                    }
+                }
+            }
+            assert!(cell_frames.len() > 1000, "r={rad}: expected >1000 frames, got {}", cell_frames.len());
+            let min_track = cell_frames.iter().map(|f| f.0).min().unwrap();
+            let max_track = cell_frames.iter().map(|f| f.0).max().unwrap();
+            cells.push((rad, min_track, max_track, cell_frames));
+        }
+
+        let measure_discrepancy = |block_tracks: usize, use_r2: bool| -> (f64, f64, f64) {
+            let mut sum_sq = 0.0f64;
+            let mut sum_abs = 0.0f64;
+            let mut max_abs = 0.0f64;
+            let mut count = 0usize;
+            for &(_, min_track, max_track, ref cell_frames) in &cells {
+                let n_tracks = (max_track - min_track + 1) as usize;
+                let n_blocks = n_tracks / block_tracks;
+                for bi in 0..n_blocks {
+                    let t0 = min_track + (bi * block_tracks) as u64;
+                    let t1 = t0 + block_tracks as u64;
+                    let mut hist = [0usize; 4];
+                    let mut total = 0usize;
+                    for &(track, along, j) in cell_frames {
+                        if track >= t0 && track < t1 {
+                            let thr = if use_r2 { r2_threshold(track, along, a1, a2) } else { old_1d_hash(j) };
+                            hist[pick_entry(thr)] += 1;
+                            total += 1;
+                        }
+                    }
+                    if total == 0 {
+                        continue;
+                    }
+                    for e in 0..weights.len() {
+                        let err = (hist[e] as f64 / total as f64 - weights[e] as f64).abs();
+                        sum_sq += err * err;
+                        sum_abs += err;
+                        max_abs = max_abs.max(err);
+                        count += 1;
+                    }
+                }
+            }
+            ((sum_sq / count as f64).sqrt(), sum_abs / count as f64, max_abs)
+        };
+
+        for &block in &[8usize, 16, 32, 64] {
+            let (rms_old, mae_old, max_old) = measure_discrepancy(block, false);
+            let (rms_r2, mae_r2, max_r2) = measure_discrepancy(block, true);
+            println!(
+                "block={block:2} tracks ({} cells): 1D hash rms={rms_old:.4} mae={mae_old:.4} max={max_old:.4} | 2D R2 rms={rms_r2:.4} mae={mae_r2:.4} max={max_r2:.4}",
+                cells.len()
+            );
+            assert!(
+                rms_r2 < rms_old,
+                "block={block}: 2D R2 rms ({rms_r2:.4}) must beat 1D hash ({rms_old:.4})"
+            );
+            assert!(
+                max_r2 < max_old,
+                "block={block}: 2D R2 max ({max_r2:.4}) must beat 1D hash ({max_old:.4})"
+            );
+            if block >= 32 {
+                assert!(
+                    max_r2 < max_old * 0.65,
+                    "block={block}: 2D R2 max ({max_r2:.4}) must be much lower than 1D hash ({max_old:.4})"
+                );
+            }
+        }
     }
 }
 
