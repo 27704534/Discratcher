@@ -23,8 +23,4 @@ pub mod community;
 #[cfg(test)]
 mod color_study;
 #[cfg(test)]
-mod colour_quality_study;
-#[cfg(test)]
 mod colour_bench;
-#[cfg(test)]
-mod regression_check;

@@ -17,8 +17,7 @@ pub struct PatchSpec {
 }
 
 /// Published X-Rite ColorChecker Classic 24-patch sRGB values (D65, 8-bit sRGB;
-/// Pascale 2006 / BabelColor / X-Rite published table). Shared with
-/// `colour_quality_study`.
+/// Pascale 2006 / BabelColor / X-Rite published table).
 pub const COLORCHECKER_24: [PatchSpec; 24] = [
     PatchSpec { name: "Dark Skin", srgb: [115, 82, 68] },
     PatchSpec { name: "Light Skin", srgb: [194, 150, 130] },

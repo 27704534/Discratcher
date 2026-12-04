@@ -35,15 +35,6 @@ pub const TRANSFORM_EXPOSURE: f64 = 0.6;
 pub const HEAD_HALF_SPAN_MM: f64 = 40.0;
 /// Half of standard adult interpupillary distance (64 mm, Dodgson 2004), mm.
 pub(crate) const EYE_HALF_MM: f64 = 32.0;
-/// Colour weight for the legacy colour-cell solver, holding greys neutral even past local white headroom.
-#[cfg(test)]
-pub const PICTURE_CHROMA: f64 = 9.0;
-/// Legacy colour-cell solver: a cell this much brighter than asked is solved again with brightness held.
-#[cfg(test)]
-const PICTURE_OVERBRIGHT: f64 = 1.2;
-/// Legacy colour-cell solver: how hard brightness is held on re-solve.
-#[cfg(test)]
-pub(crate) const PICTURE_HOLD: f64 = 6.0;
 /// Symmetric tilt spread (degrees) for the robust colour-cell pose set.
 /// Chosen by bench sweep over {0.5, 1.0, 1.5, 2.0} deg and off-design weights {0.05..0.50}:
 /// t=1.0 deg with eye_w=0.05, tilt_w=0.25 cuts 12h sweep mean dE from 0.2493 to 0.1752 (-30%)
@@ -562,61 +553,6 @@ pub fn spin_angle(x: f64, y: f64, look: f64) -> f64 {
     x.atan2(-y) - look
 }
 
-/// Legacy single-pose linear-RGB colour-cell solver. Kept unchanged so we can burn an old-vs-new
-/// comparison disc; remove once the comparison disc confirms the new solver.
-#[cfg(test)]
-pub(crate) fn solve_colour_cell_legacy(x: f64, y: f64, rgb: [f32; 3], exposure: f64, hold: f64, (eye, lamp): (V3, V3), resp: &Responses) -> Vec<f32> {
-    let k = resp.options;
-    let plain = k - 1;
-    let luma = |p: [f32; 3]| 0.2126 * p[0] as f64 + 0.7152 * p[1] as f64 + 0.0722 * p[2] as f64;
-    let target_lin = [srgb_to_linear(rgb[0]), srgb_to_linear(rgb[1]), srgb_to_linear(rgb[2])];
-    let target_luma = 0.2126 * target_lin[0] + 0.7152 * target_lin[1] + 0.0722 * target_lin[2];
-    let t = target_luma * exposure;
-    let colour = PICTURE_CHROMA.sqrt();
-    let (gt, gr) = scene::g_at(&scene::Scene { light_mm: lamp, camera_mm: eye, ..Default::default() }, x, y);
-    let cols: Vec<[f32; 3]> = (0..k).map(|j| resp.at(j, gt, gr)).collect();
-    let plain_y = luma(cols[plain]);
-
-    let solve = |bright: f64| -> Vec<f64> {
-        let (mut g, mut h) = (vec![0.0f64; k * k], vec![0.0f64; k]);
-        let mut row = vec![0.0f64; k];
-        let mut add = |row: &[f64], b: f64| {
-            for p in 0..k {
-                h[p] += row[p] * b;
-                let (a, g) = (row[p], &mut g[p * k + p..(p + 1) * k]);
-                for (g, r) in g.iter_mut().zip(&row[p..]) {
-                    *g += a * r;
-                }
-            }
-        };
-        for j in 0..k {
-            row[j] = bright * (1.0 - PLAIN_LEAK) * luma(cols[j]);
-        }
-        add(&row, bright * (t - PLAIN_LEAK * plain_y).max(0.0));
-        if colour > 0.0 && t > 1e-6 {
-            for ch in 0..3 {
-                for j in 0..k {
-                    row[j] = colour * (1.0 - PLAIN_LEAK) * (cols[j][ch] as f64 - luma(cols[j]));
-                }
-                let target_chroma = (target_lin[ch] - target_luma) * exposure;
-                add(&row, colour * (target_chroma - PLAIN_LEAK * (cols[plain][ch] as f64 - plain_y)));
-            }
-        }
-        for p in 0..k {
-            for q in 0..p {
-                g[p * k + q] = g[q * k + p];
-            }
-        }
-        design::solve_simplex_qp(&g, &h, k)
-    };
-    let mut w = solve(1.0);
-    let seen = |w: &[f64]| (1.0 - PLAIN_LEAK) * w.iter().zip(&cols).map(|(w, c)| w * luma(*c)).sum::<f64>() + PLAIN_LEAK * plain_y;
-    if t > 1e-6 && seen(&w) > PICTURE_OVERBRIGHT * t {
-        w = solve(hold);
-    }
-    w.into_iter().map(|w| w as f32).collect()
-}
-
 /// Floor on LMS components when differentiating x^(1/3) in Oklab Gauss-Newton so dark cells
 /// keep a finite, well-conditioned Jacobian (1e-4^(1/3) = 0.0464, derivative <= 155).
 const OKLAB_LMS_JAC_FLOOR: f64 = 1e-4;
@@ -665,8 +601,8 @@ pub(crate) fn colour_poses(opts: &Options, lamp_mm: V3, angle: f64) -> [((V3, V3
 ///
 /// Per-cell lightness compression and constant-L chroma pre-clipping were ablated on the bench
 /// and omitted: direct Oklab least-squares (`COLOUR_OKLAB_CHROMA_WEIGHT = 1.0`) outperformed both
-/// `Clamp` and `LinearCompress` on every bench metric and already holds edge-of-reach hues from
-/// washing out without needing the legacy overbright re-solve.
+/// `Clamp` and `LinearCompress` on every bench metric and holds edge-of-reach hues from washing
+/// out directly.
 pub(crate) fn solve_colour_cell(
     x: f64,
     y: f64,
@@ -835,101 +771,12 @@ pub(crate) fn solve_colour_cell(
     w.into_iter().map(|v| v as f32).collect()
 }
 
-/// Number of pre-rewrite codebook entries (12 swatch + periodic motifs), before the
-/// sub-fundamental low-frequency carriers and dark entries were added to `designer_extend`.
-#[cfg(test)]
-pub(crate) const LEGACY_CODEBOOK_ENTRIES: usize =
-    super::swatch::CODEBOOK_ENTRIES + super::codebook::PERIODIC_MOTIFS.len();
-
-/// Slice `resp` down to the pre-rewrite codebook entries (`0..LEGACY_CODEBOOK_ENTRIES`) plus
-/// plain data (`resp.options - 1`), preserving the exact swatch-normalised luminance scale.
-#[cfg(test)]
-pub(crate) fn legacy_responses(resp: &Responses) -> Responses {
-    let legacy_n = LEGACY_CODEBOOK_ENTRIES;
-    assert!(
-        resp.options > legacy_n,
-        "responses has {} options, expected > {legacy_n}",
-        resp.options
-    );
-    let plain = resp.options - 1;
-    let mut rgb = Vec::with_capacity(legacy_n + 1);
-    rgb.extend_from_slice(&resp.rgb[..legacy_n]);
-    rgb.push(resp.rgb[plain].clone());
-    Responses { options: legacy_n + 1, gt_bins: resp.gt_bins, gr_bins: resp.gr_bins, rgb }
-}
-
-/// Run `solve_colour_cell_legacy` on the pre-rewrite `legacy_resp` subset and pad the weights
-/// back into the full production option space (`0.0` on the new low-carrier/dark entries, plain
-/// weight placed at `full_options - 1`).
-#[cfg(test)]
-pub(crate) fn solve_colour_cell_legacy_padded(
-    x: f64,
-    y: f64,
-    rgb: [f32; 3],
-    exposure: f64,
-    hold: f64,
-    pose: (V3, V3),
-    legacy_resp: &Responses,
-    full_options: usize,
-) -> Vec<f32> {
-    let w_sub = solve_colour_cell_legacy(x, y, rgb, exposure, hold, pose, legacy_resp);
-    let legacy_n = legacy_resp.options - 1;
-    let mut w_full = vec![0.0f32; full_options];
-    w_full[..legacy_n].copy_from_slice(&w_sub[..legacy_n]);
-    w_full[full_options - 1] = w_sub[legacy_n];
-    w_full
-}
-
 /// Solve every position and lay the patches out on the disc. Groups already solved, and not
 /// changed since, are taken from the last few.
 ///
 /// Where two things want the same cell, the later position wins, and within a position the one
 /// higher in its list; a group of models stands where its top member does.
 pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, preset: &DiscGeometryPreset) -> Result<Solution, String> {
-    solve_inner(scene, opts, cb, resp, preset, None, None)
-}
-
-/// Test-only entry point identical to [`solve`] except that any colour picture whose `id` is in
-/// `legacy_picture_ids` is solved with `solve_colour_cell_legacy` restricted to the pre-rewrite
-/// codebook subset (swatch + periodic motifs + plain). Keeps the old-vs-new comparison disc on
-/// the exact production scene/turntable/build_iso pipeline without exposing a user-facing option.
-#[cfg(test)]
-pub(crate) fn solve_with_legacy_pictures(
-    scene: &Scene,
-    opts: &Options,
-    cb: &Codebook,
-    resp: &Responses,
-    preset: &DiscGeometryPreset,
-    legacy_picture_ids: &[&str],
-) -> Result<Solution, String> {
-    solve_inner(scene, opts, cb, resp, preset, Some(legacy_picture_ids), None)
-}
-
-/// Test-only entry point identical to [`solve`] except that the background entry index is
-/// supplied explicitly (so a reconstructed pre-branch codebook with `[0xA7]` as background can
-/// be solved through the exact production pipeline without touching the shared patch cache).
-#[cfg(test)]
-pub(crate) fn solve_with_background(
-    scene: &Scene,
-    opts: &Options,
-    cb: &Codebook,
-    resp: &Responses,
-    preset: &DiscGeometryPreset,
-    bg_override: usize,
-) -> Result<Solution, String> {
-    solve_inner(scene, opts, cb, resp, preset, None, Some(bg_override))
-}
-
-fn solve_inner(
-    scene: &Scene,
-    opts: &Options,
-    cb: &Codebook,
-    resp: &Responses,
-    preset: &DiscGeometryPreset,
-    legacy_picture_ids: Option<&[&str]>,
-    bg_override: Option<usize>,
-) -> Result<Solution, String> {
-    let _ = legacy_picture_ids;
     const KEEP: usize = 16;
     static CACHE: Mutex<Vec<(String, Arc<Patch>)>> = Mutex::new(Vec::new());
     // The design says where the lamp and the eye are; the options only fill in what it leaves out.
@@ -949,10 +796,7 @@ fn solve_inner(
         return Err("场景中没有可见模型".into());
     }
     let (n, k) = (opts.grid, resp.options);
-    let bg = match bg_override {
-        Some(b) => b,
-        None => design::background_entry(cb).ok_or("码本里没有背景序列")?,
-    };
+    let bg = design::background_entry(cb).ok_or("码本里没有背景序列")?;
     let mut patches = Vec::with_capacity(groups.len());
     for g in &groups {
         let pos = &positions[g.at];
@@ -967,22 +811,16 @@ fn solve_inner(
             .collect();
         let p_opts = position_options(pos, g.mode, &opts);
         let key = serde_json::to_string(&(pos.phi_deg, g.mode, g.shape, &same, lamp, &p_opts, preset)).map_err(|e| e.to_string())?;
-        let held = if bg_override.is_some() {
-            None
-        } else {
-            CACHE.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|c| c.0 == key).map(|c| c.1.clone())
-        };
+        let held = CACHE.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|c| c.0 == key).map(|c| c.1.clone());
         let patch = match held {
             Some(p) => p,
             None => {
                 let p = Arc::new(solve_position(pos, g.mode, g.shape, &g.objects, lamp, &p_opts, resp, preset)?);
-                if bg_override.is_none() {
-                    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-                    if cache.len() >= KEEP {
-                        cache.remove(0);
-                    }
-                    cache.push((key, p.clone()));
+                let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+                if cache.len() >= KEEP {
+                    cache.remove(0);
                 }
+                cache.push((key, p.clone()));
                 p
             }
         };
@@ -1054,28 +892,13 @@ fn solve_inner(
                     let look = spin_look(lamp);
                     let exposure = pic.exposure.unwrap_or(DEFAULT_PICTURE_EXPOSURE).max(0.0);
                     let Some(model3d::Item::Picture(image)) = pos.items.get(pic.rank) else { return Err("图片不在它的观察组里".into()) };
-                    let use_legacy = legacy_picture_ids.is_some_and(|ids| ids.contains(&pic.id.as_str()));
-                    let known = colour_cells(image, pos, lamp, &opts, fine, preset, use_legacy)?;
+                    let known = colour_cells(image, pos, lamp, &opts, fine, preset)?;
                     let mut held = known.lock().unwrap_or_else(|e| e.into_inner());
                     let missing: Vec<_> = cells.iter().filter(|c| !held.contains_key(&(fine_cell(c.0) as u32))).copied().collect();
                     drop(held);
-                    #[cfg(test)]
-                    let legacy_resp = use_legacy.then(|| legacy_responses(resp));
                     let solved_cells: Vec<(u32, Box<[(u16, f32)]>)> = missing
                         .par_iter()
                         .map(|&(c, x, y, rgb)| {
-                            #[cfg(test)]
-                            let w = if let Some(ref lresp) = legacy_resp {
-                                let angle = if pos.spin { spin_angle(x, y, look) } else { pos.phi_deg.to_radians() };
-                                let pose = eye_and_lamp(&opts, lamp, 0.0, angle);
-                                solve_colour_cell_legacy_padded(x, y, rgb, exposure, PICTURE_HOLD, pose, lresp, resp.options)
-                            } else if pos.spin {
-                                let spin_poses = colour_poses(&opts, lamp, spin_angle(x, y, look));
-                                solve_colour_cell(x, y, rgb, exposure, &spin_poses, resp)
-                            } else {
-                                solve_colour_cell(x, y, rgb, exposure, &fixed_poses, resp)
-                            };
-                            #[cfg(not(test))]
                             let w = if pos.spin {
                                 let spin_poses = colour_poses(&opts, lamp, spin_angle(x, y, look));
                                 solve_colour_cell(x, y, rgb, exposure, &spin_poses, resp)
@@ -1135,12 +958,12 @@ fn solve_inner(
 /// crop, an order or another item changed leaves them as they are. Only what is solved is kept.
 type ColourCells = Arc<Mutex<HashMap<u32, Box<[(u16, f32)]>>>>;
 
-fn colour_cells(image: &model3d::SceneImage, pos: &Position, lamp: V3, opts: &Options, fine: usize, preset: &DiscGeometryPreset, use_legacy: bool) -> Result<ColourCells, String> {
+fn colour_cells(image: &model3d::SceneImage, pos: &Position, lamp: V3, opts: &Options, fine: usize, preset: &DiscGeometryPreset) -> Result<ColourCells, String> {
     const KEEP: usize = 4;
     static CACHE: Mutex<Vec<(String, ColourCells)>> = Mutex::new(Vec::new());
     let modified = std::fs::metadata(&image.layer.path).and_then(|m| m.modified()).ok();
     let same = model3d::SceneImage { id: String::new(), name: String::new(), ..image.clone() };
-    let key = serde_json::to_string(&(same, modified, pos.phi_deg, pos.spin, lamp, opts.distance_mm, fine, preset, use_legacy)).map_err(|e| e.to_string())?;
+    let key = serde_json::to_string(&(same, modified, pos.phi_deg, pos.spin, lamp, opts.distance_mm, fine, preset)).map_err(|e| e.to_string())?;
     let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(i) = cache.iter().position(|c| c.0 == key) {
         // Most recently used last, so the oldest goes first.
@@ -1483,30 +1306,6 @@ mod tests {
     }
 
     #[test]
-    fn a_hue_at_the_edge_of_reach_is_held_from_washing_out() {
-        // Held to the right, 140 degrees round at 41 mm: green there sits at the edge of reach.
-        let shared = design::shared_codebook(0.1333);
-        let resp = &shared.1;
-        let opts = Options::default();
-        let (k, plain) = (resp.options, resp.options - 1);
-        let pose = eye_and_lamp(&opts, [150.0, 0.0, 400.0], 0.0, 0.0);
-        let a = 140f64.to_radians();
-        let (x, y) = (41.0 * a.sin(), -41.0 * a.cos());
-        let green = [0.0, 255.0, 85.0];
-        let asked = srgb_to_linear(255.0) * 0.7152 + srgb_to_linear(85.0) * 0.0722;
-        let seen = |hold: f64| {
-            let w = solve_colour_cell_legacy(x, y, green, 1.0, hold, pose, resp);
-            let (gt, gr) = scene::g_at(&scene::Scene { light_mm: pose.1, camera_mm: pose.0, ..Default::default() }, x, y);
-            let luma = |c: [f32; 3]| 0.2126 * c[0] as f64 + 0.7152 * c[1] as f64 + 0.0722 * c[2] as f64;
-            (1.0 - PLAIN_LEAK) * (0..k).map(|j| w[j] as f64 * luma(resp.at(j, gt, gr))).sum::<f64>() + PLAIN_LEAK * luma(resp.at(plain, gt, gr))
-        };
-        // Unheld, it is bought with brightness far past what is asked; held, it stays near it.
-        let (free, held) = (seen(1.0), seen(PICTURE_HOLD));
-        assert!(free > 1.5 * asked, "unheld {free:.3} against {asked:.3}");
-        assert!(held < 1.25 * asked, "held {held:.3} against {asked:.3}");
-    }
-
-    #[test]
     fn oklab_jacobian_matches_finite_differences() {
         let eps = 1e-6;
         for rgb in [[0.5, 0.5, 0.5], [0.8, 0.2, 0.1], [0.05, 0.4, 0.9]] {
@@ -1540,11 +1339,9 @@ mod tests {
         let opts = Options::default();
         let (k, plain) = (resp.options, resp.options - 1);
         let poses = colour_poses(&opts, LAMP_MM, 0.0);
-        let design_pose = poses[0].0;
         let (x, y) = (0.0, -41.0);
 
-        let w_new = solve_colour_cell(x, y, [0.0, 0.0, 0.0], 1.0, &poses, resp);
-        let w_old = solve_colour_cell_legacy(x, y, [0.0, 0.0, 0.0], 1.0, PICTURE_HOLD, design_pose, resp);
+        let w = solve_colour_cell(x, y, [0.0, 0.0, 0.0], 1.0, &poses, resp);
 
         let eval_pose = |w: &[f32], (eye, lamp): (V3, V3)| -> (f64, f64) {
             let (gt, gr) = scene::g_at(&scene::Scene { light_mm: lamp, camera_mm: eye, ..Default::default() }, x, y);
@@ -1565,77 +1362,57 @@ mod tests {
             (luma, de)
         };
 
-        let mut max_y_new = 0.0f64;
-        let mut max_y_old = 0.0f64;
-        let mut mean_de_new = 0.0f64;
-        let mut mean_de_old = 0.0f64;
+        let mut max_y = 0.0f64;
+        let mut mean_de = 0.0f64;
         for &(pose, _) in &poses {
-            let (yn, dn) = eval_pose(&w_new, pose);
-            let (yo, do_) = eval_pose(&w_old, pose);
-            max_y_new = max_y_new.max(yn);
-            max_y_old = max_y_old.max(yo);
-            mean_de_new += dn / poses.len() as f64;
-            mean_de_old += do_ / poses.len() as f64;
+            let (y_val, de) = eval_pose(&w, pose);
+            max_y = max_y.max(y_val);
+            mean_de += de / poses.len() as f64;
         }
-        assert!(
-            max_y_new <= max_y_old + 1e-6 && max_y_new < 0.09,
-            "robust black should stay dark across poses: new max_y={max_y_new:.4} vs legacy max_y={max_y_old:.4}"
-        );
-        assert!(
-            mean_de_new <= mean_de_old + 1e-6,
-            "robust black should have low Oklab error across poses: new={mean_de_new:.4} vs legacy={mean_de_old:.4}"
-        );
+        assert!(max_y < 0.09, "robust black should stay dark across poses: max_y={max_y:.4}");
+        assert!(mean_de < 0.45, "robust black should have low Oklab error across poses: mean_de={mean_de:.4}");
     }
 
     #[test]
-    fn robust_colour_cell_lowers_mid_grey_sweep_error() {
+    fn robust_colour_cell_keeps_mid_grey_sweep_error_low() {
         let shared = design::shared_codebook(0.1333);
         let resp = &shared.1;
         let opts = Options::default();
         let (k, plain) = (resp.options, resp.options - 1);
         let poses = colour_poses(&opts, LAMP_MM, 0.0);
-        let design_pose = poses[0].0;
         let (x, y) = (0.0, -41.0);
         let grey = [128.0f32, 128.0, 128.0];
         let target_lab = linear_srgb_to_oklab([srgb_to_linear(128.0); 3]);
 
-        let w_new = solve_colour_cell(x, y, grey, 1.0, &poses, resp);
-        let w_old = solve_colour_cell_legacy(x, y, grey, 1.0, PICTURE_HOLD, design_pose, resp);
+        let w = solve_colour_cell(x, y, grey, 1.0, &poses, resp);
 
         let sweep: Vec<(V3, V3)> = [-2.0f64, -1.5, -1.0, -0.5, 0.0, 0.5, 1.0, 1.5, 2.0]
             .into_iter()
             .map(|deg| tilted_eye_and_lamp(&opts, LAMP_MM, deg.to_radians(), 0.0))
             .collect();
 
-        let sweep_de = |w: &[f32]| -> f64 {
-            sweep
-                .iter()
-                .map(|&(eye, lamp)| {
-                    let (gt, gr) = scene::g_at(&scene::Scene { light_mm: lamp, camera_mm: eye, ..Default::default() }, x, y);
-                    let pl = resp.at(plain, gt, gr);
-                    let mut rgb = [0.0f64; 3];
-                    for j in 0..k {
-                        let c = resp.at(j, gt, gr);
-                        for ch in 0..3 {
-                            rgb[ch] += w[j] as f64 * c[ch] as f64;
-                        }
-                    }
+        let de: f64 = sweep
+            .iter()
+            .map(|&(eye, lamp)| {
+                let (gt, gr) = scene::g_at(&scene::Scene { light_mm: lamp, camera_mm: eye, ..Default::default() }, x, y);
+                let pl = resp.at(plain, gt, gr);
+                let mut rgb = [0.0f64; 3];
+                for j in 0..k {
+                    let c = resp.at(j, gt, gr);
                     for ch in 0..3 {
-                        rgb[ch] = (1.0 - PLAIN_LEAK) * rgb[ch] + PLAIN_LEAK * pl[ch] as f64;
+                        rgb[ch] += w[j] as f64 * c[ch] as f64;
                     }
-                    let lab = linear_srgb_to_oklab(rgb);
-                    ((lab[0] - target_lab[0]).powi(2) + (lab[1] - target_lab[1]).powi(2) + (lab[2] - target_lab[2]).powi(2)).sqrt()
-                })
-                .sum::<f64>()
-                / sweep.len() as f64
-        };
+                }
+                for ch in 0..3 {
+                    rgb[ch] = (1.0 - PLAIN_LEAK) * rgb[ch] + PLAIN_LEAK * pl[ch] as f64;
+                }
+                let lab = linear_srgb_to_oklab(rgb);
+                ((lab[0] - target_lab[0]).powi(2) + (lab[1] - target_lab[1]).powi(2) + (lab[2] - target_lab[2]).powi(2)).sqrt()
+            })
+            .sum::<f64>()
+            / sweep.len() as f64;
 
-        let de_new = sweep_de(&w_new);
-        let de_old = sweep_de(&w_old);
-        assert!(
-            de_new < de_old * 0.75,
-            "mid-grey sweep Oklab dE should drop substantially: new={de_new:.4} vs legacy={de_old:.4}"
-        );
+        assert!(de < 0.15, "mid-grey sweep Oklab dE should stay low: de={de:.4}");
     }
 
     #[test]
