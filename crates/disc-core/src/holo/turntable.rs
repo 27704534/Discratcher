@@ -66,6 +66,16 @@ pub(crate) const COLOUR_OKLAB_CHROMA_WEIGHT: f64 = 1.0;
 /// Bench sweep over {0, 1, 2, 3, 4, 6} showed gn=0 (linear RGB) -> gn=3 improves 12h sweep dE
 /// from 0.1865 to 0.1729 and 1h30 white Y from 0.619 to 0.742, with gn=4..6 changing <= 0.0001.
 pub(crate) const COLOUR_GN_ITERS: usize = 3;
+/// Early-stop squared L2 weight-step tolerance for Oklab Gauss-Newton iterations.
+/// `diff2 < 1e-4` (`||dw||_2 < 0.01`, a <1% frame-share shift) stops converged cells early
+/// while leaving all `colour_bench` position averages unchanged to within 0.0001 Oklab dE.
+const COLOUR_GN_TOL2: f64 = 1e-4;
+/// FISTA squared-step tolerance for the linear-RGB warm start before Oklab Gauss-Newton
+/// (`||dw||_2 < 1e-4`, refined immediately by GN).
+const COLOUR_WARM_QP_TOL2: f64 = 1e-8;
+/// FISTA squared-step tolerance for each Oklab Gauss-Newton QP subproblem (`||dw||_2 < 1e-5`,
+/// well below single-frame quantization and leaving `colour_bench` unchanged at the 4th decimal).
+const COLOUR_GN_QP_TOL2: f64 = 1e-10;
 /// Default target brightness scale for colour pictures.
 pub const DEFAULT_PICTURE_EXPOSURE: f64 = 1.0;
 /// The lamp, in the viewer's frame: right, up, towards the viewer.
@@ -675,20 +685,18 @@ pub(crate) fn solve_colour_cell(
     let alphas: Vec<f64> = poses.iter().map(|p| p.1 / w_sum).collect();
 
     // Precompute exposure-normalised linear RGB (including PLAIN_LEAK) per pose and entry.
-    let mut cols: Vec<Vec<[f64; 3]>> = Vec::with_capacity(n_poses);
+    let mut cols: Vec<[f64; 3]> = Vec::with_capacity(n_poses * k);
     for &((eye, lamp), _) in poses {
         let (gt, gr) = scene::g_at(&scene::Scene { light_mm: lamp, camera_mm: eye, ..Default::default() }, x, y);
         let pl = resp.at(plain, gt, gr);
-        let mut p_cols = Vec::with_capacity(k);
         for j in 0..k {
             let c = resp.at(j, gt, gr);
-            p_cols.push([
+            cols.push([
                 ((1.0 - PLAIN_LEAK) * c[0] as f64 + PLAIN_LEAK * pl[0] as f64) * inv_exp,
                 ((1.0 - PLAIN_LEAK) * c[1] as f64 + PLAIN_LEAK * pl[1] as f64) * inv_exp,
                 ((1.0 - PLAIN_LEAK) * c[2] as f64 + PLAIN_LEAK * pl[2] as f64) * inv_exp,
             ]);
         }
-        cols.push(p_cols);
     }
 
     let target_lin = [srgb_to_linear(rgb[0]), srgb_to_linear(rgb[1]), srgb_to_linear(rgb[2])];
@@ -713,9 +721,10 @@ pub(crate) fn solve_colour_cell(
     // Warm start: linear-RGB least squares across the weighted pose set.
     for (m, &am) in alphas.iter().enumerate() {
         let sw = am.sqrt();
+        let p_cols = &cols[m * k..(m + 1) * k];
         for ch in 0..3 {
             for j in 0..k {
-                row[j] = sw * cols[m][j][ch];
+                row[j] = sw * p_cols[j][ch];
             }
             add_row(&mut g, &mut h, &row, sw * target_lin[ch]);
         }
@@ -725,19 +734,21 @@ pub(crate) fn solve_colour_cell(
             g[p * k + q] = g[q * k + p];
         }
     }
-    let mut w = design::solve_simplex_qp(&g, &h, k);
+    let mut w = vec![0.0f64; k];
+    design::solve_simplex_qp_warm_into(&g, &h, k, None, COLOUR_WARM_QP_TOL2, &mut w);
 
     let cw = COLOUR_OKLAB_CHROMA_WEIGHT;
     let cw2 = cw * cw;
     let eval_obj = |w: &[f64]| -> f64 {
         let mut total = 0.0;
         for (m, &am) in alphas.iter().enumerate() {
+            let p_cols = &cols[m * k..(m + 1) * k];
             let mut c = [0.0f64; 3];
             for (j, &wj) in w.iter().enumerate() {
                 if wj > 0.0 {
-                    c[0] += wj * cols[m][j][0];
-                    c[1] += wj * cols[m][j][1];
-                    c[2] += wj * cols[m][j][2];
+                    c[0] += wj * p_cols[j][0];
+                    c[1] += wj * p_cols[j][1];
+                    c[2] += wj * p_cols[j][2];
                 }
             }
             let lab = linear_srgb_to_oklab(c);
@@ -750,6 +761,7 @@ pub(crate) fn solve_colour_cell(
     };
 
     let mut f_cur = eval_obj(&w);
+    let mut w_cand = vec![0.0f64; k];
     let mut w_try = vec![0.0f64; k];
 
     // Gauss-Newton iterations in Oklab.
@@ -757,12 +769,13 @@ pub(crate) fn solve_colour_cell(
         g.fill(0.0);
         h.fill(0.0);
         for (m, &am) in alphas.iter().enumerate() {
+            let p_cols = &cols[m * k..(m + 1) * k];
             let mut c = [0.0f64; 3];
             for (j, &wj) in w.iter().enumerate() {
                 if wj > 0.0 {
-                    c[0] += wj * cols[m][j][0];
-                    c[1] += wj * cols[m][j][1];
-                    c[2] += wj * cols[m][j][2];
+                    c[0] += wj * p_cols[j][0];
+                    c[1] += wj * p_cols[j][1];
+                    c[2] += wj * p_cols[j][2];
                 }
             }
             let lab = linear_srgb_to_oklab(c);
@@ -773,7 +786,7 @@ pub(crate) fn solve_colour_cell(
                 let jc = jac[ch][0] * c[0] + jac[ch][1] * c[1] + jac[ch][2] * c[2];
                 let rhs_val = sw * (jc - lab[ch] + target_lab[ch]);
                 for j in 0..k {
-                    let col = cols[m][j];
+                    let col = p_cols[j];
                     row[j] = sw * (jac[ch][0] * col[0] + jac[ch][1] * col[1] + jac[ch][2] * col[2]);
                 }
                 add_row(&mut g, &mut h, &row, rhs_val);
@@ -784,7 +797,7 @@ pub(crate) fn solve_colour_cell(
                 g[p * k + q] = g[q * k + p];
             }
         }
-        let w_cand = design::solve_simplex_qp(&g, &h, k);
+        design::solve_simplex_qp_warm_into(&g, &h, k, Some(&w), COLOUR_GN_QP_TOL2, &mut w_cand);
         let f_cand = eval_obj(&w_cand);
         let mut accepted = false;
         let mut diff2 = 0.0;
@@ -793,7 +806,7 @@ pub(crate) fn solve_colour_cell(
                 let d = w_cand[j] - w[j];
                 diff2 += d * d;
             }
-            w = w_cand;
+            w.copy_from_slice(&w_cand);
             f_cur = f_cand;
             accepted = true;
         } else {
@@ -814,7 +827,7 @@ pub(crate) fn solve_colour_cell(
                 }
             }
         }
-        if !accepted || diff2 < 1e-8 {
+        if !accepted || diff2 < COLOUR_GN_TOL2 {
             break;
         }
     }

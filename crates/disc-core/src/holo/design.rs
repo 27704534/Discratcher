@@ -472,20 +472,68 @@ fn load_target(path: &str, grid: usize, exposure: f64) -> Result<Target, String>
     Ok(Target { rgb, weight })
 }
 
-/// Euclidean projection onto the probability simplex in `f64`, using `buf` as scratch.
+/// Exact O(k) Euclidean projection onto the probability simplex in `f64` (Condat 2016,
+/// Algorithm 1), using `buf` (same length as `w`) as scratch.
 fn project_simplex_f64(w: &mut [f64], buf: &mut [f64]) {
-    buf.copy_from_slice(w);
-    buf.sort_by(|a, b| b.total_cmp(a));
-    let (mut css, mut theta) = (0.0f64, 0.0f64);
-    for (j, &v) in buf.iter().enumerate() {
-        css += v;
-        let t = (css - 1.0) / (j + 1) as f64;
-        if v - t > 0.0 {
-            theta = t;
+    let k = w.len();
+    if k == 0 {
+        return;
+    }
+    // `buf[0..v_len]` holds the active candidate set `v`; `buf[vt_start..k]` holds `v_tilde`.
+    buf[0] = w[0];
+    let mut v_len = 1usize;
+    let mut vt_start = k;
+    let mut rho = w[0] - 1.0;
+
+    for &y in &w[1..] {
+        if y > rho {
+            rho += (y - rho) / (v_len + 1) as f64;
+            if rho > y - 1.0 {
+                buf[v_len] = y;
+                v_len += 1;
+            } else {
+                vt_start -= v_len;
+                buf.copy_within(0..v_len, vt_start);
+                buf[0] = y;
+                v_len = 1;
+                rho = y - 1.0;
+            }
         }
     }
+
+    if vt_start < k {
+        for i in vt_start..k {
+            let y = buf[i];
+            if y > rho {
+                buf[v_len] = y;
+                v_len += 1;
+                rho += (y - rho) / v_len as f64;
+            }
+        }
+    }
+
+    loop {
+        let prev_len = v_len;
+        let mut write = 0usize;
+        let mut rem = v_len;
+        for read in 0..v_len {
+            let y = buf[read];
+            if y > rho {
+                buf[write] = y;
+                write += 1;
+            } else {
+                rem -= 1;
+                rho += (rho - y) / rem as f64;
+            }
+        }
+        v_len = write;
+        if v_len == prev_len {
+            break;
+        }
+    }
+
     for x in w.iter_mut() {
-        *x = (*x - theta).max(0.0);
+        *x = (*x - rho).max(0.0);
     }
 }
 
@@ -504,7 +552,24 @@ fn project_simplex(w: &mut [f32]) {
 /// power-iteration Lipschitz step, best-vertex warm start, and adaptive gradient restart.
 pub(crate) fn solve_simplex_qp(gram: &[f64], rhs: &[f64], k: usize) -> Vec<f64> {
     let mut w = vec![0.0f64; k];
-    // Best single-vertex warm start.
+    solve_simplex_qp_warm_into(gram, rhs, k, None, 1e-13, &mut w);
+    w
+}
+
+/// As [`solve_simplex_qp`], writing into `w`, optionally warm-starting from a feasible
+/// simplex point `init` whenever its QP objective is at least as good as the best single vertex,
+/// and stopping once both squared step norms fall below `tol2`.
+pub(crate) fn solve_simplex_qp_warm_into(
+    gram: &[f64],
+    rhs: &[f64],
+    k: usize,
+    init: Option<&[f64]>,
+    tol2: f64,
+    w: &mut [f64],
+) {
+    const STACK_K: usize = 64;
+
+    // Best single-vertex candidate.
     let mut best_j = 0usize;
     let mut best_obj = f64::INFINITY;
     for j in 0..k {
@@ -514,16 +579,72 @@ pub(crate) fn solve_simplex_qp(gram: &[f64], rhs: &[f64], k: usize) -> Vec<f64> 
             best_j = j;
         }
     }
-    w[best_j] = 1.0;
+
+    // Use `init` if provided and its QP objective <= best single vertex.
+    let mut use_init = false;
+    if let Some(w0) = init {
+        if w0.len() == k {
+            let mut init_obj = 0.0f64;
+            for j in 0..k {
+                let wj = w0[j];
+                if wj > 0.0 {
+                    let g_row = &gram[j * k..(j + 1) * k];
+                    let mut gw = 0.0f64;
+                    for m in 0..k {
+                        let wm = w0[m];
+                        if wm > 0.0 {
+                            gw += g_row[m] * wm;
+                        }
+                    }
+                    init_obj += wj * (gw - 2.0 * rhs[j]);
+                }
+            }
+            if init_obj <= best_obj {
+                w.copy_from_slice(w0);
+                use_init = true;
+            }
+        }
+    }
+    if !use_init {
+        w.fill(0.0);
+        w[best_j] = 1.0;
+    }
 
     let trace: f64 = (0..k).map(|j| gram[j * k + j]).sum();
     if trace <= 1e-18 {
-        return w;
+        return;
     }
+
+    let mut pv_stack = [0.0f64; STACK_K];
+    let mut pu_stack = [0.0f64; STACK_K];
+    let mut y_stack = [0.0f64; STACK_K];
+    let mut wn_stack = [0.0f64; STACK_K];
+    let mut buf_stack = [0.0f64; STACK_K];
+    let mut grad_stack = [0.0f64; STACK_K];
+    let (mut pv_heap, mut pu_heap, mut y_heap, mut wn_heap, mut buf_heap, mut grad_heap);
+    let (pv, pu, y, w_next, buf, grad): (&mut [f64], &mut [f64], &mut [f64], &mut [f64], &mut [f64], &mut [f64]) =
+        if k <= STACK_K {
+            (
+                &mut pv_stack[..k],
+                &mut pu_stack[..k],
+                &mut y_stack[..k],
+                &mut wn_stack[..k],
+                &mut buf_stack[..k],
+                &mut grad_stack[..k],
+            )
+        } else {
+            pv_heap = vec![0.0f64; k];
+            pu_heap = vec![0.0f64; k];
+            y_heap = vec![0.0f64; k];
+            wn_heap = vec![0.0f64; k];
+            buf_heap = vec![0.0f64; k];
+            grad_heap = vec![0.0f64; k];
+            (&mut pv_heap, &mut pu_heap, &mut y_heap, &mut wn_heap, &mut buf_heap, &mut grad_heap)
+        };
+
     // Tight spectral norm of symmetric PSD non-negative Gram matrix via power iteration.
     let inv_sqrt_k = 1.0 / (k as f64).sqrt();
-    let mut pv = vec![inv_sqrt_k; k];
-    let mut pu = vec![0.0f64; k];
+    pv.fill(inv_sqrt_k);
     let mut lmax = trace;
     for _ in 0..10 {
         let mut norm2 = 0.0f64;
@@ -549,20 +670,26 @@ pub(crate) fn solve_simplex_qp(gram: &[f64], rhs: &[f64], k: usize) -> Vec<f64> 
     let lip = (lmax * 1.01).min(trace.max(lmax)).max(1e-12);
     let step = 1.0 / lip;
 
-    let mut y = w.clone();
-    let mut w_next = vec![0.0f64; k];
-    let mut buf = vec![0.0f64; k];
+    y.copy_from_slice(w);
     let mut t = 1.0f64;
     for _ in 0..600 {
+        // Exploits symmetry of G and sparsity of y on the simplex: G * y = sum_{y[m] != 0} y[m] * G[m, :].
         for j in 0..k {
-            let g_row = &gram[j * k..(j + 1) * k];
-            let mut g = -rhs[j];
-            for m in 0..k {
-                g += g_row[m] * y[m];
-            }
-            w_next[j] = y[j] - step * g;
+            grad[j] = -rhs[j];
         }
-        project_simplex_f64(&mut w_next, &mut buf);
+        for m in 0..k {
+            let ym = y[m];
+            if ym != 0.0 {
+                let g_row = &gram[m * k..(m + 1) * k];
+                for j in 0..k {
+                    grad[j] += ym * g_row[j];
+                }
+            }
+        }
+        for j in 0..k {
+            w_next[j] = y[j] - step * grad[j];
+        }
+        project_simplex_f64(w_next, buf);
 
         let mut diff2 = 0.0f64;
         let mut step2 = 0.0f64;
@@ -576,22 +703,21 @@ pub(crate) fn solve_simplex_qp(gram: &[f64], rhs: &[f64], k: usize) -> Vec<f64> 
         }
         if restart_dot > 0.0 {
             t = 1.0;
-            y.copy_from_slice(&w_next);
-            w.copy_from_slice(&w_next);
+            y.copy_from_slice(w_next);
+            w.copy_from_slice(w_next);
         } else {
             let t_next = 0.5 * (1.0 + (1.0 + 4.0 * t * t).sqrt());
             let beta = (t - 1.0) / t_next;
             for j in 0..k {
                 y[j] = w_next[j] + beta * (w_next[j] - w[j]);
             }
-            w.copy_from_slice(&w_next);
+            w.copy_from_slice(w_next);
             t = t_next;
         }
-        if diff2 < 1e-13 && step2 < 1e-13 {
+        if diff2 < tol2 && step2 < tol2 {
             break;
         }
     }
-    w
 }
 
 /// Weights of every cell, row-major over the grid; masked-off and ring-boundary cells
