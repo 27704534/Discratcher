@@ -821,12 +821,85 @@ pub(crate) fn solve_colour_cell(
     w.into_iter().map(|v| v as f32).collect()
 }
 
+/// Number of pre-rewrite codebook entries (12 swatch + periodic motifs), before the
+/// sub-fundamental low-frequency carriers and dark entries were added to `designer_extend`.
+#[cfg(test)]
+pub(crate) const LEGACY_CODEBOOK_ENTRIES: usize =
+    super::swatch::CODEBOOK_ENTRIES + super::codebook::PERIODIC_MOTIFS.len();
+
+/// Slice `resp` down to the pre-rewrite codebook entries (`0..LEGACY_CODEBOOK_ENTRIES`) plus
+/// plain data (`resp.options - 1`), preserving the exact swatch-normalised luminance scale.
+#[cfg(test)]
+pub(crate) fn legacy_responses(resp: &Responses) -> Responses {
+    let legacy_n = LEGACY_CODEBOOK_ENTRIES;
+    assert!(
+        resp.options > legacy_n,
+        "responses has {} options, expected > {legacy_n}",
+        resp.options
+    );
+    let plain = resp.options - 1;
+    let mut rgb = Vec::with_capacity(legacy_n + 1);
+    rgb.extend_from_slice(&resp.rgb[..legacy_n]);
+    rgb.push(resp.rgb[plain].clone());
+    Responses { options: legacy_n + 1, gt_bins: resp.gt_bins, gr_bins: resp.gr_bins, rgb }
+}
+
+/// Run `solve_colour_cell_legacy` on the pre-rewrite `legacy_resp` subset and pad the weights
+/// back into the full production option space (`0.0` on the new low-carrier/dark entries, plain
+/// weight placed at `full_options - 1`).
+#[cfg(test)]
+pub(crate) fn solve_colour_cell_legacy_padded(
+    x: f64,
+    y: f64,
+    rgb: [f32; 3],
+    exposure: f64,
+    hold: f64,
+    pose: (V3, V3),
+    legacy_resp: &Responses,
+    full_options: usize,
+) -> Vec<f32> {
+    let w_sub = solve_colour_cell_legacy(x, y, rgb, exposure, hold, pose, legacy_resp);
+    let legacy_n = legacy_resp.options - 1;
+    let mut w_full = vec![0.0f32; full_options];
+    w_full[..legacy_n].copy_from_slice(&w_sub[..legacy_n]);
+    w_full[full_options - 1] = w_sub[legacy_n];
+    w_full
+}
+
 /// Solve every position and lay the patches out on the disc. Groups already solved, and not
 /// changed since, are taken from the last few.
 ///
 /// Where two things want the same cell, the later position wins, and within a position the one
 /// higher in its list; a group of models stands where its top member does.
 pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, preset: &DiscGeometryPreset) -> Result<Solution, String> {
+    solve_inner(scene, opts, cb, resp, preset, None)
+}
+
+/// Test-only entry point identical to [`solve`] except that any colour picture whose `id` is in
+/// `legacy_picture_ids` is solved with `solve_colour_cell_legacy` restricted to the pre-rewrite
+/// codebook subset (swatch + periodic motifs + plain). Keeps the old-vs-new comparison disc on
+/// the exact production scene/turntable/build_iso pipeline without exposing a user-facing option.
+#[cfg(test)]
+pub(crate) fn solve_with_legacy_pictures(
+    scene: &Scene,
+    opts: &Options,
+    cb: &Codebook,
+    resp: &Responses,
+    preset: &DiscGeometryPreset,
+    legacy_picture_ids: &[&str],
+) -> Result<Solution, String> {
+    solve_inner(scene, opts, cb, resp, preset, Some(legacy_picture_ids))
+}
+
+fn solve_inner(
+    scene: &Scene,
+    opts: &Options,
+    cb: &Codebook,
+    resp: &Responses,
+    preset: &DiscGeometryPreset,
+    legacy_picture_ids: Option<&[&str]>,
+) -> Result<Solution, String> {
+    let _ = legacy_picture_ids;
     const KEEP: usize = 16;
     static CACHE: Mutex<Vec<(String, Arc<Patch>)>> = Mutex::new(Vec::new());
     // The design says where the lamp and the eye are; the options only fill in what it leaves out.
@@ -942,13 +1015,28 @@ pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, pre
                     let look = spin_look(lamp);
                     let exposure = pic.exposure.unwrap_or(DEFAULT_PICTURE_EXPOSURE).max(0.0);
                     let Some(model3d::Item::Picture(image)) = pos.items.get(pic.rank) else { return Err("图片不在它的观察组里".into()) };
-                    let known = colour_cells(image, pos, lamp, &opts, fine, preset)?;
+                    let use_legacy = legacy_picture_ids.is_some_and(|ids| ids.contains(&pic.id.as_str()));
+                    let known = colour_cells(image, pos, lamp, &opts, fine, preset, use_legacy)?;
                     let mut held = known.lock().unwrap_or_else(|e| e.into_inner());
                     let missing: Vec<_> = cells.iter().filter(|c| !held.contains_key(&(fine_cell(c.0) as u32))).copied().collect();
                     drop(held);
+                    #[cfg(test)]
+                    let legacy_resp = use_legacy.then(|| legacy_responses(resp));
                     let solved_cells: Vec<(u32, Box<[(u16, f32)]>)> = missing
                         .par_iter()
                         .map(|&(c, x, y, rgb)| {
+                            #[cfg(test)]
+                            let w = if let Some(ref lresp) = legacy_resp {
+                                let angle = if pos.spin { spin_angle(x, y, look) } else { pos.phi_deg.to_radians() };
+                                let pose = eye_and_lamp(&opts, lamp, 0.0, angle);
+                                solve_colour_cell_legacy_padded(x, y, rgb, exposure, PICTURE_HOLD, pose, lresp, resp.options)
+                            } else if pos.spin {
+                                let spin_poses = colour_poses(&opts, lamp, spin_angle(x, y, look));
+                                solve_colour_cell(x, y, rgb, exposure, &spin_poses, resp)
+                            } else {
+                                solve_colour_cell(x, y, rgb, exposure, &fixed_poses, resp)
+                            };
+                            #[cfg(not(test))]
                             let w = if pos.spin {
                                 let spin_poses = colour_poses(&opts, lamp, spin_angle(x, y, look));
                                 solve_colour_cell(x, y, rgb, exposure, &spin_poses, resp)
@@ -1008,12 +1096,12 @@ pub fn solve(scene: &Scene, opts: &Options, cb: &Codebook, resp: &Responses, pre
 /// crop, an order or another item changed leaves them as they are. Only what is solved is kept.
 type ColourCells = Arc<Mutex<HashMap<u32, Box<[(u16, f32)]>>>>;
 
-fn colour_cells(image: &model3d::SceneImage, pos: &Position, lamp: V3, opts: &Options, fine: usize, preset: &DiscGeometryPreset) -> Result<ColourCells, String> {
+fn colour_cells(image: &model3d::SceneImage, pos: &Position, lamp: V3, opts: &Options, fine: usize, preset: &DiscGeometryPreset, use_legacy: bool) -> Result<ColourCells, String> {
     const KEEP: usize = 4;
     static CACHE: Mutex<Vec<(String, ColourCells)>> = Mutex::new(Vec::new());
     let modified = std::fs::metadata(&image.layer.path).and_then(|m| m.modified()).ok();
     let same = model3d::SceneImage { id: String::new(), name: String::new(), ..image.clone() };
-    let key = serde_json::to_string(&(same, modified, pos.phi_deg, pos.spin, lamp, opts.distance_mm, fine, preset)).map_err(|e| e.to_string())?;
+    let key = serde_json::to_string(&(same, modified, pos.phi_deg, pos.spin, lamp, opts.distance_mm, fine, preset, use_legacy)).map_err(|e| e.to_string())?;
     let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(i) = cache.iter().position(|c| c.0 == key) {
         // Most recently used last, so the oldest goes first.
