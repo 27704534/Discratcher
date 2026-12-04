@@ -175,9 +175,510 @@ pub fn search(f0: f64, bit_um: f64, iters: usize, seed: u64) -> Entry {
     Entry { bytes: best, f0, purity: bs.purity, dsv_peak: bs.dsv_peak }
 }
 
+/// Spectral line-width profile for log-spaced carrier generation.
+///
+/// A track with along-track spatial frequency `f` diffracts wavelength `lambda = g_t / f`
+/// towards the eye. Tilting the disc or shifting the head scales `g_t` by a common factor,
+/// shifting every spectral line by the same factor in wavelength. Two mechanisms exploit this:
+/// - Scale-invariant log spacing (`log_spaced_centres`): a tilt shifts a log-spaced carrier
+///   family onto itself by an integer number of steps, keeping the reachable colour gamut
+///   nearly invariant except at the band edges.
+/// - Controlled line width (`LineProfile::Broad`): a narrow line changes wavelength rapidly
+///   as `g_t` moves, whereas a broader line (energy spread smoothly across a target width in
+///   `log f` via local phase jumps and slight period modulation) changes colour more slowly
+///   under tilt, trading peak saturation for angular stability.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg(test)]
+pub enum LineProfile {
+    /// Narrow line: maximise share of spectral energy inside `|f - f0| <= half_band`.
+    Narrow { half_band: f64 },
+    /// Broad line: maximise Bhattacharyya similarity to a log-Gaussian spectral envelope
+    /// centred at `f0` with log-frequency standard deviation `sigma_log` (e.g. `0.08` is
+    /// roughly +-8% in frequency). Unlike a wide flat window (which collapses to a single
+    /// narrow spike inside the window), the Bhattacharyya coefficient reaches 1 only when
+    /// energy fills the full target width while suppressing out-of-band leakage.
+    Broad { sigma_log: f64 },
+}
+
+/// Exact fundamental spatial-frequency bounds `(f_lo, f_hi)` (cycles per µm) of infinite
+/// choice-free EFM+ runs (`bytes >= 0x58`, zero drive swap choices), computed directly from
+/// `efm_plus::main_code` via Karp's minimum/maximum cycle-mean algorithm.
+///
+/// Every transition flips the NRZI level (half a square-wave cycle), so a cycle with mean
+/// `t` transitions per 16-bit codeword has fundamental frequency `t / (32 * bit_um)`.
+#[cfg(test)]
+pub fn reachable_cycle_band(bit_um: f64) -> (f64, f64) {
+    // Vertices are (state in 1..=4, prev_trailing_zeros in 0..=10) -> 44 vertices.
+    const N_V: usize = 4 * 11;
+    let vid = |s: u8, tz: u32| -> usize { (s as usize - 1) * 11 + (tz.min(10) as usize) };
+
+    let mut adj: Vec<Vec<(usize, i32)>> = vec![Vec::new(); N_V];
+    for s in 1..=4u8 {
+        for tz in 0..=10u32 {
+            let u = vid(s, tz);
+            for b in 88..=255u8 {
+                if s == 1 || s == 4 {
+                    let alt_lz = efm_plus::main_code(b, 5 - s).0.leading_zeros();
+                    if (2..=10).contains(&(tz + alt_lz)) {
+                        continue;
+                    }
+                }
+                let (code, next_s) = efm_plus::main_code(b, s);
+                let next_tz = code.trailing_zeros();
+                let v = vid(next_s, next_tz);
+                let ones = code.count_ones() as i32;
+                adj[u].push((v, ones));
+            }
+        }
+    }
+
+    // Karp's algorithm from vertex (State 1, tz = 0), which is the exact post-SYNC state.
+    let start = vid(efm_plus::STATE_AFTER_SYNC, 0);
+    let mut dp_min = vec![vec![i32::MAX / 4; N_V]; N_V + 1];
+    let mut dp_max = vec![vec![i32::MIN / 4; N_V]; N_V + 1];
+    dp_min[0][start] = 0;
+    dp_max[0][start] = 0;
+    for step in 0..N_V {
+        for u in 0..N_V {
+            if dp_min[step][u] < i32::MAX / 8 {
+                let dmin = dp_min[step][u];
+                let dmax = dp_max[step][u];
+                for &(v, w) in &adj[u] {
+                    if dmin + w < dp_min[step + 1][v] {
+                        dp_min[step + 1][v] = dmin + w;
+                    }
+                    if dmax + w > dp_max[step + 1][v] {
+                        dp_max[step + 1][v] = dmax + w;
+                    }
+                }
+            }
+        }
+    }
+
+    let mut min_mean = f64::INFINITY;
+    let mut max_mean = f64::NEG_INFINITY;
+    for v in 0..N_V {
+        if dp_min[N_V][v] >= i32::MAX / 8 {
+            continue;
+        }
+        let mut worst_min = f64::NEG_INFINITY;
+        let mut worst_max = f64::INFINITY;
+        for k in 0..N_V {
+            if dp_min[k][v] < i32::MAX / 8 {
+                let r_min = (dp_min[N_V][v] - dp_min[k][v]) as f64 / (N_V - k) as f64;
+                if r_min > worst_min {
+                    worst_min = r_min;
+                }
+                let r_max = (dp_max[N_V][v] - dp_max[k][v]) as f64 / (N_V - k) as f64;
+                if r_max < worst_max {
+                    worst_max = r_max;
+                }
+            }
+        }
+        if worst_min < min_mean {
+            min_mean = worst_min;
+        }
+        if worst_max > max_mean {
+            max_mean = worst_max;
+        }
+    }
+    (min_mean / (32.0 * bit_um), max_mean / (32.0 * bit_um))
+}
+
+/// Evenly spaced frequencies in `log f` across `[f_lo, f_hi]` (inclusive).
+pub fn log_spaced_centres(f_lo: f64, f_hi: f64, n: usize) -> Vec<f64> {
+    if n == 0 {
+        return Vec::new();
+    }
+    if n == 1 {
+        return vec![(f_lo * f_hi).sqrt()];
+    }
+    (0..n).map(|k| f_lo * (f_hi / f_lo).powf(k as f64 / (n - 1) as f64)).collect()
+}
+
+#[cfg(test)]
+fn score_profile(bytes: &[u8], f0: f64, bit_um: f64, profile: LineProfile, target_w: &[f64]) -> Option<Scored> {
+    let e = efm_plus::encode_after_sync(bytes);
+    if !e.choices.is_empty() {
+        return None;
+    }
+    let core = &e.codes[..CORE_BYTES];
+    let p = band_power(&efm_plus::transitions(core), bit_um);
+    let total: f64 = p.iter().sum();
+    let inv_total = 1.0 / total.max(1e-12);
+    let (metric, purity) = match profile {
+        LineProfile::Narrow { half_band } => {
+            let inside: f64 = p
+                .iter()
+                .enumerate()
+                .filter(|(k, _)| ((EVAL_LO + *k as f64 * EVAL_DF) - f0).abs() <= half_band)
+                .map(|(_, v)| v)
+                .sum();
+            let pur = inside * inv_total;
+            (pur, pur)
+        }
+        LineProfile::Broad { sigma_log } => {
+            let mut bc = 0.0f64;
+            let mut inside = 0.0f64;
+            let band_lim = 2.0 * sigma_log;
+            for (k, &pk) in p.iter().enumerate() {
+                let tw = target_w[k];
+                if tw > 0.0 {
+                    bc += ((pk * inv_total) * tw).sqrt();
+                }
+                let fk = EVAL_LO + k as f64 * EVAL_DF;
+                if (fk / f0).ln().abs() <= band_lim {
+                    inside += pk;
+                }
+            }
+            (bc, inside * inv_total)
+        }
+    };
+    let (_, peak) = efm_plus::dsv(&efm_plus::nrzi(&e.codes));
+    let cost = -metric + 0.004 * (peak - DSV_SOFT).max(0) as f64;
+    Some(Scored { cost, purity, dsv_peak: peak })
+}
+
+/// Simulated annealing towards one carrier frequency `f0` with a chosen `LineProfile`.
+#[cfg(test)]
+pub fn search_profile(f0: f64, bit_um: f64, profile: LineProfile, iters: usize, seed: u64) -> Entry {
+    let n_bins = ((EVAL_HI - EVAL_LO) / EVAL_DF) as usize + 1;
+    let target_w: Vec<f64> = match profile {
+        LineProfile::Narrow { .. } => Vec::new(),
+        LineProfile::Broad { sigma_log } => {
+            let inv_2s2 = 1.0 / (2.0 * sigma_log * sigma_log);
+            let raw: Vec<f64> = (0..n_bins)
+                .map(|k| {
+                    let fk = EVAL_LO + k as f64 * EVAL_DF;
+                    let d = (fk / f0).ln();
+                    if d.abs() <= 3.5 * sigma_log {
+                        (-d * d * inv_2s2).exp()
+                    } else {
+                        0.0
+                    }
+                })
+                .collect();
+            let sum: f64 = raw.iter().sum::<f64>().max(1e-12);
+            raw.into_iter().map(|v| v / sum).collect()
+        }
+    };
+
+    let mut rng = SplitMix64(seed);
+    let mut cur = random_start(&mut rng);
+    let mut cs = score_profile(&cur, f0, bit_um, profile, &target_w).expect("start is choice free");
+    let (mut best, mut bs) = (cur.clone(), Scored { cost: cs.cost, purity: cs.purity, dsv_peak: cs.dsv_peak });
+    for it in 0..iters {
+        let temp = 0.05 * (1.0 - it as f64 / iters as f64) + 1e-4;
+        let mut cand = cur.clone();
+        let flips = 1 + (rng.next_u64() % 3) as usize;
+        for _ in 0..flips {
+            let j = (rng.next_u64() % ENTRY_BYTES as u64) as usize;
+            cand[j] = 88 + (rng.next_u64() % 168) as u8;
+        }
+        let Some(s) = score_profile(&cand, f0, bit_um, profile, &target_w) else { continue };
+        if s.cost < cs.cost || rng.unit() < ((cs.cost - s.cost) / temp).exp() {
+            cur = cand;
+            cs = s;
+            if cs.cost < bs.cost {
+                best = cur.clone();
+                bs = Scored { cost: cs.cost, purity: cs.purity, dsv_peak: cs.dsv_peak };
+            }
+        }
+    }
+    Entry { bytes: best, f0, purity: bs.purity, dsv_peak: bs.dsv_peak }
+}
+
+/// Exhaustively search all 1 to 3 byte choice-free repeating EFM+ cycles (`bytes >= 0x58`,
+/// starting after SYNC in State 1 with `prev_trailing = 0`, returning to State 1 with the
+/// first byte still choice-free, `dsv_peak <= dsv_limit`) and return, for each target
+/// frequency in `targets`, the highest-purity cycle whose energy lands within
+/// `|f - f0| <= half_band` (evaluated on the exact 81-byte core via `score_profile`).
+#[cfg(test)]
+pub fn search_periodic_carriers(
+    targets: &[f64],
+    bit_um: f64,
+    half_band: f64,
+    dsv_limit: i32,
+) -> Vec<Option<Entry>> {
+    #[derive(Clone, Copy)]
+    struct Edge {
+        b: u8,
+        code: u16,
+        next_s: u8,
+        next_tz: u32,
+        alt_lz: u32,
+    }
+    let mut edges: [Vec<Edge>; 5] = [vec![], vec![], vec![], vec![], vec![]];
+    for s in 1..=4u8 {
+        for b in 88..=255u8 {
+            let (code, next_s) = efm_plus::main_code(b, s);
+            let next_tz = code.trailing_zeros();
+            let alt_lz = if s == 1 || s == 4 {
+                efm_plus::main_code(b, 5 - s).0.leading_zeros()
+            } else {
+                99
+            };
+            edges[s as usize].push(Edge { b, code, next_s, next_tz, alt_lz });
+        }
+    }
+    let is_cf = |s: u8, tz: u32, e: &Edge| -> bool {
+        if s == 1 || s == 4 {
+            !(2..=10).contains(&(tz + e.alt_lz))
+        } else {
+            true
+        }
+    };
+
+    // Fast discrete-harmonic purity scorer for a periodic cycle of 1..=3 codewords.
+    let eval_cycle = |codes: &[u16], best: &mut [(f64, Vec<u8>)], motif: &[u8]| {
+        let total_ones: u32 = codes.iter().map(|c| c.count_ones()).sum();
+        let (rep, period_bits) = if total_ones % 2 == 0 {
+            (1usize, codes.len() as u32 * 16)
+        } else {
+            (2usize, codes.len() as u32 * 32)
+        };
+        let mut d = 0i32;
+        let mut peak = 0i32;
+        let mut level = false;
+        let mut trans = [0u32; 48];
+        let mut n_trans = 0usize;
+        let mut bit_idx = 0u32;
+        for _ in 0..rep {
+            for &c in codes {
+                for k in (0..16).rev() {
+                    if (c >> k) & 1 == 1 {
+                        level = !level;
+                        trans[n_trans] = bit_idx;
+                        n_trans += 1;
+                    }
+                    d += if level { 1 } else { -1 };
+                    peak = peak.max(d.abs());
+                    bit_idx += 1;
+                }
+            }
+        }
+        if total_ones % 2 == 0 && d != 0 {
+            let reps91 = (ENTRY_BYTES / codes.len()) as i32;
+            peak = peak.max(d.abs() * reps91);
+        }
+        if peak > dsv_limit {
+            return;
+        }
+        let len_um = period_bits as f64 * bit_um;
+        let f1 = 1.0 / len_um;
+        let m_lo = (EVAL_LO / f1).ceil().max(1.0) as u32;
+        let m_hi = (EVAL_HI / f1).floor() as u32;
+        let mut harms = [(0.0f64, 0.0f64); 64];
+        let mut n_h = 0usize;
+        let mut total = 0.0f64;
+        for m in m_lo..=m_hi {
+            let f = m as f64 * f1;
+            let (mut re, mut im) = (0.0, 0.0);
+            let scale = -std::f64::consts::TAU * (m as f64) / (period_bits as f64);
+            for (i, &x) in trans[..n_trans].iter().enumerate() {
+                let ang = scale * x as f64;
+                let (s, c) = ang.sin_cos();
+                if i % 2 == 0 {
+                    re += c;
+                    im += s;
+                } else {
+                    re -= c;
+                    im -= s;
+                }
+            }
+            let p = (re * re + im * im) / (f * f);
+            total += p;
+            if n_h < harms.len() {
+                harms[n_h] = (f, p);
+                n_h += 1;
+            }
+        }
+        if total <= 1e-12 {
+            return;
+        }
+        let inv_total = 1.0 / total;
+        for (ti, &f0) in targets.iter().enumerate() {
+            let mut inside = 0.0f64;
+            for &(f, p) in &harms[..n_h] {
+                if (f - f0).abs() <= half_band {
+                    inside += p;
+                }
+            }
+            let pur = inside * inv_total;
+            if pur > best[ti].0 {
+                best[ti].0 = pur;
+                best[ti].1.clear();
+                best[ti].1.extend_from_slice(motif);
+            }
+        }
+    };
+
+    let init_best = || vec![(0.0f64, Vec::<u8>::new()); targets.len()];
+    let mut best = init_best();
+
+    // 1-byte and 2-byte cycles.
+    for e0 in &edges[1] {
+        if !is_cf(1, 0, e0) {
+            continue;
+        }
+        if e0.next_s == 1 && is_cf(1, e0.next_tz, e0) {
+            eval_cycle(&[e0.code], &mut best, &[e0.b]);
+        }
+        for e1 in &edges[e0.next_s as usize] {
+            if !is_cf(e0.next_s, e0.next_tz, e1) {
+                continue;
+            }
+            if e1.next_s == 1 && is_cf(1, e1.next_tz, e0) {
+                eval_cycle(&[e0.code, e1.code], &mut best, &[e0.b, e1.b]);
+            }
+        }
+    }
+
+    // 3-byte cycles in parallel.
+    let locals: Vec<Vec<(f64, Vec<u8>)>> = edges[1]
+        .par_iter()
+        .filter(|e0| is_cf(1, 0, e0))
+        .map(|e0| {
+            let mut local = init_best();
+            for e1 in &edges[e0.next_s as usize] {
+                if !is_cf(e0.next_s, e0.next_tz, e1) {
+                    continue;
+                }
+                for e2 in &edges[e1.next_s as usize] {
+                    if !is_cf(e1.next_s, e1.next_tz, e2)
+                        || e2.next_s != 1
+                        || !is_cf(1, e2.next_tz, e0)
+                    {
+                        continue;
+                    }
+                    eval_cycle(&[e0.code, e1.code, e2.code], &mut local, &[e0.b, e1.b, e2.b]);
+                }
+            }
+            local
+        })
+        .collect();
+    for local in locals {
+        for (ti, (pur, motif)) in local.into_iter().enumerate() {
+            if pur > best[ti].0 {
+                best[ti] = (pur, motif);
+            }
+        }
+    }
+
+    // Convert best motifs to exact 91-byte verified Entries, scored on the 81-byte core.
+    targets
+        .iter()
+        .zip(best)
+        .map(|(&f0, (pur, motif))| {
+            if pur <= 0.0 || motif.is_empty() {
+                return None;
+            }
+            let bytes: Vec<u8> = (0..ENTRY_BYTES).map(|i| motif[i % motif.len()]).collect();
+            let s = score_profile(&bytes, f0, bit_um, LineProfile::Narrow { half_band }, &[])?;
+            if s.dsv_peak > dsv_limit {
+                return None;
+            }
+            Some(Entry { bytes, f0, purity: s.purity, dsv_peak: s.dsv_peak })
+        })
+        .collect()
+}
+
+/// Filter `candidates` to keep only entries whose 81-byte core power spectrum has cosine
+/// similarity `<= max_cosine` with every entry in `existing` and every earlier accepted entry.
+/// Dropping near-collinear spectra keeps the simplex QP well-conditioned and fast.
+#[cfg(test)]
+pub fn filter_distinct_spectra(
+    existing: &[Entry],
+    candidates: Vec<Entry>,
+    bit_um: f64,
+    max_cosine: f64,
+) -> Vec<Entry> {
+    let norm_spec = |bytes: &[u8]| -> Vec<f64> {
+        let e = efm_plus::encode_after_sync(&bytes[..CORE_BYTES]);
+        let mut p = band_power(&efm_plus::transitions(&e.codes), bit_um);
+        let n = p.iter().map(|v| v * v).sum::<f64>().sqrt().max(1e-12);
+        for v in &mut p {
+            *v /= n;
+        }
+        p
+    };
+    let mut specs: Vec<Vec<f64>> = existing.iter().map(|e| norm_spec(&e.bytes)).collect();
+    let mut kept = Vec::new();
+    for cand in candidates {
+        let s = norm_spec(&cand.bytes);
+        let dup = specs.iter().any(|prev| {
+            prev.iter().zip(&s).map(|(a, b)| a * b).sum::<f64>() > max_cosine
+        });
+        if !dup {
+            specs.push(s);
+            kept.push(cand);
+        }
+    }
+    kept
+}
+
+/// Generate a narrow log-spaced carrier family across `[f_lo, f_hi]` combining exhaustive
+/// 1 to 3 byte periodic choice-free cycles with SA 91-byte search: for each target `f0`,
+/// picks whichever achieves higher purity within `|f - f0| <= half_band`, then drops exact
+/// duplicate byte runs.
+#[cfg(test)]
+pub fn build_narrow_carrier_family(
+    f_lo: f64,
+    f_hi: f64,
+    n: usize,
+    bit_um: f64,
+    half_band: f64,
+    iters: usize,
+    seed: u64,
+) -> Vec<Entry> {
+    let targets = log_spaced_centres(f_lo, f_hi, n);
+    let periodic = search_periodic_carriers(&targets, bit_um, half_band, DSV_SOFT);
+    let sa = build_carrier_family(
+        f_lo,
+        f_hi,
+        n,
+        bit_um,
+        LineProfile::Narrow { half_band },
+        iters,
+        seed,
+    );
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::with_capacity(n);
+    for (p, s) in periodic.into_iter().zip(sa) {
+        let best = match p {
+            Some(pe) if pe.purity >= s.purity => pe,
+            _ => s,
+        };
+        if seen.insert(best.bytes.clone()) {
+            out.push(best);
+        }
+    }
+    out
+}
+
+/// Generate a log-spaced carrier family across `[f_lo, f_hi]` with `n` carriers and `profile`.
+#[cfg(test)]
+pub fn build_carrier_family(
+    f_lo: f64,
+    f_hi: f64,
+    n: usize,
+    bit_um: f64,
+    profile: LineProfile,
+    iters: usize,
+    seed: u64,
+) -> Vec<Entry> {
+    log_spaced_centres(f_lo, f_hi, n)
+        .into_par_iter()
+        .enumerate()
+        .map(|(k, f0)| {
+            search_profile(f0, bit_um, profile, iters, seed ^ (k as u64).wrapping_mul(0x9E37_79B9))
+        })
+        .collect()
+}
+
 /// Band centres spread evenly in log frequency, which is close to even in view angle.
 pub fn band_centres(n: usize) -> Vec<f64> {
-    (0..n).map(|k| F_LOW * (F_HIGH / F_LOW).powf(k as f64 / (n - 1).max(1) as f64)).collect()
+    log_spaced_centres(F_LOW, F_HIGH, n)
 }
 
 pub fn build(n: usize, bit_um: f64, iters: usize, seed: u64) -> Codebook {
@@ -271,16 +772,44 @@ pub fn periodic_entries(bit_um: f64) -> Vec<Entry> {
     PERIODIC_MOTIFS.iter().map(|motif| entry_from_motif(motif, bit_um)).collect()
 }
 
+/// Sub-fundamental 2 to 3 byte periodic choice-free EFM+ cycles (`0.30..0.40 /um` at
+/// `bit_um = 0.1333`), found by `search_periodic_carriers` on the log-spaced narrow carrier
+/// family across `[0.30, 1.25] /um` (n = 24, 6.4% log step, `HALF_BAND = 0.03`).
+///
+/// Although Karp's cycle bound on mean transition rate is 2.0 transitions/byte (`0.4689 /um`),
+/// asymmetric run-length cycles of 2 to 3 bytes place 40% to 72% of their diffracted power in
+/// subharmonic lines down to `0.30 /um` while keeping `dsv_peak <= 7` and zero drive swap
+/// choices on both 81-byte and 91-byte sync frames. Adding these 3 motifs to `designer_extend`
+/// fills the low-`g_t` red/orange gap at off-12h disc placements (at 1h30 on the 17-pose
+/// `+-3 deg` colour bench: design mean dE 0.1482 -> 0.0963, sweep mean dE 0.2246 -> 0.1792,
+/// usable tilt @0.15 Oklab 0.4 -> 1.3 deg, white rel Y 0.762 -> 0.937) while leaving 12h
+/// design dE and white brightness unchanged.
+///
+/// Checked against a live rerun of `search_periodic_carriers` by
+/// `low_carrier_motifs_match_periodic_search_and_satisfy_constraints`.
+pub const LOW_CARRIER_MOTIFS: &[&[u8]] = &[
+    &[0x83, 0x91, 0x79], // ~0.312 /um (purity 0.398 at 0.300 /um, dsv 6)
+    &[0x9A, 0x79],       // ~0.352 /um (purity 0.544 at 0.340 /um, dsv 6)
+    &[0xE6, 0xA1, 0x79], // ~0.391 /um (purity 0.686 at 0.361 /um, dsv 7)
+];
+
+/// Build the verified 91-byte sub-fundamental periodic choice-free entries for `bit_um`.
+pub fn low_carrier_entries(bit_um: f64) -> Vec<Entry> {
+    LOW_CARRIER_MOTIFS.iter().map(|motif| entry_from_motif(motif, bit_um)).collect()
+}
+
 /// Build the verified 91-byte dark periodic choice-free entries for `bit_um`.
 pub fn dark_entries(bit_um: f64) -> Vec<Entry> {
     DARK_MOTIFS.iter().map(|motif| entry_from_motif(motif, bit_um)).collect()
 }
 
 /// Return a designer codebook containing all entries of `base` (unchanged at `0..base.entries.len()`)
-/// followed by the high-purity periodic entries and the searched dark entries.
+/// followed by the high-purity periodic entries, the searched sub-fundamental low-frequency
+/// periodic carriers, and the searched dark entries.
 pub fn designer_extend(base: &Codebook) -> Codebook {
     let mut entries = base.entries.clone();
     entries.extend(periodic_entries(base.bit_um));
+    entries.extend(low_carrier_entries(base.bit_um));
     entries.extend(dark_entries(base.bit_um));
     Codebook { bit_um: base.bit_um, entries }
 }
@@ -652,6 +1181,101 @@ mod tests {
             let enc81 = efm_plus::encode_after_sync(&e.bytes[..CORE_BYTES]);
             assert!(enc81.choices.is_empty(), "dark entry {i} 81B choices");
             assert!(efm_plus::rll_ok(&enc81.codes), "dark entry {i} 81B RLL");
+        }
+    }
+
+    #[test]
+    fn reachable_cycle_band_matches_efm_bounds() {
+        let bit_um = 0.1333;
+        let (lo, hi) = reachable_cycle_band(bit_um);
+        // 2.0 and 5.0 transitions/byte on the choice-free EFM+ graph.
+        assert!((lo - 2.0 / (32.0 * bit_um)).abs() < 1e-9, "lo={lo}");
+        assert!((hi - 5.0 / (32.0 * bit_um)).abs() < 1e-9, "hi={hi}");
+    }
+
+    #[test]
+    fn narrow_and_broad_carriers_are_choice_free_and_dsv_bounded() {
+        let bit_um = 0.1333;
+        let narrow = build_carrier_family(
+            0.60,
+            1.00,
+            3,
+            bit_um,
+            LineProfile::Narrow { half_band: HALF_BAND },
+            8_000,
+            0x1234_5678,
+        );
+        let broad = build_carrier_family(
+            0.60,
+            1.00,
+            3,
+            bit_um,
+            LineProfile::Broad { sigma_log: 0.10 },
+            8_000,
+            0x8765_4321,
+        );
+        assert_eq!(narrow.len(), 3);
+        assert_eq!(broad.len(), 3);
+
+        let verify = |label: &str, entries: &[Entry]| {
+            for (i, e) in entries.iter().enumerate() {
+                assert_eq!(e.bytes.len(), ENTRY_BYTES, "{label}[{i}] length");
+                assert!(e.bytes.iter().all(|&b| b >= 0x58), "{label}[{i}] byte < 0x58");
+                let enc91 = efm_plus::encode_after_sync(&e.bytes);
+                assert!(enc91.choices.is_empty(), "{label}[{i}] 91B choices");
+                assert!(efm_plus::rll_ok(&enc91.codes), "{label}[{i}] 91B RLL");
+                let (_, dsv91) = efm_plus::dsv(&efm_plus::nrzi(&enc91.codes));
+                assert_eq!(dsv91, e.dsv_peak);
+                assert!(dsv91 <= DSV_SOFT + 40, "{label}[{i}] dsv {dsv91}");
+                let enc81 = efm_plus::encode_after_sync(&e.bytes[..CORE_BYTES]);
+                assert!(enc81.choices.is_empty(), "{label}[{i}] 81B choices");
+                assert!(efm_plus::rll_ok(&enc81.codes), "{label}[{i}] 81B RLL");
+                assert!(e.purity > 0.25, "{label}[{i}] purity {}", e.purity);
+            }
+        };
+        verify("narrow", &narrow);
+        verify("broad", &broad);
+
+        // Verify broad carriers spread energy over a wider effective bandwidth than narrow.
+        let eff_bins = |bytes: &[u8]| -> f64 {
+            let enc = efm_plus::encode_after_sync(&bytes[..CORE_BYTES]);
+            let p = band_power(&efm_plus::transitions(&enc.codes), bit_um);
+            let sum: f64 = p.iter().sum::<f64>().max(1e-12);
+            let sum2: f64 = p.iter().map(|v| (v / sum).powi(2)).sum::<f64>().max(1e-12);
+            1.0 / sum2
+        };
+        let mean_narrow: f64 = narrow.iter().map(|e| eff_bins(&e.bytes)).sum::<f64>() / 3.0;
+        let mean_broad: f64 = broad.iter().map(|e| eff_bins(&e.bytes)).sum::<f64>() / 3.0;
+        assert!(
+            mean_broad > mean_narrow * 1.2,
+            "broad effective bins {mean_broad:.2} should exceed narrow {mean_narrow:.2}"
+        );
+    }
+
+    #[test]
+    fn low_carrier_motifs_match_periodic_search_and_satisfy_constraints() {
+        let bit_um = 0.1333;
+        // Targets from the 24-point log-spaced grid across [0.30, 1.25] /um where
+        // sub-fundamental 2-3B periodic cycles appear (indices 0, 2, 3).
+        let grid = log_spaced_centres(0.30, 1.25, 24);
+        let targets = [grid[0], grid[2], grid[3]];
+        let found = search_periodic_carriers(&targets, bit_um, HALF_BAND, DSV_SOFT);
+        let expected = low_carrier_entries(bit_um);
+        assert_eq!(found.len(), expected.len());
+        for (i, (f_opt, exp)) in found.iter().zip(&expected).enumerate() {
+            let f = f_opt.as_ref().expect("periodic carrier found");
+            assert_eq!(f.bytes, exp.bytes, "low carrier {i} bytes mismatch");
+            assert_eq!(exp.bytes.len(), ENTRY_BYTES);
+            assert!(exp.bytes.iter().all(|&b| b >= 0x58));
+            let enc91 = efm_plus::encode_after_sync(&exp.bytes);
+            assert!(enc91.choices.is_empty(), "low carrier {i} 91B choices");
+            assert!(efm_plus::rll_ok(&enc91.codes), "low carrier {i} 91B RLL");
+            let (_, dsv91) = efm_plus::dsv(&efm_plus::nrzi(&enc91.codes));
+            assert!(dsv91 <= 7, "low carrier {i} dsv {dsv91} > 7");
+            let enc81 = efm_plus::encode_after_sync(&exp.bytes[..CORE_BYTES]);
+            assert!(enc81.choices.is_empty(), "low carrier {i} 81B choices");
+            assert!(efm_plus::rll_ok(&enc81.codes), "low carrier {i} 81B RLL");
+            assert!(f.purity > 0.35, "low carrier {i} purity {}", f.purity);
         }
     }
 }

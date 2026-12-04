@@ -44,20 +44,24 @@ const CHART_RING_RADIUS_MM: f64 = 41.0;
 /// inside `flat::on_ring` ([24.17, 57.88] mm).
 const CHART_SIZE_MM: f64 = 20.0;
 
-/// Disc tilt sweep in degrees (-2.0 to +2.0 in 0.5 deg steps; index 4 is 0.0 deg).
-const TILT_DEGS: [f64; 9] = [-2.0, -1.5, -1.0, -0.5, 0.0, 0.5, 1.0, 1.5, 2.0];
+/// Disc tilt sweep in degrees (-3.0 to +3.0 in 0.5 deg steps; index 6 is 0.0 deg).
+const TILT_DEGS: [f64; 13] = [-3.0, -2.5, -2.0, -1.5, -1.0, -0.5, 0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0];
 
 /// Index of the 0.0 deg (design) tilt in `TILT_DEGS`.
-const DESIGN_TILT_IDX: usize = 4;
+const DESIGN_TILT_IDX: usize = 6;
 
 /// Vertical head-shift perturbation in mm (+-2 cm, matching `colour_quality_study`).
 const HEAD_SHIFT_MM: f64 = 20.0;
 
-/// 90th-percentile Oklab deltaE threshold for "usable tilt width".
+/// Strict 90th-percentile Oklab deltaE threshold for "usable tilt width".
 /// In Oklab (Ottosson 2020), L spans [0, 1] (~1/100 of CIELAB L*), so 1 JND is
 /// roughly 0.02 Oklab units. 0.10 Oklab units (~5 JND, ~10 CIELAB deltaE) is a
-/// practical threshold for recognizable colour reproduction on diffractive media.
+/// strict threshold for colour reproduction on diffractive media.
 const USABLE_P90_THRESHOLD: f64 = 0.10;
+
+/// Looser 90th-percentile Oklab deltaE threshold (0.15 Oklab units, ~7.5 JND) so
+/// tilt-stability differences show up cleanly on charts where 0.10 gives 0 deg.
+const USABLE_P90_THRESHOLD_LOOSE: f64 = 0.15;
 
 /// Relative luminance threshold for selecting white pixels in a chart (IEC 61966-2-1
 /// linear luma; ColorChecker White 9.5 has Y = 0.896, pure white has Y = 1.0).
@@ -66,6 +70,12 @@ const WHITE_LUMA_MIN: f64 = 0.85;
 /// A colour cell solver evaluated by the benchmark harness.
 pub trait ColourMethod: Sync {
     fn name(&self) -> &str;
+
+    /// Optional method-specific `Responses` table (for evaluating alternate codebooks on
+    /// the same luminance scale). When `None`, the shared production `Responses` is used.
+    fn custom_responses(&self) -> Option<&Responses> {
+        None
+    }
 
     /// Given cell position `(x_mm, y_mm)` in disc coordinates (+x right, +y down),
     /// target sRGB in `0.0..=255.0`, target brightness scale `exposure`, the design
@@ -83,6 +93,7 @@ pub trait ColourMethod: Sync {
 }
 
 /// Baseline method calling the legacy `turntable::solve_colour_cell_legacy` path verbatim.
+#[allow(dead_code)]
 pub struct ProductionBaseline;
 
 impl ColourMethod for ProductionBaseline {
@@ -105,18 +116,29 @@ impl ColourMethod for ProductionBaseline {
 
 /// New production method: robust multi-pose Oklab Gauss-Newton solver.
 pub struct RobustOklab {
+    name: String,
     poses: [(Pose, f64); 5],
+    resp: Option<Responses>,
 }
 
 impl RobustOklab {
+    #[allow(dead_code)]
     pub fn new(opts: &Options, lamp_mm: V3) -> Self {
-        Self { poses: colour_poses(opts, lamp_mm, 0.0) }
+        Self { name: "robust_oklab".to_string(), poses: colour_poses(opts, lamp_mm, 0.0), resp: None }
+    }
+
+    pub fn with_responses(name: impl Into<String>, opts: &Options, lamp_mm: V3, resp: Responses) -> Self {
+        Self { name: name.into(), poses: colour_poses(opts, lamp_mm, 0.0), resp: Some(resp) }
     }
 }
 
 impl ColourMethod for RobustOklab {
     fn name(&self) -> &str {
-        "robust_oklab"
+        &self.name
+    }
+
+    fn custom_responses(&self) -> Option<&Responses> {
+        self.resp.as_ref()
     }
 
     fn solve_cell(
@@ -240,7 +262,7 @@ fn mean_and_p90(values: &[f64]) -> (f64, f64) {
 }
 
 /// Contiguous tilt range around 0.0 deg where `p90 <= threshold`, in degrees.
-fn usable_tilt_width_deg(tilt_p90: &[f64; 9], threshold: f64) -> f64 {
+fn usable_tilt_width_deg(tilt_p90: &[f64], threshold: f64) -> f64 {
     if tilt_p90[DESIGN_TILT_IDX] > threshold {
         return 0.0;
     }
@@ -263,7 +285,8 @@ struct BenchRow {
     design_p90_de: f64,
     sweep_mean_de: f64,
     sweep_p90_de: f64,
-    usable_tilt_deg: f64,
+    usable_tilt_deg_10: f64,
+    usable_tilt_deg_15: f64,
     white_rel_bright: f64,
     /// Simulated sRGB tiles for each of `TILT_DEGS` (length = `CELL_GRID * CELL_GRID`).
     tilt_tiles: Vec<Vec<[u8; 3]>>,
@@ -271,8 +294,8 @@ struct BenchRow {
     solve_secs: f64,
 }
 
-/// Build the 13-pose sweep for the production default viewing setup:
-/// 9 disc tilts (-2..+2 deg in 0.5 deg steps) + 2 binocular eyes (+-EYE_HALF_MM)
+/// Build the 17-pose sweep for the production default viewing setup:
+/// 13 disc tilts (-3..+3 deg in 0.5 deg steps) + 2 binocular eyes (+-EYE_HALF_MM)
 /// + 2 vertical head shifts (+-HEAD_SHIFT_MM).
 fn build_pose_sweep(opts: &Options, lamp_scene: V3) -> (Pose, Vec<Pose>) {
     let design_pose = eye_and_lamp(opts, lamp_scene, 0.0, 0.0);
@@ -301,6 +324,7 @@ fn eval_method_on_chart(
     sweep_poses: &[Pose],
     resp: &Responses,
 ) -> BenchRow {
+    let resp = method.custom_responses().unwrap_or(resp);
     let preset = reference_preset();
     let (cx, cy) = placement.centre_mm();
     let n = CELL_GRID;
@@ -370,13 +394,14 @@ fn eval_method_on_chart(
     let sweep_mean_de = pose_results.iter().map(|r| r.0).sum::<f64>() / pose_results.len() as f64;
     let sweep_p90_de = pose_results.iter().map(|r| r.1).sum::<f64>() / pose_results.len() as f64;
 
-    let mut tilt_p90 = [0.0f64; 9];
+    let mut tilt_p90 = [0.0f64; TILT_DEGS.len()];
     let mut tilt_tiles = Vec::with_capacity(TILT_DEGS.len());
     for (i, res) in pose_results.into_iter().take(TILT_DEGS.len()).enumerate() {
         tilt_p90[i] = res.1;
         tilt_tiles.push(res.2.expect("tilt tile"));
     }
-    let usable_tilt_deg = usable_tilt_width_deg(&tilt_p90, USABLE_P90_THRESHOLD);
+    let usable_tilt_deg_10 = usable_tilt_width_deg(&tilt_p90, USABLE_P90_THRESHOLD);
+    let usable_tilt_deg_15 = usable_tilt_width_deg(&tilt_p90, USABLE_P90_THRESHOLD_LOOSE);
 
     // Mean relative brightness of white at design pose: average over chart pixels with
     // target linear luma >= WHITE_LUMA_MIN, falling back to a single white cell at centre.
@@ -407,7 +432,8 @@ fn eval_method_on_chart(
         design_p90_de,
         sweep_mean_de,
         sweep_p90_de,
-        usable_tilt_deg,
+        usable_tilt_deg_10,
+        usable_tilt_deg_15,
         white_rel_bright,
         tilt_tiles,
         solve_secs,
@@ -510,7 +536,7 @@ pub fn run_bench(methods: &[&dyn ColourMethod]) {
     let elapsed = t0.elapsed().as_secs_f64();
     println!();
     println!(
-        "Colour benchmark: grid={}x{}, chart={}mm at r={}mm, lamp={:?}, dist={}mm, exp={}, p90_thr={:.2} Oklab, poses={} (9 tilts -2..+2 deg, +-{}mm eyes, +-{}mm head shift)",
+        "Colour benchmark: grid={}x{}, chart={}mm at r={}mm, lamp={:?}, dist={}mm, exp={}, p90_thr={:.2}/{:.2} Oklab, poses={} ({} tilts -3..+3 deg, +-{}mm eyes, +-{}mm head shift)",
         CELL_GRID,
         CELL_GRID,
         CHART_SIZE_MM,
@@ -519,16 +545,18 @@ pub fn run_bench(methods: &[&dyn ColourMethod]) {
         opts.distance_mm,
         exposure,
         USABLE_P90_THRESHOLD,
+        USABLE_P90_THRESHOLD_LOOSE,
         sweep_poses.len(),
+        TILT_DEGS.len(),
         EYE_HALF_MM,
         HEAD_SHIFT_MM,
     );
     println!();
-    println!("| Method | Chart | Pos | Design mean dE | Design p90 dE | Sweep mean dE | Sweep p90 dE | Usable tilt (deg) | White rel Y |");
-    println!("| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |");
+    println!("| Method | Chart | Pos | Design mean dE | Design p90 dE | Sweep mean dE | Sweep p90 dE | Usable @0.10 (deg) | Usable @0.15 (deg) | White rel Y |");
+    println!("| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
     for r in &all_rows {
         println!(
-            "| {} | {} | {} | {:.4} | {:.4} | {:.4} | {:.4} | {:.1} | {:.3} |",
+            "| {} | {} | {} | {:.4} | {:.4} | {:.4} | {:.4} | {:.1} | {:.1} | {:.3} |",
             r.method,
             r.chart,
             r.pos,
@@ -536,7 +564,8 @@ pub fn run_bench(methods: &[&dyn ColourMethod]) {
             r.design_p90_de,
             r.sweep_mean_de,
             r.sweep_p90_de,
-            r.usable_tilt_deg,
+            r.usable_tilt_deg_10,
+            r.usable_tilt_deg_15,
             r.white_rel_bright,
         );
     }
@@ -544,8 +573,8 @@ pub fn run_bench(methods: &[&dyn ColourMethod]) {
     println!();
     println!("Position averages (across all {} charts):", charts.len());
     println!();
-    println!("| Method | Pos | Design mean dE | Design p90 dE | Sweep mean dE | Sweep p90 dE | Usable tilt (deg) | White rel Y |");
-    println!("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |");
+    println!("| Method | Pos | Design mean dE | Design p90 dE | Sweep mean dE | Sweep p90 dE | Usable @0.10 (deg) | Usable @0.15 (deg) | White rel Y |");
+    println!("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
     for &method in methods {
         for &placement in &PLACEMENTS {
             let matching: Vec<&BenchRow> = all_rows
@@ -555,14 +584,15 @@ pub fn run_bench(methods: &[&dyn ColourMethod]) {
             let m = matching.len() as f64;
             let avg = |f: fn(&BenchRow) -> f64| matching.iter().map(|r| f(r)).sum::<f64>() / m;
             println!(
-                "| {} | {} | {:.4} | {:.4} | {:.4} | {:.4} | {:.1} | {:.3} |",
+                "| {} | {} | {:.4} | {:.4} | {:.4} | {:.4} | {:.1} | {:.1} | {:.3} |",
                 method.name(),
                 placement.label,
                 avg(|r| r.design_mean_de),
                 avg(|r| r.design_p90_de),
                 avg(|r| r.sweep_mean_de),
                 avg(|r| r.sweep_p90_de),
-                avg(|r| r.usable_tilt_deg),
+                avg(|r| r.usable_tilt_deg_10),
+                avg(|r| r.usable_tilt_deg_15),
                 avg(|r| r.white_rel_bright),
             );
         }
@@ -586,10 +616,208 @@ pub fn run_bench(methods: &[&dyn ColourMethod]) {
 #[test]
 #[ignore]
 fn colour_bench() {
+    use super::codebook::{
+        self, build_carrier_family, build_narrow_carrier_family, filter_distinct_spectra, Codebook,
+        LineProfile, HALF_BAND,
+    };
+    use super::design::{DEFAULT_SIGMA_R, DEFAULT_SOURCE_BLUR};
+
+    let preset = reference_preset();
+    let bit_um = preset.channel_bit_length_nm * 1e-3;
+    let swatch = design::swatch_codebook(bit_um);
+    let mut base_entries = swatch.entries.clone();
+    base_entries.extend(codebook::periodic_entries(bit_um));
+    base_entries.extend(codebook::dark_entries(bit_um));
+    let base_cb = Codebook { bit_um, entries: base_entries };
+    let swatch_len = swatch.entries.len();
+
+    // Chosen by `carrier_family_sweep`:
+    // - Band [0.30, 1.25] /um: empirical reach of choice-free EFM+ (1-3B periodic subharmonics
+    //   reach 0.30 /um with purity 0.40..0.72, while RLL(2,10) 3T+3T ceiling is 1.25 /um).
+    // - Narrow: n=24 (6.4% log step), hybrid 1-3B periodic + SA (20k iters), deduplicated
+    //   against base_cb at cosine <= 0.98.
+    // - Broad: n=16 (10.0% log step, ~1.25 * sigma_log overlap), sigma_log=0.08 (~+-8% in f),
+    //   SA (20k iters), deduplicated at cosine <= 0.98.
+    let f_lo = 0.30;
+    let f_hi = 1.25;
+    let narrow_raw = build_narrow_carrier_family(f_lo, f_hi, 24, bit_um, HALF_BAND, 20_000, 0xAA20_0019);
+    let narrow = filter_distinct_spectra(&base_cb.entries, narrow_raw, bit_um, 0.98);
+    let broad_raw = build_carrier_family(
+        f_lo,
+        f_hi,
+        16,
+        bit_um,
+        LineProfile::Broad { sigma_log: 0.08 },
+        20_000,
+        0xBB20_0011,
+    );
+    let broad = filter_distinct_spectra(&base_cb.entries, broad_raw, bit_um, 0.98);
+
+    let make_resp = |extra: &[codebook::Entry]| {
+        let mut entries = base_cb.entries.clone();
+        entries.extend_from_slice(extra);
+        let cb = Codebook { bit_um, entries };
+        let n = cb.entries.len();
+        let resp = design::responses_with_ref_peak(
+            &cb,
+            swatch_len,
+            bit_um,
+            DEFAULT_SOURCE_BLUR,
+            DEFAULT_SIGMA_R,
+        );
+        (n, resp)
+    };
+
+    let mut both = narrow.clone();
+    both.extend(filter_distinct_spectra(&{
+        let mut cur = base_cb.entries.clone();
+        cur.extend_from_slice(&narrow);
+        cur
+    }, broad.clone(), bit_um, 0.98));
+
+    let (n_cur, resp_cur) = make_resp(&[]);
+    let (n_nar, resp_nar) = make_resp(&narrow);
+    let (n_brd, resp_brd) = make_resp(&broad);
+    let (n_bth, resp_bth) = make_resp(&both);
+
+    println!(
+        "Codebook sizes: current={n_cur}, +narrow={n_nar} (+{}), +broad={n_brd} (+{}), +both={n_bth} (+{})",
+        narrow.len(),
+        broad.len(),
+        both.len(),
+    );
+    println!("Kept narrow entries:");
+    for (i, e) in narrow.iter().enumerate() {
+        let per3 = e.bytes.chunks(3).all(|c| c == &e.bytes[..c.len()]);
+        let per2 = e.bytes.chunks(2).all(|c| c == &e.bytes[..c.len()]);
+        let per1 = e.bytes.iter().all(|&b| b == e.bytes[0]);
+        let kind = if per1 { "1B" } else if per2 { "2B" } else if per3 { "3B" } else { "SA" };
+        println!("  [{i}] f0={:.3} purity={:.3} dsv={:>2} kind={kind} head={:02X?}", e.f0, e.purity, e.dsv_peak, &e.bytes[..3]);
+    }
+
     let opts = Options::default();
-    let baseline = ProductionBaseline;
-    let robust = RobustOklab::new(&opts, LAMP_MM);
-    run_bench(&[&baseline, &robust]);
+    let m_cur = RobustOklab::with_responses("current", &opts, LAMP_MM, resp_cur);
+    let m_nar = RobustOklab::with_responses("current+narrow", &opts, LAMP_MM, resp_nar);
+    let m_brd = RobustOklab::with_responses("current+broad", &opts, LAMP_MM, resp_brd);
+    let m_bth = RobustOklab::with_responses("current+both", &opts, LAMP_MM, resp_bth);
+    run_bench(&[&m_cur, &m_nar, &m_brd, &m_bth]);
+}
+
+#[test]
+#[ignore]
+fn carrier_family_sweep() {
+    use super::codebook::{
+        self, build_narrow_carrier_family, log_spaced_centres, reachable_cycle_band,
+        search_periodic_carriers, Codebook, DSV_SOFT, HALF_BAND,
+    };
+    use super::design::{DEFAULT_SIGMA_R, DEFAULT_SOURCE_BLUR};
+
+    let preset = reference_preset();
+    let bit_um = preset.channel_bit_length_nm * 1e-3;
+
+    let (cyc_lo, cyc_hi) = reachable_cycle_band(bit_um);
+    println!("Karp cycle bounds at bit_um={bit_um:.4}: [{cyc_lo:.4}, {cyc_hi:.4}] /um");
+
+    // Check periodic-carrier reachability across 0.22..1.25 /um (24 log-spaced targets).
+    let targets24 = log_spaced_centres(0.22, 1.25, 24);
+    let per24 = search_periodic_carriers(&targets24, bit_um, HALF_BAND, DSV_SOFT);
+    println!("1-3B periodic carrier reachability (24 log targets 0.22..1.25 /um):");
+    for (f0, ent) in targets24.iter().zip(&per24) {
+        match ent {
+            Some(e) => println!("  f0={f0:.3} -> purity={:.3}, dsv={}, head={:02X?}", e.purity, e.dsv_peak, &e.bytes[..3]),
+            None => println!("  f0={f0:.3} -> none"),
+        }
+    }
+
+    let swatch = design::swatch_codebook(bit_um);
+    let base_cb = codebook::designer_extend(&swatch);
+    let swatch_len = swatch.entries.len();
+    let opts = Options::default();
+    let exposure = DEFAULT_PICTURE_EXPOSURE;
+    let (design_pose, sweep_poses) = build_pose_sweep(&opts, LAMP_MM);
+    let charts = testchart::all();
+    let grids: Vec<(&'static str, Vec<[u8; 3]>)> =
+        charts.iter().map(|(name, img)| (*name, sample_chart_grid(img, CELL_GRID))).collect();
+
+    let eval_cb = |label: &str, extra: &[codebook::Entry]| {
+        let mut entries = base_cb.entries.clone();
+        entries.extend_from_slice(extra);
+        let n_entries = entries.len();
+        let cb = Codebook { bit_um, entries };
+        let resp = design::responses_with_ref_peak(
+            &cb,
+            swatch_len,
+            bit_um,
+            DEFAULT_SOURCE_BLUR,
+            DEFAULT_SIGMA_R,
+        );
+        let method = RobustOklab::with_responses(label, &opts, LAMP_MM, resp);
+        let dummy = &design::shared_codebook(bit_um).1;
+        let mut rows = Vec::new();
+        for (name, grid) in &grids {
+            for &pl in &[PLACEMENTS[0], PLACEMENTS[1]] {
+                rows.push(eval_method_on_chart(
+                    &method,
+                    name,
+                    grid,
+                    pl,
+                    exposure,
+                    design_pose,
+                    &sweep_poses,
+                    dummy,
+                ));
+            }
+        }
+        let total_solve: f64 = rows.iter().map(|r| r.solve_secs).sum();
+        let us_per_cell = total_solve * 1e6 / (rows.len() * CELL_GRID * CELL_GRID) as f64;
+        for &pos in &["12h", "1h30"] {
+            let m: Vec<&BenchRow> = rows.iter().filter(|r| r.pos == pos).collect();
+            let k = m.len() as f64;
+            let avg = |f: fn(&BenchRow) -> f64| m.iter().map(|r| f(r)).sum::<f64>() / k;
+            println!(
+                "| {:<26} | {:>3} | {:>4} | {:.4} | {:.4} | {:.4} | {:.4} | {:.1} | {:.1} | {:.3} | {:>6.1} |",
+                label,
+                n_entries,
+                pos,
+                avg(|r| r.design_mean_de),
+                avg(|r| r.design_p90_de),
+                avg(|r| r.sweep_mean_de),
+                avg(|r| r.sweep_p90_de),
+                avg(|r| r.usable_tilt_deg_10),
+                avg(|r| r.usable_tilt_deg_15),
+                avg(|r| r.white_rel_bright),
+                us_per_cell,
+            );
+        }
+    };
+
+    let f_lo = 0.28;
+    let f_hi = 1.25;
+    let iters = 20_000;
+
+    println!();
+    println!("| Variant                    | Ent |  Pos | Des dE | Des90  | Swp dE | Swp90  | U.10 | U.15 | Wht Y | us/cel |");
+    println!("| ---                        | --: | ---: | -----: | -----: | -----: | -----: | ---: | ---: | ----: | -----: |");
+    eval_cb("current (30)", &[]);
+
+    let low_per: Vec<codebook::Entry> = [
+        &[0x83u8, 0x91, 0x79][..],
+        &[0x9A, 0x79][..],
+        &[0xE6, 0xA1, 0x79][..],
+    ]
+    .iter()
+    .map(|m| {
+        let bytes: Vec<u8> = (0..codebook::ENTRY_BYTES).map(|i| m[i % m.len()]).collect();
+        codebook::Entry { bytes, f0: 0.0, purity: 0.0, dsv_peak: 0 }
+    })
+    .collect();
+    eval_cb("low_periodic_3 (33)", &low_per);
+
+    let nar9_raw = build_narrow_carrier_family(0.30, 1.25, 24, bit_um, HALF_BAND, 20_000, 0xAA20_0019);
+    let nar9 = codebook::filter_distinct_spectra(&base_cb.entries, nar9_raw, bit_um, 0.98);
+    eval_cb("narrow_dedup_9 (39)", &nar9);
+
+    let _ = (f_lo, f_hi, iters);
 }
 
 #[test]
