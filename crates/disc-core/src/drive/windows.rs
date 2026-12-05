@@ -1019,6 +1019,12 @@ pub fn burn(
     super::imapi::burn(&letter, iso, speed, verify, cancel, on_progress)
 }
 
+/// Quick-erases a written rewritable disc before it is burned again.
+pub fn erase(drive_id: &str) -> Result<(), String> {
+    let letter = drive_letter(drive_id).ok_or_else(|| format!("{drive_id} 没有盘符，无法交给刻录机"))?;
+    super::imapi::erase(&letter)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

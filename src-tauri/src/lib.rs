@@ -878,6 +878,21 @@ async fn burn_iso_to_drive(
     blocking(move || {
         let _held = held;
         disc_core::drive::check_burnable(&drive_id, &iso_path)?;
+        // A written rewritable disc is erased first, here and nowhere else: the page
+        // warned about it before the user pressed the burn button. It is a step of its
+        // own, so its progress is never taken for the write's.
+        // Asked for now: a disc a failed burn left written has to be erased first.
+        let erasable = disc_core::drive::list_drives_fresh()
+            .into_iter()
+            .any(|d| d.id == drive_id && d.disc == disc_core::drive::DiscUse::Erasable);
+        if erasable {
+            disc_core::drive::erase(&drive_id, &cancel, &mut |p| {
+                let _ = app.emit("burn://progress", p);
+            })?;
+            if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err("已取消".into());
+            }
+        }
         // Windows burns inside the app: IMAPI2 is called straight from Rust, so progress
         // arrives from the drive and no window or helper process is involved.
         #[cfg(target_os = "windows")]
@@ -894,19 +909,6 @@ async fn burn_iso_to_drive(
             let mut emit = |p: burner::BurnProgress| {
                 let _ = app.emit("burn://progress", p);
             };
-            // A written rewritable disc is erased first, here and nowhere else: the page
-            // warned about it before the user pressed the burn button. It is a step of its
-            // own, so its progress is never taken for the write's.
-            // Asked for now: a disc a failed burn left written has to be erased first.
-            let erasable = disc_core::drive::list_drives_fresh()
-                .into_iter()
-                .any(|d| d.id == drive_id && d.disc == disc_core::drive::DiscUse::Erasable);
-            if erasable {
-                burner::erase(&burner::erase_command(&drive_id)?, &cancel, &mut emit)?;
-                if cancel.load(std::sync::atomic::Ordering::Relaxed) {
-                    return Err("已取消".into());
-                }
-            }
             burner::burn(&argv, &cancel, &mut emit)
         }
     })
