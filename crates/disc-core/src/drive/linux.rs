@@ -164,6 +164,11 @@ fn probe(info: &mut OpticalDriveInfo, mut read: impl FnMut(&[u8], usize) -> Vec<
     let disc = read(&mmc::READ_DISC_INFORMATION, 34);
     // Never treat a read-only disc or an invalid or missing status as blank.
     let status_known = disc.len() >= 3 && disc[..2] != [0, 0];
+    if !status_known && super::can_rewrite(kind) {
+        // An unreadable status is not permission to overwrite a disc.
+        info.probing = true;
+        return false;
+    }
     info.is_blank = status_known && !kind.ends_with("-ROM") && mmc::disc_status(&disc) == 0;
     // A blank disc has no readable sectors yet, so prefer the free space on its open track.
     let free = mmc::last_track(&disc)
@@ -185,7 +190,7 @@ fn probe(info: &mut OpticalDriveInfo, mut read: impl FnMut(&[u8], usize) -> Vec<
         let mid = if kind.starts_with("DVD+") { mmc::parse_adip_id(&structure) } else { mmc::parse_medium_id(&structure) };
         info.media_id = mid.unwrap_or_default();
     }
-    if info.is_blank {
+    if info.is_blank || super::can_rewrite(kind) {
         let performance = read(&mmc::get_performance_write_speeds(16), 8 + 16 * 16);
         let kbps = if kind.starts_with("CD") { 176.4 } else { 1385.0 };
         let mut speeds: Vec<u8> = mmc::parse_write_speed_descriptors(&performance)
@@ -236,6 +241,9 @@ pub fn list(force: bool) -> Vec<OpticalDriveInfo> {
         if let Ok(file) = std::fs::File::options().read(true).custom_flags(libc::O_NONBLOCK).open(&info.id) {
             let mut drive = LinuxDrive { file, epoch: Instant::now() };
             let cacheable = probe(&mut info, |cmd, len| drive.query(cmd, len));
+            if !info.probing && !info.is_blank && super::can_rewrite(&info.media_type) {
+                info.overwrite_id = seq.map(|n| format!("{}:{n}", info.id));
+            }
             if let Some(n) = seq.filter(|_| cacheable) {
                 next.push((n, info.clone()));
             }
@@ -279,7 +287,7 @@ mod tests {
     }
 
     #[test]
-    fn a_recorded_dvd_plus_rw_is_detected_but_not_offered_for_writing() {
+    fn a_recorded_dvd_plus_rw_offers_the_whole_disc_and_its_write_speeds() {
         // Relevant fields from an SU-208GB's replies for a recorded DVD+RW.
         let d = report(0x001a, |cdb| match cdb[0] {
             0x51 => vec![0, 32, 0x1e, 1, 1, 1, 1, 0x21, 0, 0, 0, 0],
@@ -289,14 +297,40 @@ mod tests {
                 b.extend_from_slice(b"MKM\0\0\0\0\0A02");
                 b
             }
+            0xac => {
+                let mut b = vec![0; 40];
+                b[3] = 36;
+                b[20..24].copy_from_slice(&5540u32.to_be_bytes());
+                b[36..40].copy_from_slice(&3324u32.to_be_bytes());
+                b
+            }
             _ => unreachable!(),
         });
         assert_eq!(d.media_type, "DVD+RW");
         assert_eq!(d.media_id, "MKM A02");
         assert_eq!(d.total_sectors, 2_295_104);
-        assert_eq!(d.disc, DiscUse::Written);
-        assert_eq!(d.image_sectors, 0);
-        assert!(d.write_speeds.is_empty());
+        assert_eq!(d.disc, DiscUse::Erasable);
+        assert!(d.rewritable);
+        assert_eq!(d.image_sectors, 2_295_104);
+        assert_eq!(d.write_speeds, [2, 4]);
+        assert_eq!(d.max_write_speed, 4);
+    }
+
+    #[test]
+    fn only_a_known_dvd_plus_rw_can_be_reused() {
+        let recorded = |profile| report(profile, |cdb| if cdb[0] == 0x51 { vec![0, 32, 0x1e] } else { vec![] });
+        for profile in [0x0013, 0x0014, 0x001b, 0x0011, 0x0009] {
+            let d = recorded(profile);
+            assert_eq!(d.disc, DiscUse::Written);
+            assert!(!d.rewritable && d.write_speeds.is_empty());
+            assert_eq!(d.image_sectors, 0);
+        }
+        let unknown = report(0x001a, |_| Vec::new());
+        assert!(unknown.probing && !unknown.disc.burnable());
+        let blank = report(0x001a, |cdb| if cdb[0] == 0x51 { vec![0, 32, 0x10] } else { vec![] });
+        assert!(blank.rewritable && blank.is_blank);
+        assert_eq!(blank.disc, DiscUse::Blank);
+        assert!(blank.overwrite_id.is_none());
     }
 
     #[test]

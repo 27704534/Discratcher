@@ -241,16 +241,15 @@ export const useProcess = defineStore('process', () => {
 
   function openBurn(plan: BurnPlan) {
     let path = ''
-    // One backend call does both: it erases a written rewritable disc, then writes. The
-    // page shows them as two steps, and the call's own phase says which one is running.
+    let overwriteId: string | undefined
+    // In-place overwrites use a single write step. A separate erase starts the same
+    // backend call early and hands it to the write step when the phase changes.
     let burning: Promise<unknown> | null = null
-    // One call erases and writes: the erase step starts it and the write step waits on the
-    // same one. A call that failed is forgotten, so 重新刻录 can make a new one.
     const burn = () => {
       if (!burning) {
         // Again at the write: the disc may have been changed while the image was made.
         checkFamily(plan)
-        const p = call('burn_iso_to_drive', { driveId: s.drive!.id, isoPath: path, speed: burnSettings.speed, verify: burnSettings.verify })
+        const p = call('burn_iso_to_drive', { driveId: s.drive!.id, isoPath: path, speed: burnSettings.speed, verify: burnSettings.verify, overwriteId })
         burning = p.catch((e) => {
           burning = null
           throw e
@@ -288,13 +287,18 @@ export const useProcess = defineStore('process', () => {
         await plan.prepare(path, ctx)
       },
     }
-    const stepsFor = () => [prepareStep, ...(s.drive?.disc === 'erasable' ? [eraseStep] : []), writeStep, ...(plan.after ?? [])]
+    const stepsFor = () => {
+      const separateErase = s.drive?.disc === 'erasable' && !s.drive.overwriteId
+      return [prepareStep, ...(separateErase ? [eraseStep] : []), writeStep, ...(plan.after ?? [])]
+    }
     const steps = stepsFor()
     // A rewritable disc that stopped partway is worth another write rather than a new disc:
     // the erase and write steps run again, and the image is still on disk for them.
     // The steps for the disc as it is now: a disc blank when the page opened is written once
     // a burn on it failed, and then needs the erase.
     const restep = async () => {
+      // Keep the disc the user saw when pressing Start or Retry, not a replacement.
+      overwriteId = s.drive?.overwriteId
       await s.refreshDrives(true)
       const now = stepsFor()
       return { steps: now, writeStep: now.indexOf(writeStep) }
@@ -307,13 +311,16 @@ export const useProcess = defineStore('process', () => {
       run: async () => {
         burned.value = false
         written.value = 0
+        // A post-burn check may have failed after the previous write resolved.
+        burning = null
         request.value = { ...request.value!, ...(await restep()) }
         const at = request.value.steps.findIndex((x) => x === eraseStep || x === writeStep)
         void start(Math.max(at, 0))
       },
     }
     open({
-      redo,
+      // A failed or declined preparation must never be retried as a ready image.
+      redo: (failedStep) => failedStep > 0 ? redo : undefined,
       title: plan.title,
       note: plan.note,
       writes: true,

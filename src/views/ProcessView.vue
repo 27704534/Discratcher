@@ -154,6 +154,7 @@ const warning = computed(() => {
     case 'none': return t('burn.warnNoDisc')
     case 'unsupported': return t('drive.unsupported', { type: d.mediaType })
     case 'written': return t('burn.warnNotBlank')
+    case 'erasable': return t('burn.warnErase')
   }
   return speedOptions.value.length ? '' : t('burn.warnNoSpeed')
 })
