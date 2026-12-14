@@ -6,6 +6,7 @@
 //! its size. SPTI carries FUA and SET CD SPEED, so a timed read is byte-for-byte the
 //! command macOS sends over IOKit.
 
+use super::mmc::{GET_CURRENT_PROFILE, READ_DISC_INFORMATION};
 use super::{mmc, OpticalDriveInfo, TimedDrive, TimedRead};
 use std::ffi::c_void;
 use std::fs::File;
@@ -50,9 +51,6 @@ const UNIT_ATTENTION: u8 = 6;
 
 const TEST_UNIT_READY: [u8; 6] = [0x00; 6];
 const INQUIRY: [u8; 6] = [0x12, 0, 0, 0, 36, 0];
-/// GET CONFIGURATION with RT=1: the current profile of the loaded medium.
-const GET_CURRENT_PROFILE: [u8; 10] = [0x46, 0x01, 0, 0, 0, 0, 0, 0, 8, 0];
-const READ_DISC_INFORMATION: [u8; 10] = [0x51, 0, 0, 0, 0, 0, 0, 0, 34, 0];
 /// READ DISC STRUCTURE answers with a structure a couple of kilobytes long; the
 /// maker and the media code sit well past the header.
 const DISC_STRUCTURE_BYTES: usize = 4096;

@@ -1,8 +1,10 @@
-//! Linux backend: SG_IO. Compiled in CI-style checks only; not exercised on hardware.
+//! Linux: enumerate drives through sysfs and use SG_IO to probe discs and read sectors.
 
-use super::{mmc, OpticalDriveInfo, TimedDrive, TimedRead};
+use super::{derive_write_speeds, mmc, OpticalDriveInfo, TimedDrive, TimedRead};
 use std::os::fd::AsRawFd;
+use std::os::unix::fs::OpenOptionsExt;
 use std::sync::atomic::AtomicBool;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 const SG_IO: libc::c_ulong = 0x2285;
@@ -42,6 +44,10 @@ pub struct LinuxDrive {
 
 impl LinuxDrive {
     fn exec(&mut self, cdb: &[u8], data: Option<&mut [u8]>) -> Result<(), String> {
+        self.transfer(cdb, data, 30_000).map(|_| ())
+    }
+
+    fn transfer(&mut self, cdb: &[u8], data: Option<&mut [u8]>, timeout_ms: u32) -> Result<usize, String> {
         let (dir, ptr, len) = match data {
             Some(d) => (SG_DXFER_FROM_DEV, d.as_mut_ptr(), d.len() as u32),
             None => (SG_DXFER_NONE, std::ptr::null_mut(), 0),
@@ -56,14 +62,30 @@ impl LinuxDrive {
         h.dxferp = ptr;
         h.cmdp = cdb.as_ptr();
         h.sbp = sense.as_mut_ptr();
-        h.timeout = 30_000;
+        h.timeout = timeout_ms;
         if unsafe { libc::ioctl(self.file.as_raw_fd(), SG_IO as _, &mut h) } != 0 {
             return Err(format!("SG_IO 失败：{}", std::io::Error::last_os_error()));
         }
-        if h.status != 0 {
-            return Err(format!("SCSI 状态 {:#04x}，sense {:02X}/{:02X}/{:02X}", h.status, sense[2] & 15, sense[12], sense[13]));
+        if h.host_status != 0 || h.driver_status != 0 || h.status != 0 {
+            return Err(format!(
+                "SCSI 状态 {:#04x}，主机 {}，驱动 {}，sense {:02X}/{:02X}/{:02X}",
+                h.status,
+                h.host_status,
+                h.driver_status,
+                sense[2] & 15,
+                sense[12],
+                sense[13]
+            ));
         }
-        Ok(())
+        // A short READ DISC INFORMATION reply leaves zeros in the buffer that would look like a blank disc.
+        Ok(len.saturating_sub(h.resid as u32) as usize)
+    }
+
+    fn query(&mut self, cdb: &[u8], len: usize) -> Vec<u8> {
+        let mut b = vec![0; len];
+        let n = self.transfer(cdb, Some(&mut b), 5_000).unwrap_or(0);
+        b.truncate(n);
+        b
     }
 }
 
@@ -120,25 +142,195 @@ pub fn eject(id: &str) -> Result<(), String> {
     }
 }
 
-pub fn list() -> Vec<OpticalDriveInfo> {
+/// Returns whether the report can be cached. After insertion the drive may report
+/// the disc type before it knows the status and capacity.
+fn probe(info: &mut OpticalDriveInfo, mut read: impl FnMut(&[u8], usize) -> Vec<u8>) -> bool {
+    let config = read(&mmc::GET_CURRENT_PROFILE, 8);
+    let Some(&[hi, lo]) = config.get(6..8) else { return false };
+    let profile = u16::from_be_bytes([hi, lo]);
+    if profile == 0 {
+        return false;
+    }
+    info.media_present = true;
+    let Some(kind) = mmc::profile_media_type(profile) else {
+        info.media_type = format!("MMC {profile:#06x}");
+        return false;
+    };
+    info.media_type = kind.into();
+    if !super::is_supported_media(kind) {
+        return false;
+    }
+
+    let disc = read(&mmc::READ_DISC_INFORMATION, 34);
+    // Never treat a read-only disc or an invalid or missing status as blank.
+    let status_known = disc.len() >= 3 && disc[..2] != [0, 0];
+    info.is_blank = status_known && !kind.ends_with("-ROM") && mmc::disc_status(&disc) == 0;
+    // A blank disc has no readable sectors yet, so prefer the free space on its open track.
+    let free = mmc::last_track(&disc)
+        .filter(|_| info.is_blank)
+        .and_then(|track| mmc::parse_track_free_blocks(&read(&mmc::read_track_info(track, 40), 40)).filter(|&n| n > 0));
+    info.total_sectors = free.unwrap_or_else(|| {
+        let capacity = read(&mmc::read_capacity(), 8);
+        let Ok(b) = <&[u8; 8]>::try_from(capacity.as_slice()) else { return 0 };
+        // 0xffffffff calls for READ CAPACITY(16); it is not the last sector address.
+        if b[..4] == [0xff; 4] || b[..4] == [0; 4] {
+            0
+        } else {
+            mmc::parse_capacity(b)
+        }
+    });
+
+    if kind.starts_with("DVD") {
+        let structure = read(&mmc::read_disc_structure(0, 4096), 4096);
+        let mid = if kind.starts_with("DVD+") { mmc::parse_adip_id(&structure) } else { mmc::parse_medium_id(&structure) };
+        info.media_id = mid.unwrap_or_default();
+    }
+    if info.is_blank {
+        let performance = read(&mmc::get_performance_write_speeds(16), 8 + 16 * 16);
+        let kbps = if kind.starts_with("CD") { 176.4 } else { 1385.0 };
+        let mut speeds: Vec<u8> = mmc::parse_write_speed_descriptors(&performance)
+            .iter()
+            .map(|d| (d.write_kbps as f64 / kbps).round() as u8)
+            .filter(|x| (1..=52).contains(x))
+            .collect();
+        speeds.sort_unstable();
+        speeds.dedup();
+        (info.write_speeds, info.max_write_speed) = derive_write_speeds(kind, info.is_blank, speeds, None);
+    }
+    status_known && info.total_sectors > 0
+}
+
+// The kernel updates diskseq on media changes, so polling need not wake the drive.
+// A manual refresh or a pre-burn check always queries the drive directly.
+static REPORTS: Mutex<Vec<(u64, OpticalDriveInfo)>> = Mutex::new(Vec::new());
+
+pub fn list(force: bool) -> Vec<OpticalDriveInfo> {
     let Ok(dir) = std::fs::read_dir("/sys/class/block") else { return Vec::new() };
-    dir.flatten()
-        .filter_map(|e| {
-            let name = e.file_name().to_string_lossy().to_string();
-            if !name.starts_with("sr") {
-                return None;
+    let mut reports = REPORTS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut drives = Vec::new();
+    let mut next = Vec::new();
+    for e in dir.flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        if !name.starts_with("sr") {
+            continue;
+        }
+        let id = format!("/dev/{name}");
+        let seq = std::fs::read_to_string(e.path().join("diskseq")).ok().and_then(|s| s.trim().parse::<u64>().ok());
+        if !force {
+            if let Some((n, d)) = reports.iter().find(|(n, d)| Some(*n) == seq && d.id == id) {
+                drives.push(d.clone());
+                next.push((*n, d.clone()));
+                continue;
             }
-            let read = |f: &str| {
-                std::fs::read_to_string(e.path().join("device").join(f)).unwrap_or_default().trim().to_string()
-            };
-            Some(OpticalDriveInfo {
-                id: format!("/dev/{name}"),
-                vendor: read("vendor"),
-                product: read("model"),
-                revision: read("rev"),
-                media_type: "None".into(),
-                ..Default::default()
-            })
-        })
-        .collect()
+        }
+        let read = |f: &str| std::fs::read_to_string(e.path().join("device").join(f)).unwrap_or_default().trim().to_string();
+        let mut info = OpticalDriveInfo {
+            id,
+            vendor: read("vendor"),
+            product: read("model"),
+            revision: read("rev"),
+            media_type: "None".into(),
+            ..Default::default()
+        };
+        // O_NONBLOCK lets us open an empty drive or a blank disc without pulling the tray shut.
+        if let Ok(file) = std::fs::File::options().read(true).custom_flags(libc::O_NONBLOCK).open(&info.id) {
+            let mut drive = LinuxDrive { file, epoch: Instant::now() };
+            let cacheable = probe(&mut info, |cmd, len| drive.query(cmd, len));
+            if let Some(n) = seq.filter(|_| cacheable) {
+                next.push((n, info.clone()));
+            }
+        }
+        drives.push(info);
+    }
+    *reports = next;
+    drives
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::drive::{decorate, DiscUse};
+
+    fn report(profile: u16, mut reply: impl FnMut(&[u8]) -> Vec<u8>) -> OpticalDriveInfo {
+        let mut info = OpticalDriveInfo { media_type: "None".into(), ..Default::default() };
+        probe(&mut info, |cdb, len| {
+            if cdb == mmc::GET_CURRENT_PROFILE {
+                let mut config = vec![0; 8];
+                config[6..8].copy_from_slice(&profile.to_be_bytes());
+                return config;
+            }
+            let mut data = reply(cdb);
+            data.truncate(len);
+            data
+        });
+        decorate(vec![info]).pop().unwrap()
+    }
+
+    #[test]
+    fn an_unsupported_disc_is_not_an_empty_tray() {
+        let empty = report(0, |_| unreachable!());
+        assert!(!empty.media_present);
+        assert_eq!(empty.disc, DiscUse::None);
+        for profile in [0x000a, 0x002b, 0x0041, 0xffff] {
+            let d = report(profile, |_| unreachable!());
+            assert!(d.media_present);
+            assert_eq!(d.disc, DiscUse::Unsupported);
+        }
+    }
+
+    #[test]
+    fn a_recorded_dvd_plus_rw_is_detected_but_not_offered_for_writing() {
+        // Relevant fields from an SU-208GB's replies for a recorded DVD+RW.
+        let d = report(0x001a, |cdb| match cdb[0] {
+            0x51 => vec![0, 32, 0x1e, 1, 1, 1, 1, 0x21, 0, 0, 0, 0],
+            0x25 => vec![0, 0x23, 0x05, 0x3f, 0, 0, 8, 0],
+            0xad => {
+                let mut b = vec![0; 23];
+                b.extend_from_slice(b"MKM\0\0\0\0\0A02");
+                b
+            }
+            _ => unreachable!(),
+        });
+        assert_eq!(d.media_type, "DVD+RW");
+        assert_eq!(d.media_id, "MKM A02");
+        assert_eq!(d.total_sectors, 2_295_104);
+        assert_eq!(d.disc, DiscUse::Written);
+        assert_eq!(d.image_sectors, 0);
+        assert!(d.write_speeds.is_empty());
+    }
+
+    #[test]
+    fn blank_cd_uses_the_open_tracks_free_space_and_drive_speeds() {
+        let d = report(0x0009, |cdb| match cdb[0] {
+            0x51 => vec![0, 32, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0],
+            0x52 => {
+                assert_eq!(cdb, mmc::read_track_info(1, 40));
+                let mut b = vec![0; 16];
+                b.extend_from_slice(&359_849u32.to_be_bytes());
+                b
+            }
+            0xac => {
+                let mut b = vec![0; 40];
+                b[3] = 36;
+                b[20..24].copy_from_slice(&4234u32.to_be_bytes());
+                b[36..40].copy_from_slice(&2822u32.to_be_bytes());
+                b
+            }
+            _ => unreachable!(),
+        });
+        assert_eq!(d.disc, DiscUse::Blank);
+        assert_eq!(d.total_sectors, 359_849);
+        assert_eq!(d.image_sectors, 359_849 - crate::media::CD_MARGIN_SECTORS);
+        assert_eq!(d.write_speeds, [16, 24]);
+        assert_eq!(d.max_write_speed, 24);
+    }
+
+    #[test]
+    fn missing_or_invalid_status_never_means_blank() {
+        for status in [vec![], vec![0, 32], vec![0; 34], vec![0, 32, 1]] {
+            let d = report(0x0011, |cdb| if cdb[0] == 0x51 { status.clone() } else { Vec::new() });
+            assert_eq!(d.disc, DiscUse::Written);
+            assert!(!d.is_blank);
+        }
+    }
 }

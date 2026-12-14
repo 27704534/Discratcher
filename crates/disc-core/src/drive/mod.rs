@@ -303,10 +303,7 @@ fn native_list(force: bool) -> Vec<OpticalDriveInfo> {
     #[cfg(target_os = "macos")]
     return macos::list(force);
     #[cfg(target_os = "linux")]
-    return {
-        let _ = force;
-        linux::list()
-    };
+    return linux::list(force);
     #[cfg(target_os = "windows")]
     return windows::list(force);
     #[allow(unreachable_code)]
@@ -489,6 +486,9 @@ pub mod mmc {
     }
 
     pub const PROFILE_DVDR_SEQ: u16 = 0x0011;
+    /// GET CONFIGURATION with RT=1: the current profile of the loaded medium.
+    pub const GET_CURRENT_PROFILE: [u8; 10] = [0x46, 0x01, 0, 0, 0, 0, 0, 0, 8, 0];
+    pub const READ_DISC_INFORMATION: [u8; 10] = [0x51, 0, 0, 0, 0, 0, 0, 0, 34, 0];
 
     /// SET CD SPEED with plain rotation control, the mode every measured disc used.
     pub fn set_speed(kbps: u16) -> [u8; 12] {
