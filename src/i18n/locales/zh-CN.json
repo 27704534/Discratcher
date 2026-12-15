@@ -648,5 +648,6 @@
   "holo.dataOuter": "数据区外沿",
   "holo.volumeLabel": "光盘卷标",
   "holo.dataUsed": "已用空间",
-  "process.discChanged": "光驱里的光盘换成了 {disc}，校准镜像是按 {image} 生成的。请放回原来的光盘"
+  "process.discChanged": "光驱里的光盘换成了 {disc}，校准镜像是按 {image} 生成的。请放回原来的光盘",
+  "process.discReplaced": "光驱里的光盘已更换，请重新确认要刻录的光盘"
 }

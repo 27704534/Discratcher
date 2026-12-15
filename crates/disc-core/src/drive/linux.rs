@@ -10,6 +10,48 @@ use std::time::{Duration, Instant};
 const SG_IO: libc::c_ulong = 0x2285;
 const SG_DXFER_NONE: i32 = -1;
 const SG_DXFER_FROM_DEV: i32 = -3;
+/// Sense key 6: a freshly opened or recently changed drive answers once with UNIT ATTENTION.
+const UNIT_ATTENTION: u8 = 6;
+
+enum SgError {
+    Io(std::io::Error),
+    Scsi { status: u8, sense_key: u8, asc: u8, ascq: u8 },
+    Transport { host: u16, driver: u16 },
+}
+
+impl SgError {
+    fn retryable(&self) -> bool {
+        matches!(self, Self::Scsi { sense_key, .. } if *sense_key == UNIT_ATTENTION)
+    }
+
+    fn in_progress(&self) -> bool {
+        matches!(self, Self::Scsi { sense_key: 0x02, asc: 0x04, .. })
+    }
+
+    fn text(&self, op: u8) -> String {
+        match *self {
+            Self::Io(ref e) => format!("SG_IO 失败：{e}"),
+            Self::Scsi { status, sense_key, asc, ascq } => super::sense_failure(op, status, sense_key, asc, ascq),
+            Self::Transport { host, driver } => format!("{} 失败：主机 {host}，驱动 {driver}", super::command_name(op)),
+        }
+    }
+}
+
+enum QueryReply {
+    Data(Vec<u8>),
+    /// Sense 02/04/xx: the drive is still spinning up or finishing a background operation.
+    Busy,
+    Failed,
+}
+
+impl QueryReply {
+    fn bytes(self) -> Vec<u8> {
+        match self {
+            Self::Data(b) => b,
+            Self::Busy | Self::Failed => Vec::new(),
+        }
+    }
+}
 
 #[repr(C)]
 struct SgIoHdr {
@@ -44,10 +86,11 @@ pub struct LinuxDrive {
 
 impl LinuxDrive {
     fn exec(&mut self, cdb: &[u8], data: Option<&mut [u8]>) -> Result<(), String> {
-        self.transfer(cdb, data, 30_000).map(|_| ())
+        let op = cdb.first().copied().unwrap_or(0);
+        self.transfer(cdb, data, 30_000).map(|_| ()).map_err(|e| e.text(op))
     }
 
-    fn transfer(&mut self, cdb: &[u8], data: Option<&mut [u8]>, timeout_ms: u32) -> Result<usize, String> {
+    fn transfer_once(&mut self, cdb: &[u8], data: Option<&mut [u8]>, timeout_ms: u32) -> Result<usize, SgError> {
         let (dir, ptr, len) = match data {
             Some(d) => (SG_DXFER_FROM_DEV, d.as_mut_ptr(), d.len() as u32),
             None => (SG_DXFER_NONE, std::ptr::null_mut(), 0),
@@ -64,25 +107,41 @@ impl LinuxDrive {
         h.sbp = sense.as_mut_ptr();
         h.timeout = timeout_ms;
         if unsafe { libc::ioctl(self.file.as_raw_fd(), SG_IO as _, &mut h) } != 0 {
-            return Err(format!("SG_IO 失败：{}", std::io::Error::last_os_error()));
+            return Err(SgError::Io(std::io::Error::last_os_error()));
         }
         if h.status != 0 {
-            let op = cdb.first().copied().unwrap_or(0);
-            return Err(super::sense_failure(op, h.status, sense[2] & 15, sense[12], sense[13]));
+            let (sense_key, asc, ascq) = if h.sb_len_wr >= 14 {
+                (sense[2] & 15, sense[12], sense[13])
+            } else {
+                (0, 0, 0)
+            };
+            return Err(SgError::Scsi { status: h.status, sense_key, asc, ascq });
         }
         if h.host_status != 0 || h.driver_status != 0 {
-            let op = cdb.first().copied().unwrap_or(0);
-            return Err(format!("{} 失败：主机 {}，驱动 {}", super::command_name(op), h.host_status, h.driver_status));
+            return Err(SgError::Transport { host: h.host_status, driver: h.driver_status });
         }
         // A short READ DISC INFORMATION reply leaves zeros in the buffer that would look like a blank disc.
-        Ok(len.saturating_sub(h.resid as u32) as usize)
+        Ok(len.saturating_sub(h.resid.max(0) as u32) as usize)
     }
 
-    fn query(&mut self, cdb: &[u8], len: usize) -> Vec<u8> {
+    fn transfer(&mut self, cdb: &[u8], mut data: Option<&mut [u8]>, timeout_ms: u32) -> Result<usize, SgError> {
+        let first = self.transfer_once(cdb, data.as_deref_mut(), timeout_ms);
+        match &first {
+            Err(e) if e.retryable() => self.transfer_once(cdb, data.as_deref_mut(), timeout_ms),
+            _ => first,
+        }
+    }
+
+    fn query(&mut self, cdb: &[u8], len: usize) -> QueryReply {
         let mut b = vec![0; len];
-        let n = self.transfer(cdb, Some(&mut b), 5_000).unwrap_or(0);
-        b.truncate(n);
-        b
+        match self.transfer(cdb, Some(&mut b), 5_000) {
+            Ok(n) => {
+                b.truncate(n);
+                QueryReply::Data(b)
+            }
+            Err(e) if e.in_progress() => QueryReply::Busy,
+            Err(_) => QueryReply::Failed,
+        }
     }
 }
 
@@ -141,8 +200,11 @@ pub fn eject(id: &str) -> Result<(), String> {
 
 /// Returns whether the report can be cached. After insertion the drive may report
 /// the disc type before it knows the status and capacity.
-fn probe(info: &mut OpticalDriveInfo, mut read: impl FnMut(&[u8], usize) -> Vec<u8>) -> bool {
-    let config = read(&mmc::GET_CURRENT_PROFILE, 8);
+fn probe(info: &mut OpticalDriveInfo, mut read: impl FnMut(&[u8], usize) -> QueryReply) -> bool {
+    let config = match read(&mmc::GET_CURRENT_PROFILE, 8) {
+        QueryReply::Data(b) => b,
+        QueryReply::Busy | QueryReply::Failed => return false,
+    };
     let Some(&[hi, lo]) = config.get(6..8) else { return false };
     let profile = u16::from_be_bytes([hi, lo]);
     if profile == 0 {
@@ -151,14 +213,22 @@ fn probe(info: &mut OpticalDriveInfo, mut read: impl FnMut(&[u8], usize) -> Vec<
     info.media_present = true;
     let Some(kind) = mmc::profile_media_type(profile) else {
         info.media_type = format!("MMC {profile:#06x}");
-        return false;
+        return true;
     };
     info.media_type = kind.into();
     if !super::is_supported_media(kind) {
-        return false;
+        return true;
     }
 
-    let disc = read(&mmc::READ_DISC_INFORMATION, 34);
+    let disc = match read(&mmc::READ_DISC_INFORMATION, 34) {
+        QueryReply::Data(b) => b,
+        QueryReply::Busy => {
+            // The drive is still spinning up or finishing a background operation.
+            info.probing = true;
+            return false;
+        }
+        QueryReply::Failed => Vec::new(),
+    };
     // Never treat a read-only disc or an invalid or missing status as blank.
     let status_known = disc.len() >= 3 && disc[..2] != [0, 0];
     if !status_known && super::can_rewrite(kind) {
@@ -170,9 +240,9 @@ fn probe(info: &mut OpticalDriveInfo, mut read: impl FnMut(&[u8], usize) -> Vec<
     // A blank disc has no readable sectors yet, so prefer the free space on its open track.
     let free = mmc::last_track(&disc)
         .filter(|_| info.is_blank)
-        .and_then(|track| mmc::parse_track_free_blocks(&read(&mmc::read_track_info(track, 40), 40)).filter(|&n| n > 0));
+        .and_then(|track| mmc::parse_track_free_blocks(&read(&mmc::read_track_info(track, 40), 40).bytes()).filter(|&n| n > 0));
     info.total_sectors = free.unwrap_or_else(|| {
-        let capacity = read(&mmc::read_capacity(), 8);
+        let capacity = read(&mmc::read_capacity(), 8).bytes();
         let Ok(b) = <&[u8; 8]>::try_from(capacity.as_slice()) else { return 0 };
         // 0xffffffff calls for READ CAPACITY(16); it is not the last sector address.
         if b[..4] == [0xff; 4] || b[..4] == [0; 4] {
@@ -183,12 +253,12 @@ fn probe(info: &mut OpticalDriveInfo, mut read: impl FnMut(&[u8], usize) -> Vec<
     });
 
     if kind.starts_with("DVD") {
-        let structure = read(&mmc::read_disc_structure(0, 4096), 4096);
+        let structure = read(&mmc::read_disc_structure(0, 4096), 4096).bytes();
         let mid = if kind.starts_with("DVD+") { mmc::parse_adip_id(&structure) } else { mmc::parse_medium_id(&structure) };
         info.media_id = mid.unwrap_or_default();
     }
     if info.is_blank || super::can_rewrite(kind) {
-        let performance = read(&mmc::get_performance_write_speeds(16), 8 + 16 * 16);
+        let performance = read(&mmc::get_performance_write_speeds(16), 8 + 16 * 16).bytes();
         let kbps = if kind.starts_with("CD") { 176.4 } else { 1385.0 };
         let mut speeds: Vec<u8> = mmc::parse_write_speed_descriptors(&performance)
             .iter()
@@ -199,7 +269,7 @@ fn probe(info: &mut OpticalDriveInfo, mut read: impl FnMut(&[u8], usize) -> Vec<
         speeds.dedup();
         (info.write_speeds, info.max_write_speed) = derive_write_speeds(kind, info.is_blank, speeds, None);
     }
-    status_known && info.total_sectors > 0
+    status_known && (info.total_sectors > 0 || super::can_rewrite(kind))
 }
 
 // The kernel updates diskseq on media changes, so polling need not wake the drive.
@@ -247,6 +317,7 @@ pub fn list(force: bool) -> Vec<OpticalDriveInfo> {
         }
         drives.push(info);
     }
+    drives.sort_by(|a, b| a.id.cmp(&b.id));
     *reports = next;
     drives
 }
@@ -256,19 +327,27 @@ mod tests {
     use super::*;
     use crate::drive::{decorate, DiscUse};
 
-    fn report(profile: u16, mut reply: impl FnMut(&[u8]) -> Vec<u8>) -> OpticalDriveInfo {
+    fn probe_with(profile: u16, mut reply: impl FnMut(&[u8]) -> QueryReply) -> (OpticalDriveInfo, bool) {
         let mut info = OpticalDriveInfo { media_type: "None".into(), ..Default::default() };
-        probe(&mut info, |cdb, len| {
+        let cacheable = probe(&mut info, |cdb, len| {
             if cdb == mmc::GET_CURRENT_PROFILE {
                 let mut config = vec![0; 8];
                 config[6..8].copy_from_slice(&profile.to_be_bytes());
-                return config;
+                return QueryReply::Data(config);
             }
-            let mut data = reply(cdb);
-            data.truncate(len);
-            data
+            match reply(cdb) {
+                QueryReply::Data(mut data) => {
+                    data.truncate(len);
+                    QueryReply::Data(data)
+                }
+                other => other,
+            }
         });
-        decorate(vec![info]).pop().unwrap()
+        (decorate(vec![info]).pop().unwrap(), cacheable)
+    }
+
+    fn report(profile: u16, mut reply: impl FnMut(&[u8]) -> Vec<u8>) -> OpticalDriveInfo {
+        probe_with(profile, |cdb| QueryReply::Data(reply(cdb))).0
     }
 
     #[test]
@@ -363,5 +442,53 @@ mod tests {
             assert_eq!(d.disc, DiscUse::Written);
             assert!(!d.is_blank);
         }
+    }
+
+    #[test]
+    fn spinning_up_write_once_disc_reports_probing_instead_of_written() {
+        let (d, cacheable) = probe_with(0x0011, |cdb| {
+            assert_eq!(cdb[0], 0x51);
+            QueryReply::Busy
+        });
+        assert!(d.media_present);
+        assert_eq!(d.media_type, "DVD-R");
+        assert!(d.probing);
+        assert_eq!(d.disc, DiscUse::None);
+        assert!(!cacheable);
+    }
+
+    #[test]
+    fn unsupported_and_unformatted_rw_discs_are_cacheable() {
+        let (_, empty_cached) = probe_with(0, |_| unreachable!());
+        assert!(!empty_cached);
+        let (bd, bd_cached) = probe_with(0x0041, |_| unreachable!());
+        assert_eq!(bd.disc, DiscUse::Unsupported);
+        assert!(bd_cached);
+        let (rw, rw_cached) = probe_with(0x001a, |cdb| {
+            if cdb[0] == 0x51 {
+                QueryReply::Data(vec![0, 32, 0x10])
+            } else {
+                QueryReply::Failed
+            }
+        });
+        assert_eq!(rw.disc, DiscUse::Blank);
+        assert_eq!(rw.image_sectors, crate::media::Media::Dvd.nominal_room());
+        assert!(rw_cached);
+    }
+
+    #[test]
+    fn sg_error_classifies_unit_attention_and_formats_sense_failure() {
+        let ua = SgError::Scsi { status: 0x02, sense_key: 0x06, asc: 0x28, ascq: 0x00 };
+        assert!(ua.retryable());
+        assert!(!ua.in_progress());
+
+        let busy = SgError::Scsi { status: 0x02, sense_key: 0x02, asc: 0x04, ascq: 0x01 };
+        assert!(!busy.retryable());
+        assert!(busy.in_progress());
+        assert!(busy.text(0xA8).starts_with("READ(12) 失败："));
+
+        let transport = SgError::Transport { host: 7, driver: 0 };
+        assert!(!transport.retryable());
+        assert_eq!(transport.text(0x25), "READ CAPACITY 失败：主机 7，驱动 0");
     }
 }

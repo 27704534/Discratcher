@@ -283,6 +283,7 @@ export const useProcess = defineStore('process', () => {
       run: async (ctx) => {
         // Before minutes of making an image for the wrong disc.
         checkFamily(plan)
+        if (s.drive?.overwriteId !== overwriteId) throw t('process.discReplaced')
         path = await call<string>('cache_iso_path', { name: plan.fileName })
         await plan.prepare(path, ctx)
       },
