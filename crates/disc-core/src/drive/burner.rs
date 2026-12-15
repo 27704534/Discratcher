@@ -242,6 +242,14 @@ pub fn erase(argv: &[String], cancel: &AtomicBool) -> Result<(), String> {
     run(argv, cancel, &mut |_| {}).map_err(|e| said("擦除失败", e))
 }
 
+fn spawn_error(tool: &str, e: std::io::Error) -> String {
+    if tool == "growisofs" && e.kind() == std::io::ErrorKind::NotFound {
+        "找不到 growisofs，请先安装 dvd+rw-tools（例如 sudo apt install dvd+rw-tools）".into()
+    } else {
+        format!("无法启动 {tool}：{e}")
+    }
+}
+
 /// Runs a tool to the end, handing each line it prints to `on_line`. Its own error text
 /// goes back unchanged: a refused drive or medium is reported better there than anything
 /// guessed here.
@@ -251,7 +259,7 @@ fn run(argv: &[String], cancel: &AtomicBool, on_line: &mut dyn FnMut(&str)) -> R
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("无法启动 {}：{e}", argv[0]))?;
+        .map_err(|e| spawn_error(&argv[0], e))?;
     let stderr = child.stderr.take().unwrap();
     let err_thread = std::thread::spawn(move || {
         BufReader::new(stderr).lines().map_while(Result::ok).collect::<Vec<_>>().join("\n")
@@ -448,5 +456,13 @@ mod tests {
         assert_eq!(r.unwrap_err(), "已取消");
         assert_eq!(seen, Some(10.0));
         assert!(t.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn missing_growisofs_names_the_package_to_install() {
+        let e = std::io::Error::new(std::io::ErrorKind::NotFound, "missing");
+        assert!(spawn_error("growisofs", e).contains("dvd+rw-tools"));
+        let e2 = std::io::Error::new(std::io::ErrorKind::NotFound, "missing");
+        assert!(spawn_error("hdiutil", e2).starts_with("无法启动 hdiutil："));
     }
 }

@@ -163,6 +163,9 @@ fn check_disc(d: &OpticalDriveInfo, overwrite_id: Option<&str>) -> Result<(), St
         DiscUse::Written => return Err("这张盘已经刻过，不能再写。请换一张空白光盘".into()),
         DiscUse::Blank | DiscUse::Erasable => {}
     }
+    if cfg!(target_os = "linux") && Media::of_type(&d.media_type) == Some(Media::Cd) {
+        return Err("Linux 暂不支持刻录 CD 光盘，目前仅支持 DVD".into());
+    }
     if cfg!(target_os = "linux") && d.disc == DiscUse::Erasable && d.overwrite_id.is_none() {
         return Err("无法取得光盘的换盘序号，不能安全地覆盖这张光盘".into());
     }
@@ -1213,6 +1216,15 @@ mod tests {
         assert!(check_disc(&d, None).is_err());
         d.overwrite_id = None;
         assert!(check_disc(&d, None).is_err());
+
+        let cd = decorate(vec![OpticalDriveInfo {
+            media_present: true,
+            media_type: "CD-R".into(),
+            is_blank: true,
+            total_sectors: 359_849,
+            ..Default::default()
+        }]).pop().unwrap();
+        assert!(check_disc(&cd, None).unwrap_err().contains("CD"));
     }
 
     #[test]
