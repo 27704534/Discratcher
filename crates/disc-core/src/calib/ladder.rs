@@ -144,7 +144,7 @@ impl Session<'_> {
             let phases: Vec<f64> = tgts.iter().map(|t| phase_deg(*t, &fit)).collect();
             return Ok(Measurement { stats: circular_stats(&phases), period_ns: fit.period_ns });
         }
-        Err("这个位置读取不稳定，已跳过".into())
+        Err("该位置读取不稳定，已跳过".into())
     }
 
     fn probe_period(&mut self, lba: u32) -> Result<PeriodFit, String> {
@@ -193,7 +193,7 @@ impl Session<'_> {
             }
             previous = Some(fit.period_ns);
         }
-        Err("光驱转速一直不稳定，无法标定。请重试，或换一台光驱。".into())
+        Err("光驱转速无法稳定，标定中止。可重试，或更换光驱。".into())
     }
 }
 
@@ -257,7 +257,7 @@ pub fn run_ladder(
     let mut clv_seen = false;
     if can_probe_clv && s.is_clv(s.period_ns, inner_probe)? {
         clv_seen = true;
-        on_status("检测到恒定线速度，正在切换至恒定转速模式");
+        on_status("检测到恒定线速度，正在切换为恒定转速");
         s.wake_cav(reference, on_status)?;
     }
     let mut cav_period_ns = s.period_ns;
@@ -310,7 +310,7 @@ pub fn run_ladder(
                     if slipped {
                         clv_seen = true;
                         cav_wakeups += 1;
-                        on_status("光驱降速，正在重新切换恒定转速模式");
+                        on_status("光驱已降速，正在重新切换为恒定转速");
                         let woke = s.wake_cav(reference, on_status)?;
                         cav_period_ns = s.period_ns;
                         if woke {
@@ -323,13 +323,13 @@ pub fn run_ladder(
                 failures_in_a_row += 1;
                 if failures_in_a_row >= GIVE_UP_AFTER_FAILURES {
                     return Err(if clv_seen {
-                        "光驱读这张光盘时以恒定线速度旋转，且无法切换至恒定转速模式，因此无法标定。请换一台光驱。".into()
+                        "此光驱以恒定线速度读盘，且无法切换为恒定转速，不能用于标定。请更换光驱。".into()
                     } else {
-                        format!("连续 {GIVE_UP_AFTER_FAILURES} 处位置均无法测量，光驱对这张光盘读取不稳定，无法标定。请重试，或换一台光驱。")
+                        format!("连续 {GIVE_UP_AFTER_FAILURES} 处无法测量，光驱读取这张光盘不稳定，标定中止。可重试，或更换光驱。")
                     });
                 }
                 if rejected.len() > cfg.max_targets {
-                    return Err("被放弃的阶梯太多，光驱对这张光盘读取不稳定".into());
+                    return Err("跳过的阶梯过多，光驱读取这张光盘不稳定，标定中止".into());
                 }
                 continue;
             }
@@ -356,7 +356,7 @@ pub fn run_ladder(
             rejected.push(lba);
             on_status("跳过一个不可靠的测量点");
             if rejected.len() > cfg.max_targets {
-                return Err("被放弃的阶梯太多，光驱对这张光盘读取不稳定".into());
+                return Err("跳过的阶梯过多，光驱读取这张光盘不稳定，标定中止".into());
             }
             continue;
         }
@@ -872,7 +872,7 @@ mod tests {
         d.wake_works = false;
         let mut skipped = 0;
         let e = run_ladder(&mut d, &LadderConfig::default(), &AtomicBool::new(false), &mut |_| {}, &mut |m| {
-            skipped += usize::from(m == "这个位置读取不稳定，已跳过");
+            skipped += usize::from(m == "该位置读取不稳定，已跳过");
         })
         .unwrap_err();
         assert!(e.contains("恒定线速度"), "{e}");

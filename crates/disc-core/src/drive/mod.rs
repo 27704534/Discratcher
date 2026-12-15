@@ -478,6 +478,69 @@ pub fn derive_write_speeds(
     (speeds, effective_max)
 }
 
+/// The name of an MMC command, for the message when one fails: a sense code alone says
+/// nothing about which step failed.
+pub fn command_name(op: u8) -> &'static str {
+    match op {
+        0x00 => "TEST UNIT READY",
+        0x12 => "INQUIRY",
+        0x1E => "PREVENT ALLOW MEDIUM REMOVAL",
+        0x25 => "READ CAPACITY",
+        0x2A => "WRITE(10)",
+        0x35 => "SYNCHRONIZE CACHE",
+        0x46 => "GET CONFIGURATION",
+        0x51 => "READ DISC INFORMATION",
+        0x52 => "READ TRACK INFORMATION",
+        0x53 => "RESERVE TRACK",
+        0x54 => "SEND OPC INFORMATION",
+        0x55 => "MODE SELECT(10)",
+        0x5A => "MODE SENSE(10)",
+        0x5B => "CLOSE TRACK/SESSION",
+        0xA8 => "READ(12)",
+        0xAC => "GET PERFORMANCE",
+        0xB6 => "SET STREAMING",
+        0xBE => "READ CD",
+        0xBB => "SET CD SPEED",
+        0xAD => "READ DISC STRUCTURE",
+        _ => "SCSI 命令",
+    }
+}
+
+/// What a failed command's sense code means, and what to do about it, in the words the
+/// page shows. The wording is the diagnosis: an ASC that names a step (`0x0C` on a
+/// write, `0x73` calibrating, `0x11` on a read) says what went wrong there, and the
+/// sense-key fallbacks below it say whose fault to chase next — the disc, the drive,
+/// or nobody yet. None for a code nobody has an answer for: the raw code stays, rather
+/// than a guess the drive never made.
+pub fn sense_explanation(sense_key: u8, asc: u8, ascq: u8) -> Option<&'static str> {
+    Some(match (sense_key, asc, ascq) {
+        (_, 0x73, 0x03) => "光驱无法在这张盘上校准激光功率，盘上还没有写入数据。这张盘可能与此光驱不兼容，请换一张盘或换一台光驱再试",
+        (_, 0x73, _) => "光驱无法在这张盘上完成写入准备（功率校准失败）。这张盘可能与此光驱不兼容，请换一张盘或换一台光驱再试",
+        (_, 0x0C, _) => "写入过程中光盘出错，这次写入已经失败，一次性光盘已写的部分无法续写。可降低刻录速度或换一张盘再试；换盘仍失败，多半是光驱老化或镜片脏污",
+        (_, 0x10 | 0x11, _) => "光盘的这一部分读不出来，可能有划痕或脏污，请擦净盘面；擦净后仍读不出请换一张盘",
+        (_, 0x30, _) => "光驱不支持这张光盘，请换一张光驱支持的光盘再试",
+        (_, 0x3A, _) => "光驱中没有光盘，请放入光盘后重试",
+        (_, 0x21, _) => "写入位置超出了光盘的容量，请确认镜像与光盘匹配，或换一张容量更大的光盘",
+        (0x03, _, _) => "光盘出错，可能是盘面损坏或脏污、或这张盘与此光驱不兼容，请擦净盘面或换一张盘再试",
+        (0x04, _, _) => "光驱硬件出错，请重试一次；仍失败请重新插拔光驱（USB 光驱可换一个 USB 口）",
+        (0x05, _, _) => "光驱不接受这条命令，可能是光驱固件不支持此操作，请换一台光驱再试；若所有光驱都如此，请把这条错误反馈给开发者",
+        (0x02, _, _) => "光驱还没准备好，请稍候重试",
+        (0x06, _, _) => "光驱刚初始化或刚换盘，请重试",
+        (0x0B, _, _) => "命令被中止，请重试一次；仍失败请重新插拔光驱",
+        _ => return None,
+    })
+}
+
+/// A failed command as the page shows it: the step, what the drive said, and the raw
+/// code kept behind it, so a report still carries the code a developer needs.
+pub fn sense_failure(op: u8, status: u8, sense_key: u8, asc: u8, ascq: u8) -> String {
+    let raw = format!("SCSI 状态 {status:#04x}，sense {sense_key:02X}/{asc:02X}/{ascq:02X}");
+    match sense_explanation(sense_key, asc, ascq) {
+        Some(why) => format!("{} 失败：{why}（{raw}）", command_name(op)),
+        None => format!("{} 失败：{raw}", command_name(op)),
+    }
+}
+
 /// CDB layouts and reply decoding shared by every transport, so the three backends
 /// cannot drift apart, and so the parsing is testable without a drive.
 pub mod mmc {
@@ -1048,6 +1111,22 @@ pub mod mmc {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sense_code_says_what_to_do_next() {
+        // The reported burn failure (WRITE(10), sense 03/0C/00): the disc failed
+        // mid-write, and the raw code stays behind the words for a bug report.
+        let s = sense_failure(0x2A, 0x02, 0x03, 0x0C, 0x00);
+        assert!(s.starts_with("WRITE(10) 失败：写入过程中光盘出错"), "{s}");
+        assert!(s.contains("换一张盘再试"), "{s}");
+        assert!(s.contains("SCSI 状态 0x02，sense 03/0C/00"), "{s}");
+        // A calibration failure never wrote anything, so a retry costs no disc.
+        assert!(sense_explanation(3, 0x73, 0x03).unwrap().contains("还没有写入数据"));
+        // An unreadable spot on a read is the disc's surface, not the drive's.
+        assert!(sense_explanation(3, 0x11, 0).unwrap().contains("读不出来"));
+        // An unknown code is shown raw rather than explained by a guess.
+        assert_eq!(sense_failure(0x2A, 0x02, 0x01, 0x99, 0x99), "WRITE(10) 失败：SCSI 状态 0x02，sense 01/99/99");
+    }
 
     #[test]
     fn an_image_must_fill_the_disc_it_is_burned_to() {

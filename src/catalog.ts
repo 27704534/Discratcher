@@ -41,7 +41,9 @@ export interface CatalogEntry extends PresetLook {
 }
 
 async function get<T>(url: string): Promise<T> {
-  const r = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) })
+  // Older WebKit has no AbortSignal.timeout; the fetch then simply runs without the deadline.
+  const signal = typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(TIMEOUT_MS) : undefined
+  const r = await fetch(url, { signal })
   if (!r.ok) throw new Error(`HTTP ${r.status}`)
   return r.json() as Promise<T>
 }

@@ -209,21 +209,19 @@ mod burn_log {
 }
 
 /// The reason a burn failed, from the drive's sense code in a DiscRecording log, in words
-/// the page can show. None when the log names no sense code.
+/// the page can show. None when the log names no sense code. The explanation is the one
+/// every backend shares (`sense_explanation`); a code with no known answer keeps the
+/// drive's own words from the log. Either way the code ends the message, in brackets,
+/// as it does in `sense_failure`: one place to look for it, and one to copy for a report.
 pub fn logged_failure(log: &str) -> Option<String> {
     let sense = log.lines().rev().find_map(|l| l.split_once("Burn sense:").map(|(_, s)| s.trim()))?;
     let (code, text) = sense.split_once(' ').unwrap_or((sense, ""));
     let mut parts = code.split('/').map(|p| u8::from_str_radix(p, 16).ok());
     let (key, asc, ascq) = (parts.next()??, parts.next()??, parts.next()??);
-    Some(match (key, asc, ascq) {
-        (_, 0x73, 0x03) => "光驱无法在这张盘上校准激光功率，盘上没有写入数据。这张盘可能与此光驱不兼容，请换一张盘或换一台光驱再试".into(),
-        (_, 0x73, _) => format!("光驱无法在这张盘上完成写入准备（{text}）。请换一张盘或换一台光驱再试"),
-        (_, 0x0C, _) => "写入过程中光盘出错，这张盘已无法使用。可降低刻录速度或换一张盘再试".into(),
-        (_, 0x30, _) => "光驱不支持这张光盘".into(),
-        (_, 0x3A, _) => "光驱中没有光盘".into(),
-        (_, 0x21, _) => "镜像超出了光盘的容量".into(),
-        (0x04, ..) => format!("光驱硬件出错（{text}）"),
-        _ => format!("光驱报告错误 {code}（{text}）"),
+    Some(match super::sense_explanation(key, asc, ascq) {
+        Some(why) => format!("{why}（sense {code}）"),
+        None if text.is_empty() => format!("光驱报告错误（sense {code}）"),
+        None => format!("光驱报告错误 {text}（sense {code}）"),
     })
 }
 
@@ -323,8 +321,17 @@ mod tests {
             hdiutil: Burn sense: 3/73/03 Medium Error, Power calibration area error\n\
             hdiutil: Burn error: 0x8002006D \u{FFFD}\n";
         assert!(logged_failure(log).unwrap().contains("校准激光功率"));
-        assert!(logged_failure("hdiutil: Burn sense: 3/0C/00 Medium Error, Write error").unwrap().contains("写入过程中"));
-        assert_eq!(logged_failure("hdiutil: Burn sense: 5/24/00 Invalid field in CDB").unwrap(), "光驱报告错误 5/24/00（Invalid field in CDB）");
+        let write_error = logged_failure("hdiutil: Burn sense: 3/0C/00 Medium Error, Write error").unwrap();
+        assert!(write_error.contains("写入过程中"), "{write_error}");
+        // The code ends the message, as in every other backend's failure text.
+        assert!(write_error.ends_with("（sense 3/0C/00）"), "{write_error}");
+        assert_eq!(
+            logged_failure("hdiutil: Burn sense: 1/99/99 Something odd").unwrap(),
+            "光驱报告错误 Something odd（sense 1/99/99）"
+        );
+        // An illegal-request code is the drive refusing the command, not the disc: the
+        // shared explanation says so instead of leaving the code unexplained.
+        assert!(logged_failure("hdiutil: Burn sense: 5/24/00 Invalid field in CDB").unwrap().contains("不接受这条命令"));
         assert_eq!(logged_failure("hdiutil: Burn finished, Thu Dec  3 12:34:04 2026"), None);
     }
 

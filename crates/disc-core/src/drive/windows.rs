@@ -7,7 +7,7 @@
 //! command macOS sends over IOKit.
 
 use super::mmc::{GET_CURRENT_PROFILE, READ_DISC_INFORMATION};
-use super::{mmc, OpticalDriveInfo, TimedDrive, TimedRead};
+use super::{command_name, mmc, OpticalDriveInfo, TimedDrive, TimedRead};
 use std::ffi::c_void;
 use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
@@ -123,42 +123,15 @@ impl Failure {
     }
 
     /// Named in the message: a sense code alone says nothing about which step failed.
+    /// The SCSI branch explains the code (see `sense_failure`); a place that already
+    /// worded the step itself should not word it again around this text.
     fn text(&self, op: u8) -> String {
         let name = command_name(op);
         match self.win32 {
             Some(c) if c == ACCESS_DENIED => format!("{name} 被拒绝：需要以管理员身份运行"),
             Some(c) => format!("{name} 失败：{}", std::io::Error::from_raw_os_error(c)),
-            None => format!(
-                "{name} 失败：SCSI 状态 {:#04x}，sense {:02X}/{:02X}/{:02X}",
-                self.scsi_status, self.sense_key, self.asc, self.ascq
-            ),
+            None => super::sense_failure(op, self.scsi_status, self.sense_key, self.asc, self.ascq),
         }
-    }
-}
-
-fn command_name(op: u8) -> &'static str {
-    match op {
-        0x00 => "TEST UNIT READY",
-        0x12 => "INQUIRY",
-        0x1E => "PREVENT ALLOW MEDIUM REMOVAL",
-        0x25 => "READ CAPACITY",
-        0x2A => "WRITE(10)",
-        0x35 => "SYNCHRONIZE CACHE",
-        0x46 => "GET CONFIGURATION",
-        0x51 => "READ DISC INFORMATION",
-        0x52 => "READ TRACK INFORMATION",
-        0x53 => "RESERVE TRACK",
-        0x54 => "SEND OPC INFORMATION",
-        0x55 => "MODE SELECT(10)",
-        0x5A => "MODE SENSE(10)",
-        0x5B => "CLOSE TRACK/SESSION",
-        0xA8 => "READ(12)",
-        0xAC => "GET PERFORMANCE",
-        0xB6 => "SET STREAMING",
-        0xBE => "READ CD",
-        0xBB => "SET CD SPEED",
-        0xAD => "READ DISC STRUCTURE",
-        _ => "SCSI 命令",
     }
 }
 
@@ -891,7 +864,8 @@ fn burn_dvdr_dao(
         Ok(()) => {}
         Err(f) if f.in_progress() => lock.0.wait_ready(cancel, true, Duration::from_secs(60)).map_err(DaoBurnError::Failed)?,
         Err(f) if f.win32.is_none() && f.sense_key == 0x03 && f.asc == 0x73 => {
-            return Err(DaoBurnError::Failed(format!("光驱无法在这张盘上校准激光功率（{}）", f.text(0x54))));
+            // `text` already says the calibration failed and nothing was written.
+            return Err(DaoBurnError::Failed(f.text(0x54)));
         }
         Err(_) => {}
     }

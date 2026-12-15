@@ -66,16 +66,13 @@ impl LinuxDrive {
         if unsafe { libc::ioctl(self.file.as_raw_fd(), SG_IO as _, &mut h) } != 0 {
             return Err(format!("SG_IO 失败：{}", std::io::Error::last_os_error()));
         }
-        if h.host_status != 0 || h.driver_status != 0 || h.status != 0 {
-            return Err(format!(
-                "SCSI 状态 {:#04x}，主机 {}，驱动 {}，sense {:02X}/{:02X}/{:02X}",
-                h.status,
-                h.host_status,
-                h.driver_status,
-                sense[2] & 15,
-                sense[12],
-                sense[13]
-            ));
+        if h.status != 0 {
+            let op = cdb.first().copied().unwrap_or(0);
+            return Err(super::sense_failure(op, h.status, sense[2] & 15, sense[12], sense[13]));
+        }
+        if h.host_status != 0 || h.driver_status != 0 {
+            let op = cdb.first().copied().unwrap_or(0);
+            return Err(format!("{} 失败：主机 {}，驱动 {}", super::command_name(op), h.host_status, h.driver_status));
         }
         // A short READ DISC INFORMATION reply leaves zeros in the buffer that would look like a blank disc.
         Ok(len.saturating_sub(h.resid as u32) as usize)

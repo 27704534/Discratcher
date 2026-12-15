@@ -102,10 +102,9 @@
 
 <script setup lang="ts">
 import { mdiAlertOctagonOutline, mdiAlertOutline, mdiCheck, mdiCircleOutline, mdiClose, mdiFire, mdiProgressClock, mdiRestart, mdiStar, mdiStarOutline } from '@mdi/js'
-import { computed, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import ContributeDialog from '../components/ContributeDialog.vue'
 import DrivePicker from '../components/DrivePicker.vue'
-import HoloViewingGuide from '../components/HoloViewingGuide.vue'
 import UiAdvanced from '../components/UiAdvanced.vue'
 import UiButton from '../components/UiButton.vue'
 import UiDialog from '../components/UiDialog.vue'
@@ -122,6 +121,8 @@ import { isCd } from '../etaModel'
 import { useProcess } from '../stores/process'
 import { useStudio } from '../stores/studio'
 
+// Lazy-loaded so Three.js stays out of the startup chunks until a hologram burn shows its viewing guide.
+const HoloViewingGuide = defineAsyncComponent(() => import('../components/HoloViewingGuide.vue'))
 
 const s = useStudio()
 const p = useProcess()

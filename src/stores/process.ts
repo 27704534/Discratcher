@@ -378,7 +378,9 @@ export const useProcess = defineStore('process', () => {
     removeTask(TASK_KEY)
     await s.refreshDrives(true)
     if (ok) {
-      notifySuccess(req.doneMessage ? say(req.doneMessage) : t('process.doneSuffix', { title: say(req.title) }))
+      // The done page below says it itself; the title bar only speaks when it is not in
+      // view, the same rule a failure follows in `studio.run`.
+      if (s.view !== 'process') notifySuccess(req.doneMessage ? say(req.doneMessage) : t('process.doneSuffix', { title: say(req.title) }))
       status.value = 'done'
       percent.value = 100
       if (req.writeStep != null) written.value = 1
