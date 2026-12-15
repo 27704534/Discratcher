@@ -112,7 +112,7 @@ function actionFor(d: OpticalDriveInfo | null, found: DiscKind | 'checking' | nu
 /** What a written disc carries; only a written one needs reading, once per disc. */
 const found = ref<DiscKind | 'checking' | null>(null)
 watch(
-  () => (s.drive ? `${s.keyOf(s.drive)}|${s.drive.disc}` : ''),
+  () => (s.drive ? `${s.keyOf(s.drive)}|${s.drive.disc}|${s.drive.overwriteId ?? ''}` : ''),
   async (_, __, stale) => {
     const d = s.drive
     found.value = null
@@ -188,7 +188,7 @@ const measureSeconds = computed(() => learned(measureTiming, seconds.value))
 const minutes = computed(() => Math.ceil(measureSeconds.value / 60))
 /** The whole job when the disc has to be burned first: image, burn, reading it back, measuring. */
 const burnJobSeconds = (erase: boolean) =>
-  p.burnAheadSeconds('calibration.iso', erase) + learned(waitTiming, WAIT_SECONDS) + learned(checkTiming, CHECK_SECONDS) + measureSeconds.value
+  p.burnAheadSeconds('calibration.iso', erase && !s.drive?.overwriteId) + learned(waitTiming, WAIT_SECONDS) + learned(checkTiming, CHECK_SECONDS) + measureSeconds.value
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 

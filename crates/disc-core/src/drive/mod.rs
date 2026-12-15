@@ -48,6 +48,10 @@ pub struct OpticalDriveInfo {
     /// retry, not the disc. Only decides what the pages say, never what is burned.
     #[serde(default)]
     pub rewritable: bool,
+    /// Identifies the disc approved for in-place overwrite, where erasing and writing
+    /// are a single operation. A different disc must get its own confirmation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overwrite_id: Option<String>,
     /// True while the OS is still probing an inserted disc (e.g. macOS IODVDMedia /
     /// IOCDMedia is busy or has no BSD Name yet). Burning is never offered while set.
     #[serde(default)]
@@ -72,7 +76,7 @@ pub enum DiscUse {
     Unsupported,
     /// Can be burned as it is.
     Blank,
-    /// A written rewritable disc: burned after a quick erase, which the burn does itself.
+    /// A written rewritable disc: the burn either quick-erases it or overwrites it in place.
     Erasable,
     /// Written once and for good: it can be read and measured, never burned again.
     Written,
@@ -86,7 +90,7 @@ impl DiscUse {
             Self::Unsupported
         } else if is_blank {
             Self::Blank
-        } else if is_rewritable(media_type) && erases_before_burn() {
+        } else if can_rewrite(media_type) {
             Self::Erasable
         } else {
             Self::Written
@@ -111,11 +115,14 @@ pub fn is_rewritable(media_type: &str) -> bool {
     matches!(media_type.trim(), "DVD-RW" | "DVD+RW")
 }
 
-/// Whether this platform's burner erases a rewritable disc on its own before writing it.
-/// hdiutil and IMAPI2 do; Linux has no erase step wired in yet, so a written disc stays
-/// unusable there rather than being burned over blindly.
+/// macOS and Windows have a separate erase step. On Linux growisofs replaces
+/// a DVD+RW in one pass; a sequential DVD-RW would need a separate blanking tool.
 pub fn erases_before_burn() -> bool {
     cfg!(any(target_os = "macos", target_os = "windows"))
+}
+
+fn can_rewrite(media_type: &str) -> bool {
+    (erases_before_burn() && is_rewritable(media_type)) || (cfg!(target_os = "linux") && media_type.trim() == "DVD+RW")
 }
 
 /// Where this platform's burner puts the 2048 user bytes inside a CD sector: IMAPI2 writes
@@ -132,10 +139,21 @@ pub fn cd_user_offset() -> usize {
 /// Refuses a burn on anything but a disc the app supports, whatever the page allowed, and
 /// an image that does not fit the disc. Every image Discratcher makes covers the whole
 /// disc, so one much smaller than the disc was made for another disc (issue #8).
-pub fn check_burnable(id: &str, iso: &str) -> Result<(), String> {
+pub fn check_burnable(id: &str, iso: &str, overwrite_id: Option<&str>) -> Result<DiscUse, String> {
     // The disc as it is now, not as the poll last saw it: a burn that failed partway left it
     // written, and only a fresh answer says whether it has to be erased first.
     let d = list_drives_fresh().into_iter().find(|d| d.id == id).ok_or_else(|| format!("找不到光驱 {id}"))?;
+    check_disc(&d, overwrite_id)?;
+    let image = std::fs::metadata(iso).map_err(|e| format!("读不到镜像：{e}"))?.len().div_ceil(2048);
+    let room = match Media::of_type(&d.media_type) {
+        Some(m) if d.total_sectors > 0 => d.total_sectors.saturating_sub(burner_overhead(m)),
+        _ => 0,
+    };
+    image_fits(image, room as u64)?;
+    Ok(d.disc)
+}
+
+fn check_disc(d: &OpticalDriveInfo, overwrite_id: Option<&str>) -> Result<(), String> {
     if d.probing {
         return Err("系统正在读取这张光盘，请稍候".into());
     }
@@ -145,12 +163,13 @@ pub fn check_burnable(id: &str, iso: &str) -> Result<(), String> {
         DiscUse::Written => return Err("这张盘已经刻过，不能再写。请换一张空白光盘".into()),
         DiscUse::Blank | DiscUse::Erasable => {}
     }
-    let image = std::fs::metadata(iso).map_err(|e| format!("读不到镜像：{e}"))?.len().div_ceil(2048);
-    let room = match Media::of_type(&d.media_type) {
-        Some(m) if d.total_sectors > 0 => d.total_sectors.saturating_sub(burner_overhead(m)),
-        _ => 0,
-    };
-    image_fits(image, room as u64)
+    if cfg!(target_os = "linux") && d.disc == DiscUse::Erasable && d.overwrite_id.is_none() {
+        return Err("无法取得光盘的换盘序号，不能安全地覆盖这张光盘".into());
+    }
+    if d.overwrite_id.as_deref() != overwrite_id {
+        return Err("光驱里的光盘已更换，请重新确认要刻录的光盘".into());
+    }
+    Ok(())
 }
 
 /// Sectors this platform's burner writes after the image on a disc of `media`, which the
@@ -268,10 +287,9 @@ fn decorate(mut v: Vec<OpticalDriveInfo>) -> Vec<OpticalDriveInfo> {
         } else {
             DiscUse::of(d.media_present, &d.media_type, d.is_blank)
         };
-        d.rewritable = !d.probing && d.media_present && is_rewritable(&d.media_type) && erases_before_burn();
-        // A rewritable disc is erased before it is written, so all of it can be used, while
-        // a written one reports only the part that is written: an image sized to that
-        // would cover the inner part of the disc alone.
+        d.rewritable = !d.probing && d.media_present && can_rewrite(&d.media_type);
+        // Erasing or overwriting reclaims the whole disc, even when the drive
+        // reports only the sectors written in the previous session.
         if d.rewritable {
             if let Some(m) = Media::of_type(&d.media_type) {
                 d.total_sectors = d.total_sectors.max(m.nominal_room());
@@ -303,10 +321,7 @@ fn native_list(force: bool) -> Vec<OpticalDriveInfo> {
     #[cfg(target_os = "macos")]
     return macos::list(force);
     #[cfg(target_os = "linux")]
-    return {
-        let _ = force;
-        linux::list()
-    };
+    return linux::list(force);
     #[cfg(target_os = "windows")]
     return windows::list(force);
     #[allow(unreachable_code)]
@@ -435,7 +450,7 @@ pub fn derive_write_speeds(
     offered: Vec<u8>,
     detected_max: Option<u8>,
 ) -> (Vec<u8>, u8) {
-    let rewritable = is_rewritable(media_type) && erases_before_burn();
+    let rewritable = can_rewrite(media_type);
     if !is_blank && !rewritable {
         return (Vec::new(), 0);
     }
@@ -489,6 +504,9 @@ pub mod mmc {
     }
 
     pub const PROFILE_DVDR_SEQ: u16 = 0x0011;
+    /// GET CONFIGURATION with RT=1: the current profile of the loaded medium.
+    pub const GET_CURRENT_PROFILE: [u8; 10] = [0x46, 0x01, 0, 0, 0, 0, 0, 0, 8, 0];
+    pub const READ_DISC_INFORMATION: [u8; 10] = [0x51, 0, 0, 0, 0, 0, 0, 0, 34, 0];
 
     /// SET CD SPEED with plain rotation control, the mode every measured disc used.
     pub fn set_speed(kbps: u16) -> [u8; 12] {
@@ -1088,10 +1106,34 @@ mod tests {
         assert_eq!(DiscUse::of(true, "CD-RW", true), DiscUse::Unsupported);
         assert_eq!(DiscUse::of(true, "DVD-R", false), DiscUse::Written);
         // A written rewritable disc is burned again where the burn can erase it first.
-        let rw = if erases_before_burn() { DiscUse::Erasable } else { DiscUse::Written };
-        assert_eq!(DiscUse::of(true, "DVD+RW", false), rw);
+        let plus = if cfg!(any(target_os = "macos", target_os = "windows", target_os = "linux")) {
+            DiscUse::Erasable
+        } else {
+            DiscUse::Written
+        };
+        assert_eq!(DiscUse::of(true, "DVD+RW", false), plus);
+        let minus = if erases_before_burn() { DiscUse::Erasable } else { DiscUse::Written };
+        assert_eq!(DiscUse::of(true, "DVD-RW", false), minus);
         assert!(DiscUse::Blank.burnable() && DiscUse::Erasable.burnable());
         assert!(!DiscUse::Written.burnable() && !DiscUse::None.burnable() && !DiscUse::Unsupported.burnable());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_overwrite_only_applies_to_the_disc_confirmed_by_the_user() {
+        let mut d = decorate(vec![OpticalDriveInfo {
+            media_present: true,
+            media_type: "DVD+RW".into(),
+            total_sectors: 400_000,
+            overwrite_id: Some("/dev/sr0:42".into()),
+            ..Default::default()
+        }]).pop().unwrap();
+        assert_eq!(d.image_sectors, Media::Dvd.nominal_room());
+        assert!(check_disc(&d, Some("/dev/sr0:42")).is_ok());
+        assert!(check_disc(&d, Some("/dev/sr0:41")).is_err());
+        assert!(check_disc(&d, None).is_err());
+        d.overwrite_id = None;
+        assert!(check_disc(&d, None).is_err());
     }
 
     #[test]
@@ -1132,12 +1174,12 @@ mod tests {
     #[test]
     fn a_rewritable_disc_is_offered_the_slow_end_only() {
         // A written disc is only worth a speed where the burner erases it first.
-        let expected = if erases_before_burn() { (vec![2, 4], 4) } else { (Vec::new(), 0) };
+        let expected = if can_rewrite("DVD+RW") { (vec![2, 4], 4) } else { (Vec::new(), 0) };
         assert_eq!(derive_write_speeds("DVD+RW", false, Vec::new(), None), expected);
         // A written disc that cannot be written again is still offered nothing.
         assert_eq!(derive_write_speeds("DVD-R", false, vec![2, 4], Some(8)), (Vec::new(), 0));
         // What the drive reported is kept, up to the drive's own limit.
-        if erases_before_burn() {
+        if can_rewrite("DVD+RW") {
             assert_eq!(derive_write_speeds("DVD+RW", false, vec![2, 4, 8], Some(4)), (vec![2, 4], 4));
         }
     }

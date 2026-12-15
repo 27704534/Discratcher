@@ -95,7 +95,7 @@
 | macOS + LG GUD1N | 已实测 |
 | 其他 macOS 光驱 | 未验证 |
 | Windows 11 + LG GUD1N | 已实测 |
-| Linux | 代码已写，未经真机验证 |
+| Linux + TSSTcorp SU-208GB | 已实测 |
 
 | 光盘 | 状态 |
 | --- | --- |

@@ -974,25 +974,23 @@ async fn burn_iso_to_drive(
     iso_path: String,
     speed: u8,
     verify: bool,
+    overwrite_id: Option<String>,
 ) -> Result<(), String> {
     let cancel = fresh_cancel(&state);
     // Quitting mid-burn stops the burner and waits for it, rather than leave it writing alone.
     let held = Holding::new(&state);
     blocking(move || {
         let _held = held;
-        disc_core::drive::check_burnable(&drive_id, &iso_path)?;
-        // A written rewritable disc is erased first, here and nowhere else: the page
-        // warned about it before the user pressed the burn button. It is a step of its
-        // own, so its progress is never taken for the write's.
-        // Asked for now: a disc a failed burn left written has to be erased first.
-        let erasable = disc_core::drive::list_drives_fresh()
-            .into_iter()
-            .any(|d| d.id == drive_id && d.disc == disc_core::drive::DiscUse::Erasable);
-        if erasable {
-            disc_core::drive::erase(&drive_id, &cancel, &mut |p| {
+        // Base both the size check and the erase decision on the same fresh report.
+        let disc = drive::check_burnable(&drive_id, &iso_path, overwrite_id.as_deref())?;
+        if cancel.load(Ordering::Relaxed) {
+            return Err("已取消".into());
+        }
+        if disc == drive::DiscUse::Erasable && drive::erases_before_burn() {
+            drive::erase(&drive_id, &cancel, &mut |p| {
                 let _ = app.emit("burn://progress", p);
             })?;
-            if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            if cancel.load(Ordering::Relaxed) {
                 return Err("已取消".into());
             }
         }
@@ -1008,7 +1006,7 @@ async fn burn_iso_to_drive(
         }
         #[cfg(not(target_os = "windows"))]
         {
-            let argv = burner::burn_command(&drive_id, &iso_path, speed, verify)?;
+            let argv = burner::burn_command(&drive_id, &iso_path, speed, verify, disc)?;
             let mut emit = |p: burner::BurnProgress| {
                 let _ = app.emit("burn://progress", p);
             };

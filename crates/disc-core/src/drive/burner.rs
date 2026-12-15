@@ -1,5 +1,6 @@
 //! Hand an image to the platform's burning tool and stream its progress.
 
+use super::DiscUse;
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
@@ -45,6 +46,23 @@ pub fn parse_hdiutil_line(line: &str) -> Option<BurnProgress> {
     Some(BurnProgress { message: msg.to_string(), ..Default::default() })
 }
 
+/// `growisofs -Z` writes from byte zero. Use the byte counts, not the RBU and UBU
+/// percentages on the same line, which report buffer use rather than disc progress.
+fn growisofs_percent(line: &str) -> Option<f64> {
+    let line = line.trim_start();
+    if line.starts_with("Executing 'builtin_dd ") {
+        return Some(0.0);
+    }
+    let (counts, _) = line.split_once(" (")?;
+    let (written, total) = counts.split_once('/')?;
+    let written = written.parse::<u64>().ok()?;
+    let total = total.parse::<u64>().ok()?;
+    if total == 0 || written > total {
+        return None;
+    }
+    Some(100.0 * written as f64 / total as f64)
+}
+
 /// The speed to ask for, in sectors per second: the fastest the drive lists for this disc
 /// at or below `wanted`, or its slowest when it lists none that low.
 ///
@@ -85,16 +103,15 @@ pub fn wrote_everything(furthest_action: i64, last_lba: i64, sectors: i64) -> bo
 
 /// Command line for the platforms that burn with an external tool. Windows burns in process
 /// through IMAPI2 instead, so this is only reached from macOS and Linux.
-pub fn burn_command(drive_id: &str, iso: &str, speed: u8, verify: bool) -> Result<Vec<String>, String> {
+pub fn burn_command(drive_id: &str, iso: &str, speed: u8, verify: bool, disc: DiscUse) -> Result<Vec<String>, String> {
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
-        let _ = (drive_id, iso, speed, verify);
+        let _ = (drive_id, iso, speed, verify, disc);
         return Err("这个平台没有刻录后端".into());
     }
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    let _ = drive_id;
     #[cfg(target_os = "macos")]
     {
+        let _ = (drive_id, disc);
         let mut a = vec!["hdiutil".to_string(), "burn".into(), iso.into(), "-puppetstrings".into(), "-speed".into(), speed.to_string()];
         if !verify {
             a.push("-noverifyburn".into());
@@ -104,7 +121,12 @@ pub fn burn_command(drive_id: &str, iso: &str, speed: u8, verify: bool) -> Resul
     #[cfg(target_os = "linux")]
     {
         let mut a = vec!["growisofs".to_string(), "-dvd-compat".into(), format!("-speed={speed}")];
-        // growisofs overwrites a DVD+RW by itself; nothing here erases anything yet.
+        // DVD+RW is erased by writing the new image from sector zero. Without a
+        // terminal growisofs refuses an existing ISO filesystem unless the caller
+        // confirms the overwrite. Only a freshly checked DVD+RW gets this option.
+        if disc == DiscUse::Erasable {
+            a.push("-use-the-force-luke=tty".into());
+        }
         let _ = verify;
         a.push("-Z".into());
         a.push(format!("{drive_id}={iso}"));
@@ -134,13 +156,17 @@ fn terminate(child: &mut Child) {
     let _ = child.kill();
 }
 
-/// Burns, reporting hdiutil's puppet strings as the write's progress. Blocks until the tool
-/// exits. Setting `cancel` stops the burn and returns `已取消`; a disc stopped mid-write is
-/// lost.
+/// Streams write progress until the tool exits. Setting `cancel` stops the burn and
+/// returns `已取消`; a write-once disc stopped mid-write is lost.
 pub fn burn(argv: &[String], cancel: &AtomicBool, on_progress: &mut dyn FnMut(BurnProgress)) -> Result<(), String> {
     let log = burn_log::mark();
     run(argv, cancel, &mut |line| {
-        if let Some(p) = parse_hdiutil_line(line) {
+        if cfg!(target_os = "linux") {
+            let line = line.trim();
+            if !line.is_empty() {
+                on_progress(BurnProgress { percent: growisofs_percent(line), message: line.to_string(), ..Default::default() });
+            }
+        } else if let Some(p) = parse_hdiutil_line(line) {
             on_progress(p);
         }
     })
@@ -345,13 +371,43 @@ mod tests {
     }
 
     #[test]
+    fn growisofs_reports_the_image_written_not_the_buffer_levels() {
+        let start = "Executing 'builtin_dd if=/dev/fd/0 of=/lab/target.iso obs=32k seek=0'";
+        let first = "    8552448/16777216 (51.0%) @0.9x, remaining 0:05 RBU   0.0% UBU 100.0%";
+        let next = "   12910592/16777216 (77.0%) @0.9x, remaining 0:02 RBU   0.0% UBU 100.0%";
+        assert_eq!(growisofs_percent(start), Some(0.0));
+        assert_eq!(growisofs_percent(first).map(f64::round), Some(51.0));
+        assert_eq!(growisofs_percent(next).map(f64::round), Some(77.0));
+        assert_eq!(growisofs_percent("  146886656/4700372992 ( 3.1%) @4.0x"), Some(3.125));
+        assert_eq!(growisofs_percent("4700372992/4700372992 (100.0%) @4.0x"), Some(100.0));
+    }
+
+    #[test]
+    fn growisofs_diagnostics_and_invalid_counts_are_not_write_progress() {
+        for line in ["RBU 100.0% UBU 99.4%", "builtin_dd: 8192*2KB out @ average 1.0x1352KBps", "0/0 (0.0%)", "2/1 (200.0%)"] {
+            assert_eq!(growisofs_percent(line), None);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn only_the_rewrite_confirms_replacing_an_existing_iso() {
+        let command = |disc| burn_command("/dev/sr1", "/tmp/disc image.iso", 4, false, disc).unwrap();
+        let blank = command(DiscUse::Blank);
+        assert_eq!(blank, ["growisofs", "-dvd-compat", "-speed=4", "-Z", "/dev/sr1=/tmp/disc image.iso"]);
+        let mut rewrite = command(DiscUse::Erasable);
+        assert_eq!(rewrite.remove(3), "-use-the-force-luke=tty");
+        assert_eq!(rewrite, blank);
+    }
+
+    #[test]
     fn the_erase_is_a_tool_of_its_own() {
         if !cfg!(target_os = "macos") {
             assert!(erase_command("disk8").is_err());
             return;
         }
         // The burn itself never erases: the erase runs first and reports as such.
-        let burn = burn_command("disk8", "a.iso", 4, true).unwrap();
+        let burn = burn_command("disk8", "a.iso", 4, true, DiscUse::Erasable).unwrap();
         assert!(!burn.iter().any(|a| a.contains("erase")), "{burn:?}");
         assert_eq!(erase_command("disk8").unwrap(), ["diskutil", "eraseOptical", "quick", "disk8"]);
         erase(&["true".to_string()], &AtomicBool::new(false)).unwrap();
@@ -369,7 +425,12 @@ mod tests {
 
     #[test]
     fn cancel_stops_the_tool_promptly() {
-        let argv = ["sh", "-c", "echo PERCENT:10; exec sleep 30"].map(String::from);
+        let script = if cfg!(target_os = "linux") {
+            "echo '   1048576/10485760 (10.0%) @4.0x, remaining 0:02 RBU 100.0% UBU 99.4%'; exec sleep 30"
+        } else {
+            "echo PERCENT:10; exec sleep 30"
+        };
+        let argv = ["sh", "-c", script].map(String::from);
         let cancel = AtomicBool::new(false);
         let t = Instant::now();
         let mut seen = None;
