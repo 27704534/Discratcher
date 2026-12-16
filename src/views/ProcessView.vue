@@ -44,7 +44,7 @@
         <div class="figure mono">{{ p.percent != null ? `${p.percent.toFixed(0)}%` : '—' }}</div>
         <div class="row small">
           <span class="grow ellipsis">{{ p.message }}</span>
-          <span v-if="eta" class="muted">{{ eta }}</span>
+          <span v-if="p.eta" class="muted">{{ p.eta }}</span>
         </div>
         <div class="bar"><i :style="{ width: `${p.percent ?? 0}%` }" /></div>
 
@@ -116,7 +116,6 @@ import { ratingUrl } from '../catalog'
 import { canBurn } from '../disc'
 import { notifyError } from '../notices'
 import { say, t } from '../i18n'
-import { useEta } from '../eta'
 import { isCd } from '../etaModel'
 import { useProcess } from '../stores/process'
 import { useStudio } from '../stores/studio'
@@ -143,7 +142,6 @@ async function rate(score: number) {
     notifyError(String(e))
   }
 }
-const eta = useEta({ running: () => p.status === 'running', step: () => p.stepIndex, percent: () => p.percent, stepSeconds: p.stepSeconds, laterSeconds: p.laterSeconds, stepCurve: p.stepCurve })
 const minutes = computed(() => Math.ceil(p.totalSeconds / 60))
 
 const usable = computed(() => canBurn(s.drive) && speedOptions.value.length > 0)

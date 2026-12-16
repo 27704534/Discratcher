@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, reactive, ref, shallowRef } from 'vue'
 import { call, CANCELLED, on } from '../api'
 import { say, t, type Text } from '../i18n'
+import { useEta } from '../eta'
 import { burnSeconds, COMPOSE_SECONDS, isCd, progressCurve } from '../etaModel'
 import { driveScope, learnedProgress, learnedSeconds, recordRun } from '../timings'
 import { notifySuccess } from '../notices'
@@ -184,6 +185,8 @@ export const useProcess = defineStore('process', () => {
     const kind = step.value?.timing?.()
     return kind ? learnedProgress(kind.key, kind.scope) : null
   }
+  // Keep the step's start time and samples when the user leaves the process page.
+  const eta = useEta({ running: () => status.value === 'running', step: () => stepIndex.value, percent: () => percent.value, stepSeconds, laterSeconds, stepCurve })
   /** The progress the running step has reported, seconds into it. */
   let samples: { t: number; p: number }[] = []
   let stepBegan = 0
@@ -445,5 +448,5 @@ export const useProcess = defineStore('process', () => {
     })
   }
 
-  return { request, burned, written, status, stepIndex, percent, message, failure, stopping, burnSettings, dangerous, totalSeconds, stepSeconds, laterSeconds, stepCurve, burnAheadSeconds, open, openBurn, start, redo, stop, close, listen, pendingAsk, answerAsk }
+  return { request, burned, written, status, stepIndex, percent, message, failure, stopping, burnSettings, dangerous, totalSeconds, eta, stepSeconds, laterSeconds, stepCurve, burnAheadSeconds, open, openBurn, start, redo, stop, close, listen, pendingAsk, answerAsk }
 })
